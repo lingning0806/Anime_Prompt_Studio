@@ -6378,6 +6378,32 @@ def _start_ollama_pull(model_id):
     return _get_dl_state()
 
 
+def _delete_ollama_model(model_id):
+    mid = str(model_id or "").strip()
+    if not mid or not re.match(r"^[A-Za-z0-9._:/-]{2,120}$", mid):
+        raise ValueError("无效的 Ollama 模型名称")
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/delete",
+        data=json.dumps({"name": mid, "model": mid}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="DELETE",
+    )
+    try:
+        with _urlopen_local(req, timeout=30) as resp:
+            resp.read()
+    except urllib.error.HTTPError as e:
+        err_body = ""
+        try:
+            err_body = e.read().decode("utf-8", "ignore").strip()[:200]
+        except Exception:
+            pass
+        raise RuntimeError(f"Ollama 卸载失败 (HTTP {e.code}): {err_body or e.reason}")
+    except Exception as e:
+        raise RuntimeError(f"无法连接 Ollama 卸载 {mid}：{e}")
+    _HEALTH_CACHE["ts"] = 0.0
+    return {"ok": True, "deleted": mid}
+
+
 def _start_camie_download(use_mirror=True):
     with _DL_LOCK:
         if _DL_STATE["running"]:
@@ -7866,6 +7892,8 @@ class Handler(BaseHTTPRequestHandler):
                 out = {"tags": tags_str, "model_used": used, "elapsed": round(time.time() - t0, 2)}
             elif self.path == "/api/models/pull_ollama":
                 out = _start_ollama_pull(body.get("model", ""))
+            elif self.path == "/api/models/delete_ollama":
+                out = _delete_ollama_model(body.get("model", ""))
             elif self.path == "/api/models/download_camie":
                 out = _start_setup_download(["camie_v2"], use_mirror=bool(body.get("mirror", True)))
             elif self.path == "/api/setup/scan_comfy":

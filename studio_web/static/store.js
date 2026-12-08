@@ -4495,15 +4495,27 @@ async function refreshSetupCenterModal(showToastOnScan) {
         </div>`;
     }).join("");
 
-    const installedOllama = new Set((d.ollama_models || []).map(x => String(x).toLowerCase()));
-    const hasOllamaM = (mid) => installedOllama.has(mid.toLowerCase()) || installedOllama.has(mid.toLowerCase() + ":latest");
-    const ollamaQuickCards = (d.ollama_catalog || []).slice(0, 2).flatMap(t => t.models || []).slice(0, 6).map(m => {
-      const ok = hasOllamaM(m.id);
-      const btn = ok
-        ? `<span style="font-size:11px;color:#6ee7b7;font-weight:700;">✓ 已装</span>`
+    const installedOllamaList = (d.ollama_models || []).map(x => String(x || "").trim()).filter(Boolean);
+    const findOllamaInstalled = (mid) => {
+      const low = String(mid || "").toLowerCase();
+      return installedOllamaList.find(x => {
+        const xl = x.toLowerCase();
+        return xl === low || xl === low + ":latest";
+      }) || "";
+    };
+    const curatedOllamaModels = (d.ollama_catalog || []).slice(0, 2).flatMap(t => t.models || []).slice(0, 6);
+    const matchedInstalledSet = new Set();
+    const ollamaQuickCards = curatedOllamaModels.map(m => {
+      const matchedName = findOllamaInstalled(m.id);
+      if (matchedName) matchedInstalledSet.add(matchedName.toLowerCase());
+      const btn = matchedName
+        ? `<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span style="font-size:11px;color:#6ee7b7;font-weight:700;">✓ 已装</span>
+            <button type="button" ${dl.running || !d.ollama_online ? "disabled" : ""} onclick='_triggerSetupOllamaDelete(${JSON.stringify(matchedName)}, ${JSON.stringify(m.size || "")})' title="从本机 Ollama 卸载以释放硬盘空间" style="padding:3px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer;background:rgba(244,63,94,0.12);border:1px solid rgba(244,63,94,0.34);color:#fda4af;">🗑️ 卸载</button>
+          </div>`
         : (d.ollama_online
-          ? `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupOllamaPull(${JSON.stringify(m.id)})' style="padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(95,160,255,0.18);border:1px solid rgba(95,160,255,0.45);color:#dbeafe;">↓ 一键拉取</button>`
-          : `<span style="font-size:11px;color:#64748b;">需先启动 Ollama</span>`);
+          ? `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupOllamaPull(${JSON.stringify(m.id)})' style="flex-shrink:0;padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(95,160,255,0.18);border:1px solid rgba(95,160,255,0.45);color:#dbeafe;">↓ 一键拉取</button>`
+          : `<span style="font-size:11px;color:#64748b;flex-shrink:0;">需先启动 Ollama</span>`);
       return `
         <div style="padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <div style="min-width:0;">
@@ -4513,6 +4525,19 @@ async function refreshSetupCenterModal(showToastOnScan) {
           ${btn}
         </div>`;
     }).join("");
+    const extraOllamaModels = installedOllamaList.filter(x => !matchedInstalledSet.has(x.toLowerCase()));
+    const extraOllamaHtml = extraOllamaModels.length ? `
+      <div style="margin-top:9px;padding-top:9px;border-top:1px dashed rgba(255,255,255,0.08);">
+        <div style="font-size:11.5px;color:#93a4c2;margin-bottom:6px;">本机其他已装 Ollama 模型（${extraOllamaModels.length} 个）：</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          ${extraOllamaModels.map(name => `
+            <span style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;background:rgba(255,255,255,0.035);border:1px solid rgba(255,255,255,0.09);font-size:11.5px;color:#e2e8f0;">
+              <span>${escapeHtml(name)}</span>
+              <button type="button" ${dl.running || !d.ollama_online ? "disabled" : ""} onclick='_triggerSetupOllamaDelete(${JSON.stringify(name)}, "")' title="卸载此本地模型" style="padding:1px 6px;border-radius:5px;font-size:10.5px;font-weight:600;cursor:pointer;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.34);color:#fda4af;">🗑️ 卸载</button>
+            </span>`).join("")}
+        </div>
+      </div>` : "";
+    const isCloudAi = d.ai_provider === "openai_compat";
 
     body.innerHTML = `
       ${summaryBanner}
@@ -4577,7 +4602,7 @@ async function refreshSetupCenterModal(showToastOnScan) {
           </div>
         </div>
 
-        <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(96,165,250,0.22);margin-bottom:10px;">
+        <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(96,165,250,0.22);display:${isCloudAi ? "block" : "none"};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
             <span style="font-size:12px;font-weight:700;color:#bae6fd;">☁️ 方案 A（推荐 · 0 显存占用 · 8GB 显卡 / Mac 首选）：OpenAI 兼容 API</span>
             <span style="font-size:11px;color:#7f91ad;">Key 仅存本机 studio_config.json</span>
@@ -4598,12 +4623,13 @@ async function refreshSetupCenterModal(showToastOnScan) {
           </div>
         </div>
 
-        <div>
+        <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.42);border:1px solid rgba(148,163,184,0.16);display:${isCloudAi ? "none" : "block"};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
-            <span style="font-size:12px;font-weight:700;color:#cbd5e1;">🖥️ 方案 B（完全离线 / 无审查本地跑）：本机 Ollama ${d.ollama_online ? `(在线 · ${(d.ollama_models || []).length} 模型)` : "(未启动)"}</span>
-            ${!d.ollama_online ? `<a href="https://ollama.com/download" target="_blank" rel="noopener" style="font-size:11.5px;color:#93c5fd;text-decoration:none;">下载 Ollama ↗</a>` : ""}
+            <span style="font-size:12px;font-weight:700;color:#cbd5e1;">🖥️ 方案 B（完全离线 / 无审查本地跑）：本机 Ollama ${d.ollama_online ? `(在线 · ${installedOllamaList.length} 模型)` : "(未启动)"}</span>
+            ${!d.ollama_online ? `<a href="https://ollama.com/download" target="_blank" rel="noopener" style="font-size:11.5px;color:#93c5fd;text-decoration:none;">下载 Ollama ↗</a>` : `<span style="font-size:11px;color:#7f91ad;">支持一键拉取或卸载清理硬盘</span>`}
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;">${ollamaQuickCards}</div>
+          ${extraOllamaHtml}
         </div>
       </div>
     `;
@@ -4777,6 +4803,25 @@ async function _triggerSetupOllamaPull(modelId) {
     _startSetupPoll();
   } catch (e) {
     if (typeof showToast === "function") showToast("拉取失败：" + (e.message || e));
+  }
+}
+
+async function _triggerSetupOllamaDelete(modelId, sizeHint) {
+  const sz = sizeHint ? `（约 ${sizeHint}）` : "";
+  if (!confirm(`确定从本机 Ollama 卸载模型「${modelId}」${sz} 吗？\n卸载后会立刻释放对应硬盘空间，日后随时可以重新一键拉取。`)) return;
+  try {
+    const res = await fetch("/api/models/delete_ollama", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelId }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "卸载失败");
+    if (typeof showToast === "function") showToast(`🗑️ 已卸载本地模型：${modelId}`);
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("卸载失败：" + (e.message || e));
   }
 }
 

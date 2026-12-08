@@ -109,7 +109,7 @@
               <span>🧹 释放显存与模型</span><span style="opacity:.6;font-size:10.5px;">Alt+U</span>
             </button>
             <button class="wb2-more-item" id="btnOpenModels" onclick="toggleTopMoreMenu(false);openModelsModal()">
-              <span>📦 模型与扩展下载</span><span style="opacity:.6;">→</span>
+              <span>🩺 环境体检与一键下载</span><span style="opacity:.6;">→</span>
             </button>
             <button class="wb2-more-item danger" onclick="toggleTopMoreMenu(false);clearAllSlots()">
               <span>🧹 一键清空全部装配槽</span>
@@ -179,15 +179,24 @@
             <div class="wb2-sec-head" style="margin-bottom:7px;">
               <div class="wb2-sec-title">
                 <span>提示词装配</span>
-                <span class="wb2-help" title="自由切换单人/双女/男女/多人并可选第2角色；「0秒直拼」无需本地 AI，直接拼合已选配置">?</span>
+                <span class="wb2-help" title="自由切换单人/双人（双女·男女·双男自动适配）/多人并可选第2角色；「0秒直拼」无需本地 AI，直接拼合已选配置">?</span>
               </div>
               <span class="nav-badge" id="leftVerBadge" style="font-size:10.5px;">v0</span>
             </div>
-            <div class="wb2-seg col4" id="personModeSeg" style="margin-bottom:6px;">
-              <button class="wb2-seg-btn active" data-val="solo" onclick="setPersonMode('solo')" title="单人构图 (1girl, solo)">单人</button>
-              <button class="wb2-seg-btn" data-val="duo_ff" onclick="setPersonMode('duo_ff')" title="双人双女 (2girls)，自动解锁负向单人限制">双女</button>
-              <button class="wb2-seg-btn" data-val="duo_fm" onclick="setPersonMode('duo_fm')" title="双人男女 (1girl, 1boy)，自动解锁负向单人限制">男女</button>
-              <button class="wb2-seg-btn" data-val="multi" onclick="setPersonMode('multi')" title="多人合影 (3girls, multiple girls)">多人</button>
+            <div class="wb2-seg col3" id="personModeSeg" style="margin-bottom:6px;">
+              <button class="wb2-seg-btn active" data-val="solo" onclick="setPersonMode('solo')" title="单人构图 (1girl / 1boy, solo)">单人</button>
+              <button class="wb2-seg-btn" data-val="duo" onclick="setPersonMode('duo')" title="双人构图（自动按主/副角性别推导双女/男女/双男，也可手动指定）">双人</button>
+              <button class="wb2-seg-btn" data-val="multi" onclick="setPersonMode('multi')" title="多人合影 (multiple girls / multiple boys / multiple people)">多人</button>
+            </div>
+            <div class="wb2-mini-row" id="duoGenderRow" style="display:none;margin-top:0;margin-bottom:6px;flex-wrap:nowrap;gap:6px;align-items:center;">
+              <span style="font-size:11px;color:#93c5fd;white-space:nowrap;font-weight:600;flex-shrink:0;">组合</span>
+              <select class="wb2-select-sm" id="duoGenderSelect" style="flex:1;min-width:0;width:0;height:25px;font-size:11.5px;" onchange="setDuoGender(this.value)" title="双人性别组合：默认「自动」根据主/副角色性别实时推导（双女 / 男女 / 双男），通用模式也可手动指定">
+                <option value="auto">自动（按角色性别）</option>
+                <option value="ff">双女 (2girls)</option>
+                <option value="fm">男女 (1girl, 1boy)</option>
+                <option value="mm">双男 (2boys)</option>
+              </select>
+              <span id="duoGenderHint" style="font-size:10.5px;color:#bfdbfe;background:rgba(96,165,250,0.14);border:1px solid rgba(96,165,250,0.32);border-radius:999px;padding:2px 7px;white-space:nowrap;flex-shrink:0;" title="当前实际生效的双人组合">自动 · 双女</span>
             </div>
             <div class="wb2-mini-row" id="secondCharRow" style="display:none;margin-top:0;margin-bottom:6px;flex-wrap:nowrap;">
               <span style="font-size:11px;color:#d8b4fe;white-space:nowrap;font-weight:600;flex-shrink:0;">副角</span>
@@ -215,9 +224,9 @@
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
               <button class="btn btn-gold btn-sm" onclick="instantAssemble()" style="justify-content:center;" title="零 AI 依赖：直接按顶栏已选角色+人数+服设+配饰+姿势+画风秒拼提示词">⚡ 0秒直拼装配</button>
-              <button class="btn btn-sm" id="btnOpenAiTab" onclick="openAiAssistantTab()" style="justify-content:center;gap:5px;" title="打开右侧「✨ 本地 AI 助手」，集中使用中文生词、多轮精修、视觉诊断与参考图提纯">
+              <button class="btn btn-sm" id="btnOpenAiTab" onclick="openAiAssistantTab()" style="justify-content:center;gap:5px;" title="打开右侧「✨ AI 助手」（支持云端 OpenAI 兼容 API 与本地 Ollama：中文生词、多轮精修、视觉诊断与参考图提纯）">
                 <span class="wb2-ai-dot" id="leftAiDot"></span>
-                <span>✨ 本地 AI 助手</span>
+                <span>✨ AI 助手</span>
               </button>
             </div>
           </section>
@@ -435,31 +444,63 @@
             </section>
           </div>
 
-          <!-- Tab 2: Unified Local AI Assistant (ALL Ollama-dependent features in ONE place) -->
+          <!-- Tab 2: Unified AI Assistant (Cloud OpenAI-Compatible API OR Local Ollama) -->
           <div class="wb2-rtab-pane" id="rpDiag">
-            <!-- Shared Local AI Engine Bar -->
+            <!-- Shared AI Engine Bar -->
             <div class="wb2-ai-hub-bar">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                <span style="font-size:12px;font-weight:700;color:#eef3ff;">✨ 本地 AI 引擎 (Ollama)</span>
+                <span style="font-size:12px;font-weight:700;color:#eef3ff;" id="aiEngineTitle">✨ AI 助手引擎</span>
                 <span class="wb2-mtag off" id="aiEngineBadge" style="margin-left:0;">检测中...</span>
               </div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <select class="wb2-select-sm" id="modelName" style="flex:1;height:28px;" onchange="syncModelSelection(this.value)" title="全局共享的本地 Ollama 模型；点右侧 + 按硬件下载更多模型">
-                  <option value="">检测本地模型中...</option>
-                </select>
-                <button class="btn btn-sm" style="height:28px;padding:0 9px;font-size:11px;" onclick="openModelsModal()" title="按硬件配置自由下载/切换本地 AI 模型">+ 模型</button>
+              <div class="wb2-seg col2" id="aiProviderSeg" style="margin-top:2px;">
+                <button type="button" data-prov="openai_compat" onclick="switchWbAiProvider('openai_compat')" title="直连 Gemini / DeepSeek / 硅基流动 / OpenRouter / OpenAI / LM Studio 等 OpenAI 兼容接口，不占 ComfyUI 显存">☁️ 云端 / 兼容 API</button>
+                <button type="button" data-prov="ollama" class="active" onclick="switchWbAiProvider('ollama')" title="100% 离线本地运行 Ollama 大模型">🖥️ 本地 Ollama</button>
               </div>
-              <label class="wb2-chk-sm" title="不勾选 = 智能显存接力，出图前自动释放 Ollama 显存">
-                <input type="checkbox" id="cpuOnly" onchange="StudioStore.set({cpuOnly:this.checked})" />
-                强制纯 CPU 模式（不勾则出图前自动清显存）
-              </label>
-              <div class="wb2-ai-offline-banner" id="aiOfflineBanner">
-                <div>本地 <b>Ollama (11434)</b> 未启动或未安装模型。本页功能均为<b>可选扩展</b>，不影响左侧「0秒直拼」与 ComfyUI 出图。</div>
-                <div style="display:flex;gap:6px;margin-top:6px;">
-                  <button class="btn btn-primary btn-sm" style="font-size:11px;" onclick="openModelsModal()">📦 按硬件下载模型</button>
-                  <button class="btn btn-sm" style="font-size:11px;" onclick="refreshServiceHealth(true)">↻ 重新检测</button>
+
+              <!-- Provider A: OpenAI-Compatible API -->
+              <div id="aiApiWrap" style="display:none;flex-direction:column;gap:6px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span id="wbApiSummaryTxt" style="font-size:11.5px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">尚未配置 API</span>
+                  <button type="button" class="btn btn-sm" style="height:26px;padding:0 9px;font-size:11px;flex-shrink:0;" onclick="toggleWbApiConfigBox()">⚙ 配置 API</button>
+                </div>
+                <div id="wbApiConfigBox" style="display:none;flex-direction:column;gap:6px;padding:9px;border-radius:9px;background:rgba(7,11,20,0.72);border:1px solid rgba(96,165,250,0.24);">
+                  <div id="wbApiPresetRow" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+                  <input type="text" id="wbApiBase" placeholder="Base URL（如 https://generativelanguage.googleapis.com/v1beta/openai）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                  <input type="password" id="wbApiKey" autocomplete="off" placeholder="API Key（本地 LM Studio 可留空）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+                    <input type="text" id="wbApiModel" placeholder="文本模型（如 gemini-2.5-flash）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                    <input type="text" id="wbApiVisionModel" placeholder="视觉模型（可选，留空同左）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <button type="button" class="btn btn-primary btn-sm" style="flex:1;justify-content:center;font-size:11px;height:27px;" onclick="saveWbApiConfig()">💾 保存并启用</button>
+                    <button type="button" class="btn btn-sm" id="wbApiTestBtn" style="font-size:11px;height:27px;padding:0 9px;" onclick="testWbApiConfig()">⚡ 测试连通</button>
+                  </div>
+                  <div id="wbApiTestStatus" style="font-size:11px;color:#8ea1be;line-height:1.4;">Key 仅存本机 studio_config.json，不进仓库，零显存占用。</div>
                 </div>
               </div>
+
+              <!-- Provider B: Local Ollama -->
+              <div id="aiOllamaWrap" style="display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <select class="wb2-select-sm" id="modelName" style="flex:1;height:28px;" onchange="syncModelSelection(this.value)" title="全局共享的本地 Ollama 模型；点右侧 + 按硬件下载更多模型">
+                    <option value="">检测本地模型中...</option>
+                  </select>
+                  <button class="btn btn-sm" style="height:28px;padding:0 9px;font-size:11px;" onclick="openModelsModal()" title="按硬件配置自由下载/切换本地 AI 模型">+ 模型</button>
+                </div>
+                <label class="wb2-chk-sm" title="不勾选 = 智能显存接力，出图前自动释放 Ollama 显存">
+                  <input type="checkbox" id="cpuOnly" onchange="StudioStore.set({cpuOnly:this.checked})" />
+                  强制纯 CPU 模式（不勾则出图前自动清显存）
+                </label>
+                <div class="wb2-ai-offline-banner" id="aiOfflineBanner">
+                  <div>本地 <b>Ollama (11434)</b> 未启动或未安装模型。不想占显存也可直接切到上方<b>「☁️ 云端 / 兼容 API」</b>；本页均为可选扩展，不影响 0 秒直拼出图。</div>
+                  <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+                    <button class="btn btn-primary btn-sm" style="font-size:11px;" onclick="switchWbAiProvider('openai_compat')">☁️ 改用云端 API</button>
+                    <button class="btn btn-sm" style="font-size:11px;" onclick="openModelsModal()">📦 下载 Ollama 模型</button>
+                    <button class="btn btn-sm" style="font-size:11px;" onclick="refreshServiceHealth(true)">↻ 重检</button>
+                  </div>
+                </div>
+              </div>
+
               <div class="wb2-ai-prompt-peek">
                 <span class="nav-badge" id="aiPeekVer" style="flex-shrink:0;">v0</span>
                 <span class="txt" id="aiPromptSnippet">尚未生成提示词</span>
@@ -938,28 +979,49 @@ function buildCharGroups() {
   });
 }
 
-function _getRequiredSecondGender(pm) {
+function _getEffPersonMode(stOverride) {
+  const st = stOverride || StudioStore.get();
+  return resolveEffectivePersonMode(st.personMode || 'solo', st.duoGender || 'auto', st.charMode, st.secondCharMode);
+}
+
+function _isSecondaryMale(effPm, stOverride) {
+  const st = stOverride || StudioStore.get();
+  if (effPm === 'duo_mm') return true;
+  if (effPm === 'duo_fm') return (CHAR_GENDERS[st.charMode] || '') !== 'male';
+  return false;
+}
+
+function _getRequiredSecondGender(pm, dgOverride) {
   const st = StudioStore.get();
   const mode = pm || st.personMode || 'solo';
+  if (mode === 'duo') {
+    const dg = dgOverride || st.duoGender || 'auto';
+    if (dg === 'auto') return 'any';
+    if (dg === 'ff') return 'female';
+    if (dg === 'mm') return 'male';
+    if (dg === 'fm') return (CHAR_GENDERS[st.charMode] || '') === 'male' ? 'female' : 'male';
+    return 'any';
+  }
   if (mode === 'duo_fm') {
     return (CHAR_GENDERS[st.charMode] || '') === 'male' ? 'female' : 'male';
   }
   if (mode === 'duo_ff') return 'female';
+  if (mode === 'duo_mm') return 'male';
   if (mode === 'multi') return 'any';
   return '';
 }
 
-function _isSecondCharValidForMode(cid, pm) {
+function _isSecondCharValidForMode(cid, pm, dgOverride) {
   if (!cid) return true;
   if (cid === 'scenery' || cid === 'general') return false;
-  const want = _getRequiredSecondGender(pm);
+  const want = _getRequiredSecondGender(pm, dgOverride);
   if (!want) return false;
   if (want === 'any') return true;
   return (CHAR_GENDERS[cid] || '') === want;
 }
 
-function _getSecondCharGroups(pm, ignoreContentFilter) {
-  const want = _getRequiredSecondGender(pm);
+function _getSecondCharGroups(pm, ignoreContentFilter, dgOverride) {
+  const want = _getRequiredSecondGender(pm, dgOverride);
   if (!want) return [];
   const out = [];
   _charGroups.forEach(g => {
@@ -974,22 +1036,25 @@ function _getSecondCharGroups(pm, ignoreContentFilter) {
   return out;
 }
 
-function _renderSecondCharSelect(pm) {
+function _renderSecondCharSelect(pm, dgOverride) {
   const secSel = document.getElementById('secondCharSelect');
   if (!secSel) return;
   const st = StudioStore.get();
-  const effPm = pm || st.personMode || 'solo';
-  const secGroups = _getSecondCharGroups(effPm);
-  const reqG = _getRequiredSecondGender(effPm);
-  const emptyLabel = effPm === 'duo_fm'
-    ? (reqG === 'female' ? '自由发挥（不指定女副角）' : '自由发挥（不指定男副角）')
-    : (effPm === 'multi' ? '自由发挥（多人支持男女角色）' : '自由发挥（不指定副角）');
+  const basePm = pm || st.personMode || 'solo';
+  const dg = dgOverride || st.duoGender || 'auto';
+  const secGroups = _getSecondCharGroups(basePm, false, dg);
+  const reqG = _getRequiredSecondGender(basePm, dg);
+  const emptyLabel = reqG === 'female'
+    ? '自由发挥（不指定女副角）'
+    : (reqG === 'male'
+      ? '自由发挥（不指定男副角）'
+      : (basePm === 'multi' ? '自由发挥（多人支持男女角色）' : '自由发挥（支持男女角色）'));
   const secOptsHtml = secGroups.map(g =>
     `<optgroup label="${escapeHtml(g.label)}">${g.items.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.full)}</option>`).join('')}</optgroup>`
   ).join('');
   secSel.innerHTML = `<option value="">${emptyLabel}</option>` + secOptsHtml;
   const curSec = st.secondCharMode || '';
-  secSel.value = _isSecondCharValidForMode(curSec, effPm) ? curSec : '';
+  secSel.value = _isSecondCharValidForMode(curSec, basePm, dg) ? curSec : '';
 }
 
 function renderCharControls() {
@@ -1005,14 +1070,27 @@ function renderCharControls() {
 function _syncPersonModeUI() {
   const st = StudioStore.get();
   const pm = st.personMode || 'solo';
+  const dg = st.duoGender || 'auto';
+  const effPm = _getEffPersonMode(st);
   const isMulti = pm !== 'solo';
+  const isDuo = (pm === 'duo');
   document.querySelectorAll('#personModeSeg .wb2-seg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.val === pm);
   });
+  const duoRow = document.getElementById('duoGenderRow');
+  if (duoRow) duoRow.style.display = isDuo ? 'flex' : 'none';
+  const duoSel = document.getElementById('duoGenderSelect');
+  if (duoSel) duoSel.value = ['auto', 'ff', 'fm', 'mm'].includes(dg) ? dg : 'auto';
+  const duoHint = document.getElementById('duoGenderHint');
+  if (duoHint) {
+    const pairLbl = getDuoPairLabel(effPm);
+    const countTag = resolvePersonCountTags(effPm, st.charMode, st.secondCharMode, dg);
+    duoHint.textContent = (dg === 'auto') ? `自动 · ${pairLbl}` : pairLbl;
+    duoHint.title = `当前生效：${pairLbl} (${countTag})`;
+  }
   const secRow = document.getElementById('secondCharRow');
   if (secRow) secRow.style.display = isMulti ? 'flex' : 'none';
   const regRow = document.getElementById('dualRegionalRow');
-  const isDuo = (pm === 'duo_ff' || pm === 'duo_fm');
   if (regRow) regRow.style.display = isDuo ? 'flex' : 'none';
   const regChk = document.getElementById('dualRegionalSplit');
   if (regChk) regChk.checked = (st.dualRegionalSplit !== false);
@@ -1020,11 +1098,11 @@ function _syncPersonModeUI() {
   if (sideSel) {
     sideSel.value = ['left', 'right', 'front', 'back'].includes(st.secondCharSide) ? st.secondCharSide : 'right';
   }
-  _renderSecondCharSelect(pm);
+  _renderSecondCharSelect(pm, dg);
   const secTab = document.getElementById('mmTab_second');
   if (secTab) {
     secTab.style.display = isMulti ? 'inline-flex' : 'none';
-    secTab.textContent = pm === 'duo_fm' ? '🧑 男副角' : '👥 副角色';
+    secTab.textContent = _isSecondaryMale(effPm, st) ? '🧑 男副角' : '👥 副角色';
   }
   if (!isMulti && _mmOpen && _mmTab === 'second') {
     switchMegaTab('char');
@@ -1066,13 +1144,21 @@ function _stripMultiLocksFromNeg() {
 }
 
 async function setPersonMode(pm) {
-  const valid = STUDIO_PERSON_MODES.find(x => x.id === pm) || STUDIO_PERSON_MODES[0];
-  const oldSec = StudioStore.get().secondCharMode || '';
-  const patch = { personMode: valid.id };
+  const raw = String(pm || 'solo').trim().toLowerCase();
+  const st = StudioStore.get();
+  let targetPm = raw;
+  let targetDg = st.duoGender || 'auto';
+  if (_LEGACY_DUO_MAP[raw]) {
+    targetPm = 'duo';
+    targetDg = _LEGACY_DUO_MAP[raw];
+  }
+  const valid = STUDIO_PERSON_MODES.find(x => x.id === targetPm) || STUDIO_PERSON_MODES[0];
+  const oldSec = st.secondCharMode || '';
+  const patch = { personMode: valid.id, duoGender: targetDg };
   let clearedIncompatibleSec = false;
   if (!valid.isMulti) {
     patch.secondCharMode = '';
-  } else if (oldSec && !_isSecondCharValidForMode(oldSec, valid.id)) {
+  } else if (oldSec && !_isSecondCharValidForMode(oldSec, valid.id, targetDg)) {
     patch.secondCharMode = '';
     clearedIncompatibleSec = true;
   }
@@ -1097,17 +1183,55 @@ async function setPersonMode(pm) {
     document.getElementById('undoBtn').disabled = versionStack.length <= 1;
     _syncAiPromptPreview();
   }
+  const fresh = StudioStore.get();
+  const dispLabel = getPersonModeDisplayLabel(fresh.personMode, fresh.duoGender, fresh.charMode, fresh.secondCharMode);
   const extra = clearedIncompatibleSec
-    ? (valid.id === 'duo_fm' ? '（已清空非男副角，副角列表已切为仅男角预设）' : '（已清空不匹配性别副角）')
-    : (unlockedNeg ? '（已自动解除负向单人锁）' : (valid.id === 'duo_fm' ? '（副角已切为男角预设，可顺手挑选或切横屏）' : (valid.isMulti ? '（可顺手选副角或切横屏）' : '')));
-  showToast(`构图人数：${valid.label}${extra}`);
+    ? '（已清空不匹配性别副角）'
+    : (unlockedNeg ? '（已自动解除负向单人锁）' : (valid.isMulti ? '（可顺手选副角或切换双人组合）' : ''));
+  showToast(`构图人数：${dispLabel}${extra}`);
+}
+
+async function setDuoGender(dg) {
+  const nextDg = ['auto', 'ff', 'fm', 'mm'].includes(String(dg || '').toLowerCase()) ? String(dg).toLowerCase() : 'auto';
+  const st = StudioStore.get();
+  const oldSec = st.secondCharMode || '';
+  const patch = { duoGender: nextDg };
+  let clearedSec = false;
+  if (oldSec && !_isSecondCharValidForMode(oldSec, st.personMode || 'duo', nextDg)) {
+    patch.secondCharMode = '';
+    clearedSec = true;
+  }
+  StudioStore.set(patch);
+  _syncPersonModeUI();
+  renderLoadoutStrip();
+  if (_mmOpen && _mmTab === 'second') {
+    _mmCat = '';
+    renderMegaCats();
+    renderMegaItems();
+  }
+  const updated = await StudioStore.autoSyncPrompt({
+    swapClothes: false,
+    prevSecondCharMode: clearedSec ? oldSec : '',
+  });
+  if (updated) {
+    versionStack = StudioStore.get().versionStack || versionStack;
+    document.getElementById('output').value = updated;
+    document.getElementById('verBadge').textContent = 'v' + versionStack.length;
+    document.getElementById('undoBtn').disabled = versionStack.length <= 1;
+    _syncAiPromptPreview();
+  }
+  const fresh = StudioStore.get();
+  const effPm = _getEffPersonMode(fresh);
+  const pairLbl = getDuoPairLabel(effPm);
+  const msg = nextDg === 'auto' ? `双人组合：自动（当前推导为 ${pairLbl}）` : `双人组合：${pairLbl}${clearedSec ? '（已清空不匹配性别副角）' : ''}`;
+  showToast(msg);
 }
 
 async function setSecondChar(cid) {
   const st = StudioStore.get();
   const pm = st.personMode || 'solo';
   const prevSec = st.secondCharMode || '';
-  const nextCid = (cid && _isSecondCharValidForMode(cid, pm)) ? cid : '';
+  const nextCid = (cid && _isSecondCharValidForMode(cid, pm, st.duoGender || 'auto')) ? cid : '';
   StudioStore.set({ secondCharMode: nextCid });
   _syncPersonModeUI();
   renderLoadoutStrip();
@@ -1433,16 +1557,24 @@ async function _syncTopLoadoutFromPrompt(posPrompt) {
   const patch = {};
   const syncedSummary = [];
 
-  // 1. Person mode (preserve solo male `1boy, solo` without misclassifying as duo_fm!)
+  // 1. Person mode (preserve solo male `1boy, solo` without misclassifying as duo_fm; map 2girls/1girl+1boy/2boys to duo + duoGender!)
   let detPm = st.personMode || 'solo';
-  if (tokSet.has('3girls') || tokSet.has('multiple girls') || tokSet.has('multiple people') || tokSet.has('multiple boys') || tokSet.has('2boys')) detPm = 'multi';
-  else if (tokSet.has('2girls')) detPm = 'duo_ff';
-  else if ((tokSet.has('1boy') && tokSet.has('1girl')) || tokSet.has('hetero')) detPm = 'duo_fm';
-  else if (tokSet.has('1girl') || tokSet.has('1boy') || tokSet.has('solo')) detPm = 'solo';
-  if (detPm !== st.personMode) {
+  let detDg = st.duoGender || 'auto';
+  if (tokSet.has('3girls') || tokSet.has('multiple girls') || tokSet.has('multiple people') || tokSet.has('multiple boys')) {
+    detPm = 'multi';
+  } else if (tokSet.has('2boys')) {
+    detPm = 'duo'; detDg = 'mm';
+  } else if (tokSet.has('2girls')) {
+    detPm = 'duo'; detDg = 'ff';
+  } else if ((tokSet.has('1boy') && tokSet.has('1girl')) || tokSet.has('hetero')) {
+    detPm = 'duo'; detDg = 'fm';
+  } else if (tokSet.has('1girl') || tokSet.has('1boy') || tokSet.has('solo')) {
+    detPm = 'solo';
+  }
+  if (detPm !== st.personMode || (detPm === 'duo' && detDg !== st.duoGender)) {
     patch.personMode = detPm;
-    const pmObj = STUDIO_PERSON_MODES.find(x => x.id === detPm);
-    if (pmObj) syncedSummary.push('人数「' + pmObj.label + '」');
+    if (detPm === 'duo') patch.duoGender = detDg;
+    syncedSummary.push('人数「' + getPersonModeDisplayLabel(detPm, detDg, st.charMode, st.secondCharMode) + '」');
   }
 
   // 2. Character(s) — match trigger_token first, then header signature
@@ -1785,7 +1917,122 @@ async function initFromStore() {
   setInterval(() => refreshServiceHealth(false), 15000);
 }
 
-let _svcHealth = { comfy: true, ollama: true, camie: true, controlnet: true, checked: false };
+let _svcHealth = {
+  comfy: true, ollama: true, aiReady: true, aiProvider: 'ollama', aiLabel: '',
+  aiApiConfigured: false, aiApiBase: '', aiApiModel: '', aiVisionModel: '',
+  aiApiKeyMasked: '', aiHasApiKey: false, aiPresets: [],
+  camie: true, controlnet: true, checked: false,
+};
+let _wbApiConfigDirty = false;
+
+function _renderWbApiPresets(presets) {
+  const row = document.getElementById('wbApiPresetRow');
+  if (!row || !Array.isArray(presets) || !presets.length) return;
+  row.innerHTML = presets.map(p => (
+    `<button type="button" class="wb2-chip" style="font-size:10.5px;padding:2px 7px;" title="${escapeHtml(p.note || '')}" onclick='applyWbApiPreset(${JSON.stringify(p.id)})'>${escapeHtml(p.label.split(' ')[0])}</button>`
+  )).join('');
+}
+
+function applyWbApiPreset(presetId) {
+  const p = (_svcHealth.aiPresets || []).find(x => x.id === presetId);
+  if (!p) return;
+  const bEl = document.getElementById('wbApiBase');
+  const mEl = document.getElementById('wbApiModel');
+  const vEl = document.getElementById('wbApiVisionModel');
+  const stEl = document.getElementById('wbApiTestStatus');
+  if (bEl) bEl.value = p.api_base || '';
+  if (mEl) mEl.value = p.text_model || '';
+  if (vEl) vEl.value = p.vision_model || '';
+  if (stEl) {
+    stEl.style.color = '#93c5fd';
+    stEl.textContent = p.note || '已填入预设，请填写 API Key 后点保存。';
+  }
+  _wbApiConfigDirty = true;
+}
+
+function toggleWbApiConfigBox(forceOpen) {
+  const box = document.getElementById('wbApiConfigBox');
+  if (!box) return;
+  const show = typeof forceOpen === 'boolean' ? forceOpen : (box.style.display === 'none' || !box.style.display);
+  box.style.display = show ? 'flex' : 'none';
+}
+
+async function switchWbAiProvider(prov) {
+  const target = prov === 'openai_compat' ? 'openai_compat' : 'ollama';
+  _svcHealth.aiProvider = target;
+  if (target === 'openai_compat' && !_svcHealth.aiApiConfigured) {
+    toggleWbApiConfigBox(true);
+  }
+  _applyServiceGating();
+  try {
+    await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ai_provider: target }),
+    });
+    await refreshServiceHealth(false);
+    if (target === 'openai_compat' && !_svcHealth.aiApiConfigured) {
+      toggleWbApiConfigBox(true);
+    }
+  } catch (e) {
+    showToast('切换 AI 引擎失败：' + (e.message || e));
+  }
+}
+
+async function saveWbApiConfig() {
+  const base = (document.getElementById('wbApiBase')?.value || '').trim();
+  const key = (document.getElementById('wbApiKey')?.value || '').trim();
+  const model = (document.getElementById('wbApiModel')?.value || '').trim();
+  const vModel = (document.getElementById('wbApiVisionModel')?.value || '').trim();
+  const stEl = document.getElementById('wbApiTestStatus');
+  if (!base || !model) {
+    if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '请至少填写 Base URL 和文本模型名。'; }
+    return;
+  }
+  try {
+    const body = { ai_provider: 'openai_compat', ai_api_base: base, ai_api_model: model, ai_vision_model: vModel };
+    if (key) body.ai_api_key = key;
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || '保存失败');
+    _wbApiConfigDirty = false;
+    const kEl = document.getElementById('wbApiKey');
+    if (kEl) kEl.value = '';
+    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = '✅ 已保存并切换为云端 / 兼容 API！'; }
+    showToast('已保存并启用 API：' + model);
+    await refreshServiceHealth(false);
+  } catch (e) {
+    if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '保存失败：' + (e.message || e); }
+  }
+}
+
+async function testWbApiConfig() {
+  const btn = document.getElementById('wbApiTestBtn');
+  const stEl = document.getElementById('wbApiTestStatus');
+  const base = (document.getElementById('wbApiBase')?.value || '').trim();
+  const key = (document.getElementById('wbApiKey')?.value || '').trim();
+  const model = (document.getElementById('wbApiModel')?.value || '').trim();
+  if (btn) btn.disabled = true;
+  if (stEl) { stEl.style.color = '#93c5fd'; stEl.textContent = '正在测试 API 连通性...'; }
+  try {
+    const res = await fetch('/api/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ai_api_base: base, ai_api_key: key, ai_api_model: model }),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || '连接失败');
+    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = `✅ 连通成功 (${d.latency_ms}ms) · ${d.model}`; }
+  } catch (e) {
+    if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '❌ ' + (e.message || e); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 
 function syncModelSelection(val, skipStore) {
   if (!val) return;
@@ -1803,7 +2050,9 @@ function syncModelSelection(val, skipStore) {
 }
 
 function _applyServiceGating() {
+  const prov = _svcHealth.aiProvider === 'openai_compat' ? 'openai_compat' : 'ollama';
   const ollamaOk = !!_svcHealth.ollama;
+  const aiOk = prov === 'openai_compat' ? !!_svcHealth.aiApiConfigured : ollamaOk;
   const comfyOk = !!_svcHealth.comfy;
   const camieOk = !!_svcHealth.camie;
   const cnOk = !!_svcHealth.controlnet;
@@ -1811,52 +2060,69 @@ function _applyServiceGating() {
   const dotO = document.getElementById('wbDotOllama');
   const dotM = document.getElementById('wbDotMoreSummary');
   if (dotC) dotC.className = 'svc-dot ' + (comfyOk ? 'on' : 'off');
-  if (dotO) dotO.className = 'svc-dot ' + (ollamaOk ? 'on' : 'off');
+  if (dotO) dotO.className = 'svc-dot ' + (aiOk ? 'on' : 'off');
   if (dotM) dotM.className = 'svc-dot ' + (comfyOk ? 'on' : 'off');
   const leftAiDot = document.getElementById('leftAiDot');
   const tabAiDot = document.getElementById('tabAiDot');
-  if (leftAiDot) leftAiDot.className = 'wb2-ai-dot ' + (ollamaOk ? 'on' : 'off');
-  if (tabAiDot) tabAiDot.className = 'wb2-ai-dot ' + (ollamaOk ? 'on' : 'off');
+  if (leftAiDot) leftAiDot.className = 'wb2-ai-dot ' + (aiOk ? 'on' : 'off');
+  if (tabAiDot) tabAiDot.className = 'wb2-ai-dot ' + (aiOk ? 'on' : 'off');
+
+  const seg = document.getElementById('aiProviderSeg');
+  if (seg) {
+    seg.querySelectorAll('button[data-prov]').forEach(b => b.classList.toggle('active', b.dataset.prov === prov));
+  }
+  const apiWrap = document.getElementById('aiApiWrap');
+  const ollWrap = document.getElementById('aiOllamaWrap');
+  if (apiWrap) apiWrap.style.display = prov === 'openai_compat' ? 'flex' : 'none';
+  if (ollWrap) ollWrap.style.display = prov === 'ollama' ? 'flex' : 'none';
+
+  const sumTxt = document.getElementById('wbApiSummaryTxt');
+  if (sumTxt) {
+    sumTxt.textContent = _svcHealth.aiApiConfigured
+      ? `模型：${_svcHealth.aiApiModel}${_svcHealth.aiVisionModel && _svcHealth.aiVisionModel !== _svcHealth.aiApiModel ? ' / 视觉: ' + _svcHealth.aiVisionModel : ''}`
+      : '尚未配置 API（点右侧配置，0 显存占用）';
+  }
 
   const aiBadge = document.getElementById('aiEngineBadge');
   if (aiBadge) {
-    aiBadge.className = 'wb2-mtag ' + (ollamaOk ? 'ok' : 'off');
-    aiBadge.textContent = ollamaOk
-      ? (`在线 · ${_svcHealth.ollamaCount || 1} 模型`)
-      : '未连接（可选）';
+    aiBadge.className = 'wb2-mtag ' + (aiOk ? 'ok' : 'off');
+    aiBadge.textContent = aiOk
+      ? (prov === 'openai_compat' ? `API · ${_svcHealth.aiApiModel}` : `Ollama · ${_svcHealth.ollamaCount || 1} 模型`)
+      : (prov === 'openai_compat' ? 'API 未配置' : '未连接（可选）');
   }
   const offBanner = document.getElementById('aiOfflineBanner');
-  if (offBanner) offBanner.classList.toggle('show', !ollamaOk);
+  if (offBanner) offBanner.classList.toggle('show', prov === 'ollama' && !ollamaOk);
 
   const sel = document.getElementById('modelName');
   if (sel) {
     sel.disabled = !ollamaOk;
     if (!ollamaOk) {
-      sel.innerHTML = '<option value="">未连接 Ollama（点右侧「+ 模型」按需下载）</option>';
+      sel.innerHTML = '<option value="">未连接 Ollama（可切上方云端 API 或点 + 模型）</option>';
     }
   }
 
+  const offBtnTxt = prov === 'openai_compat' ? '请先配置 API' : 'AI 引擎未连接';
   const runBtn = document.getElementById('runBtn');
   if (runBtn && !runBtn.dataset.busy) {
-    runBtn.disabled = !ollamaOk;
-    runBtn.textContent = ollamaOk ? '✨ AI 生成提示词' : 'Ollama 未连接';
-    runBtn.title = ollamaOk ? '使用本地 Ollama 将中文指令转成 Danbooru 提示词' : '本地 Ollama (11434) 未启动或无模型';
+    runBtn.disabled = !aiOk;
+    runBtn.textContent = aiOk ? '✨ AI 生成提示词' : offBtnTxt;
+    runBtn.title = aiOk ? '使用当前 AI 引擎将中文指令转成 Danbooru 提示词' : '请先在上方配置云端 API 或启动本地 Ollama';
   }
   const vlDescBtn = document.getElementById('vlDescBtn');
   if (vlDescBtn && !vlDescBtn.dataset.busy) {
-    vlDescBtn.disabled = !ollamaOk;
-    vlDescBtn.title = ollamaOk ? '用本地视觉模型对照原图提纯反推词' : 'Ollama 未连接，无法运行双引擎提纯';
+    vlDescBtn.disabled = !aiOk;
+    vlDescBtn.title = aiOk ? '用视觉模型对照原图提纯反推词' : 'AI 引擎未连接，无法运行双引擎提纯';
   }
   const refineBtn = document.getElementById('refineBtn');
   if (refineBtn && !refineBtn.dataset.busy) {
-    refineBtn.disabled = !ollamaOk;
-    refineBtn.textContent = ollamaOk ? '🔄 基于当前词精修' : 'Ollama 未连接';
-    refineBtn.title = ollamaOk ? '根据中文反馈局部微调提示词' : '本地 Ollama (11434) 未启动';
+    refineBtn.disabled = !aiOk;
+    refineBtn.textContent = aiOk ? '🔄 基于当前词精修' : offBtnTxt;
+    refineBtn.title = aiOk ? '根据中文反馈局部微调提示词' : '请先在上方配置云端 API 或启动本地 Ollama';
   }
   const diagBtn = document.getElementById('rpDiagRunBtn');
   if (diagBtn && !diagBtn.dataset.busy) {
-    diagBtn.disabled = !ollamaOk;
-    diagBtn.title = ollamaOk ? '用本地视觉模型分析成图缺陷' : 'Ollama 未连接，无法进行视觉诊断';
+    diagBtn.disabled = !aiOk;
+    diagBtn.title = aiOk ? '用视觉模型分析成图缺陷' : 'AI 引擎未连接，无法进行视觉诊断';
   }
 
   const tagSt = document.getElementById('taggerStatus');
@@ -1905,11 +2171,37 @@ async function refreshServiceHealth(manual) {
       comfy: !!d.comfy,
       ollama: !!d.ollama && models.length > 0,
       ollamaCount: models.length,
+      aiReady: !!d.ai_ready,
+      aiProvider: d.ai_provider === 'openai_compat' ? 'openai_compat' : 'ollama',
+      aiLabel: d.ai_label || '',
+      aiApiConfigured: !!d.ai_api_configured,
+      aiApiBase: d.ai_api_base || '',
+      aiApiModel: d.ai_api_model || '',
+      aiVisionModel: d.ai_vision_model || '',
+      aiApiKeyMasked: d.ai_api_key_masked || '',
+      aiHasApiKey: !!d.ai_has_api_key,
+      aiPresets: Array.isArray(d.ai_presets) ? d.ai_presets : [],
       camie: !!d.camie,
       controlnet: !!d.controlnet,
       gpuName: d.gpu_name || '',
       checked: true,
     };
+
+    _renderWbApiPresets(_svcHealth.aiPresets);
+    if (!_wbApiConfigDirty) {
+      const bEl = document.getElementById('wbApiBase');
+      const kEl = document.getElementById('wbApiKey');
+      const mEl = document.getElementById('wbApiModel');
+      const vEl = document.getElementById('wbApiVisionModel');
+      if (bEl && !bEl.value && _svcHealth.aiApiBase) bEl.value = _svcHealth.aiApiBase;
+      if (mEl && !mEl.value && _svcHealth.aiApiModel) mEl.value = _svcHealth.aiApiModel;
+      if (vEl && !vEl.value && _svcHealth.aiVisionModel) vEl.value = _svcHealth.aiVisionModel;
+      if (kEl) {
+        kEl.placeholder = _svcHealth.aiHasApiKey
+          ? `已保存 (${_svcHealth.aiApiKeyMasked})，留空保持不变`
+          : 'API Key（本地 LM Studio 可留空）';
+      }
+    }
 
     const st = StudioStore.get();
     if (models.length) {
@@ -1938,10 +2230,13 @@ async function refreshServiceHealth(manual) {
 
     _applyServiceGating();
     if (manual) {
-      showToast(`连接状态：ComfyUI ${d.comfy ? '在线' : '离线'} · Ollama ${d.ollama ? '在线 (' + models.length + ' 模型)' : '离线'}`);
+      const aiTxt = _svcHealth.aiProvider === 'openai_compat'
+        ? (_svcHealth.aiApiConfigured ? `API (${_svcHealth.aiApiModel})` : 'API 未配置')
+        : (d.ollama ? `Ollama (${models.length} 模型)` : 'Ollama 离线');
+      showToast(`连接状态：ComfyUI ${d.comfy ? '在线' : '离线'} · AI ${aiTxt}`);
     }
   } catch (e) {
-    _svcHealth = { comfy: false, ollama: false, camie: false, controlnet: false, gpuName: '', checked: true };
+    _svcHealth = { ..._svcHealth, comfy: false, ollama: false, aiReady: false, camie: false, controlnet: false, gpuName: '', checked: true };
     _applyServiceGating();
   }
 }
@@ -1950,6 +2245,10 @@ async function refreshServiceHealth(manual) {
 let _mdlPollTimer = null;
 
 async function openModelsModal() {
+  if (typeof openSetupCenterModal === 'function') {
+    await openSetupCenterModal();
+    return;
+  }
   document.getElementById('modelsModal').classList.add('open');
   await refreshModelsModal();
 }
@@ -2181,7 +2480,10 @@ function renderLoadoutStrip() {
       break;
     }
   }
-  const pmObj = STUDIO_PERSON_MODES.find(x => x.id === (st.personMode || 'solo')) || STUDIO_PERSON_MODES[0];
+  const pm = st.personMode || 'solo';
+  const effPm = _getEffPersonMode(st);
+  const pmObj = STUDIO_PERSON_MODES.find(x => x.id === pm) || STUDIO_PERSON_MODES[0];
+  const pmBadgeLbl = pm === 'duo' ? getDuoPairLabel(effPm) : pmObj.label;
   const multiIds = _getMultiWardrobeCatIds();
   const allW = Object.values(st.selectedWardrobe || {});
   const insEntry = (st.selectedWardrobe || {})['state_insertion'] || null;
@@ -2234,7 +2536,7 @@ function renderLoadoutStrip() {
 
   stripEl.innerHTML = `
     <button class="wb2-pill-trigger is-char ${_mmOpen && _mmTab === 'char' ? 'open' : ''}" id="pill_char" onclick="toggleMegaMenu('char')" title="主角色：${escapeHtml(charDisp)}（点击切换主角色与作品预设）">
-      <span class="tag">${escapeHtml(pmObj.isMulti ? ('主角·' + pmObj.label) : charCat)}</span><span class="val">${escapeHtml(charDisp)}</span><span class="chev">▾</span>
+      <span class="tag">${escapeHtml(pmObj.isMulti ? ('主角·' + pmBadgeLbl) : charCat)}</span><span class="val">${escapeHtml(charDisp)}</span><span class="chev">▾</span>
     </button>
     ${secondPillHtml}
     <button class="wb2-pill-trigger ${outfitNames.length ? 'has-val' : ''} ${_mmOpen && _mmTab === 'wardrobe' ? 'open' : ''}" id="pill_wardrobe" onclick="toggleMegaMenu('wardrobe')" title="主服装：${escapeHtml(outfitText)}（点击挑选主角色主服装）">
@@ -2464,7 +2766,7 @@ function renderMegaBlockTree() {
     blocks.push(`
       <div class="wb2-cblk" style="--cb-c:#a855f7;">
         <div class="wb2-cblk-hdr" onclick="jumpFromBlockTree('second', 'sec_overview', '')" title="点击打开副角色总览">
-          <div class="wb2-cblk-title"><span>${pm === 'duo_fm' ? '🧑 男副角' : '👥 副角色'} · ${escapeHtml(secName)}</span></div>
+          <div class="wb2-cblk-title"><span>${_isSecondaryMale(_getEffPersonMode(st), st) ? '🧑 男副角' : '👥 副角色'} · ${escapeHtml(secName)}</span></div>
           <span class="wb2-cblk-badge">${secTotal ? secTotal + '项' : '默认'}</span>
         </div>
         <div class="wb2-cblk-body">${secBody}</div>
@@ -2621,6 +2923,7 @@ function saveFullLoadoutPreset() {
     summary: _buildCurrentLoadoutSummary(),
     charMode: st.charMode,
     personMode: st.personMode || 'solo',
+    duoGender: st.duoGender || 'auto',
     secondCharMode: st.secondCharMode || '',
     secondWardrobe: JSON.parse(JSON.stringify(st.secondWardrobe || {})),
     secondCharNote: st.secondCharNote || '',
@@ -2817,9 +3120,14 @@ async function applyFullLoadoutPreset(presetId, opts) {
   const liveStyle = _resolveLiveStyle(p.selectedStyleId, p.selectedStyleName, p.selectedStyleTags);
   const targetCharMode = keepChar ? (st.charMode || DEFAULT_CHAR_MODE) : (p.charMode || DEFAULT_CHAR_MODE);
 
+  const rawPresetPm = String(p.personMode || 'solo').trim().toLowerCase();
+  const normPresetPm = _LEGACY_DUO_MAP[rawPresetPm] ? 'duo' : (['solo', 'duo', 'multi'].includes(rawPresetPm) ? rawPresetPm : 'solo');
+  const normPresetDg = _LEGACY_DUO_MAP[rawPresetPm] ? (p.duoGender || _LEGACY_DUO_MAP[rawPresetPm]) : (p.duoGender || 'auto');
+
   StudioStore.set({
     charMode: targetCharMode,
-    personMode: p.personMode || 'solo',
+    personMode: normPresetPm,
+    duoGender: normPresetDg,
     secondCharMode: p.secondCharMode || '',
     secondWardrobe: liveSecW,
     secondCharNote: p.secondCharNote || '',
@@ -2874,7 +3182,8 @@ function renderFullPresetsModal() {
     .filter(p => StudioStore.matchesContentFilter(!!p.nsfw));
   const curSummary = _buildCurrentLoadoutSummary();
   const renderCard = (p, isBuiltin) => {
-    const modeTag = p.personMode === 'duo_fm' ? '男女双人' : (p.personMode === 'duo_ff' ? '双女互动' : '单人');
+    const pEff = resolveEffectivePersonMode(p.personMode || 'solo', p.duoGender || 'auto', p.charMode, p.secondCharMode);
+    const modeTag = pEff === 'duo_mm' ? '双男双人' : (pEff === 'duo_fm' ? '男女双人' : (pEff === 'duo_ff' ? '双女互动' : (pEff === 'multi' ? '多人' : '单人')));
     return `
       <div class="wb2-mdl-card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;${isBuiltin ? 'border-color:rgba(124,108,240,.24);' : ''}">
         <div style="min-width:0;flex:1;">
@@ -3357,20 +3666,22 @@ function _collectTabSelectedItems(tab) {
   }
 
   if (tab === 'second') {
-    const pm = st.personMode || 'duo_ff';
+    const pm = st.personMode || 'duo';
+    const effPm = _getEffPersonMode(st);
+    const secIsMale = _isSecondaryMale(effPm, st);
     const secId = st.secondCharMode || '';
     if (secId) {
-      const secGroups = _getSecondCharGroups(pm);
+      const secGroups = _getSecondCharGroups(pm, false, st.duoGender || 'auto');
       for (const g of secGroups) {
         const it = (g.items || []).find(x => x.id === secId);
         if (it) {
           out.push({
             id: it.id,
             name: it.full || it.name,
-            badge: pm === 'duo_fm' ? '男副角身份' : '副角身份',
+            badge: secIsMale ? '男副角身份' : '副角身份',
             image: it.preview || '',
             contain: false,
-            icon: pm === 'duo_fm' ? '🧑' : '👥',
+            icon: secIsMale ? '🧑' : '👥',
             tags: it.desc || CHAR_HEADERS[it.id] || '',
             targetCat: 'sec_char::' + g.id,
             removable: true,
@@ -3595,9 +3906,10 @@ function _getMegaCategories() {
   }
   if (_mmTab === 'second') {
     const st = StudioStore.get();
-    const pm = st.personMode || 'duo_ff';
-    const isFm = pm === 'duo_fm';
-    const secGroups = _getSecondCharGroups(pm);
+    const pm = st.personMode || 'duo';
+    const effPm = _getEffPersonMode(st);
+    const isFm = _isSecondaryMale(effPm, st);
+    const secGroups = _getSecondCharGroups(pm, false, st.duoGender || 'auto');
     const secSel = st.secondWardrobe || {};
     const secTattooCnt = Object.keys(secSel).filter(k => k.startsWith('deco_')).length;
     const customCombos = Array.isArray(st.customModifierCombos) ? st.customModifierCombos : [];
@@ -4672,9 +4984,10 @@ function renderMegaItems() {
     const secId = st.secondCharMode || '';
     const secSel = st.secondWardrobe || {};
     const multiIds = _getMultiWardrobeCatIds();
-    const pm = st.personMode || 'duo_ff';
-    const isFm = pm === 'duo_fm';
-    const secGroups = _getSecondCharGroups(pm);
+    const pm = st.personMode || 'duo';
+    const effPm = _getEffPersonMode(st);
+    const isFm = _isSecondaryMale(effPm, st);
+    const secGroups = _getSecondCharGroups(pm, false, st.duoGender || 'auto');
     const customCombos = Array.isArray(st.customModifierCombos) ? st.customModifierCombos : [];
 
     // 1. Overview & extra traits / position / swap page
@@ -4686,7 +4999,7 @@ function renderMegaItems() {
       const firstCharCat = secGroups.length ? ('sec_char::' + secGroups[0].id) : 'sec_overview';
       const firstMainW = ((_cacheWardrobe && _cacheWardrobe.categories) || []).find(c => !c.multi && (c.items || []).length);
       const firstWCat = firstMainW ? ('sec_w::' + firstMainW.id) : 'sec_overview';
-      const quickChips = (pm === 'duo_fm') ? [
+      const quickChips = isFm ? [
         ['黑短发少年', 'short black hair, tall boy, handsome'],
         ['白衬衫黑裤', 'white dress shirt, black pants'],
         ['西装绅士', 'black suit, collared shirt, necktie'],
@@ -5500,22 +5813,23 @@ function _clearPrimaryPoses(sel) {
 function _detectPosePersonMode(tagsStr) {
   const s = String(tagsStr || '').toLowerCase();
   if (/\b(3girls|4girls|multiple girls|multiple boys|multiple people)\b/.test(s) && !/\b2girls\b/.test(s)) return 'multi';
-  if (/\b2boys\b/.test(s)) return 'multi';
+  if (/\b2boys\b/.test(s)) return 'duo_mm';
   if (/\bhetero\b/.test(s) || (/\b1boy\b/.test(s) && /\b1girl\b/.test(s))) return 'duo_fm';
   if (/\b(2girls|yuri)\b/.test(s)) return 'duo_ff';
   if (/\bcouple\b/.test(s)) return 'duo_fm';
   return '';
 }
 
-function _adaptPoseCountTags(tagsStr, activePm) {
+function _adaptPoseCountTags(tagsStr, activePm, duoGender) {
   const raw = String(tagsStr || '').split(',').map(x => x.trim()).filter(Boolean);
   if (!raw.length) return '';
-  if (!activePm || activePm === 'solo') return raw.join(', ');
+  const st = StudioStore.get();
+  const effPm = resolveEffectivePersonMode(activePm || 'solo', duoGender || st.duoGender || 'auto', st.charMode, st.secondCharMode);
+  if (!effPm || effPm === 'solo') return raw.join(', ');
   const countSet = new Set(['1girl', 'solo', '2girls', '3girls', '4girls', '1boy', '2boys', 'multiple girls', 'multiple boys', 'multiple people']);
   const hasCount = raw.some(t => countSet.has(t.toLowerCase()));
   if (!hasCount) return raw.join(', ');
-  const st = StudioStore.get();
-  const dynTag = resolvePersonCountTags(activePm, st.charMode, st.secondCharMode);
+  const dynTag = resolvePersonCountTags(effPm, st.charMode, st.secondCharMode, duoGender || st.duoGender || 'auto');
   const rest = raw.filter(t => !countSet.has(t.toLowerCase()));
   return dynTag ? [dynTag, ...rest].join(', ') : rest.join(', ');
 }
@@ -5541,15 +5855,18 @@ async function toggleDrawerPose(catId, itemId, isMulti) {
   let activePm = st.personMode || 'solo';
   const patch = { selectedPoses: sel };
   if (detectedPm && activePm === 'solo') {
-    activePm = detectedPm;
-    patch.personMode = detectedPm;
-    if (st.secondCharMode && !_isSecondCharValidForMode(st.secondCharMode, detectedPm)) {
+    const mappedPm = _LEGACY_DUO_MAP[detectedPm] ? 'duo' : detectedPm;
+    const mappedDg = _LEGACY_DUO_MAP[detectedPm] || st.duoGender || 'auto';
+    activePm = mappedPm;
+    patch.personMode = mappedPm;
+    if (mappedPm === 'duo') patch.duoGender = mappedDg;
+    if (st.secondCharMode && !_isSecondCharValidForMode(st.secondCharMode, mappedPm, mappedDg)) {
       patch.secondCharMode = '';
     }
     didSwitchPm = true;
-    const pmObj = STUDIO_PERSON_MODES.find(x => x.id === detectedPm);
+    const dispLbl = getPersonModeDisplayLabel(mappedPm, mappedDg, st.charMode, patch.secondCharMode ?? st.secondCharMode);
     const unlocked = _stripMultiLocksFromNeg();
-    autoSwitchedMsg = `（已自动切至「${pmObj ? pmObj.label : detectedPm}」${unlocked ? '并解除负向单人锁' : ''}）`;
+    autoSwitchedMsg = `（已自动切至「${dispLbl}」${unlocked ? '并解除负向单人锁' : ''}）`;
   }
   sel[itemId] = { catId, name: item.name, tags: item.tags, skeleton_file: item.skeleton_file || '', atlas_thumb: '' };
   StudioStore.set(patch);
@@ -5691,22 +6008,27 @@ async function applyAtlasPose(pid, zhName, enDesc, angle, thumbFile, defaultPers
   }
   _clearPrimaryPoses(sel);
   let activePm = st.personMode || 'solo';
+  let activeDg = st.duoGender || 'auto';
   const patch = { selectedPoses: sel };
   let autoMsg = '';
   let didSwitchPm = false;
   const targetPm = defaultPersonMode || _detectPosePersonMode(enDesc);
   if (targetPm && activePm === 'solo') {
-    activePm = targetPm;
-    patch.personMode = targetPm;
-    if (st.secondCharMode && !_isSecondCharValidForMode(st.secondCharMode, targetPm)) {
+    const mappedPm = _LEGACY_DUO_MAP[targetPm] ? 'duo' : targetPm;
+    const mappedDg = _LEGACY_DUO_MAP[targetPm] || activeDg;
+    activePm = mappedPm;
+    activeDg = mappedDg;
+    patch.personMode = mappedPm;
+    if (mappedPm === 'duo') patch.duoGender = mappedDg;
+    if (st.secondCharMode && !_isSecondCharValidForMode(st.secondCharMode, mappedPm, mappedDg)) {
       patch.secondCharMode = '';
     }
     didSwitchPm = true;
-    const pmObj = STUDIO_PERSON_MODES.find(x => x.id === targetPm);
+    const dispLbl = getPersonModeDisplayLabel(mappedPm, mappedDg, st.charMode, patch.secondCharMode ?? st.secondCharMode);
     const unlocked = _stripMultiLocksFromNeg();
-    autoMsg = ` · 已自动切至「${pmObj ? pmObj.label : targetPm}」${unlocked ? '并解锁负向单人限制' : ''}`;
+    autoMsg = ` · 已自动切至「${dispLbl}」${unlocked ? '并解锁负向单人限制' : ''}`;
   }
-  const adaptedPose = _adaptPoseCountTags(enDesc, activePm);
+  const adaptedPose = _adaptPoseCountTags(enDesc, activePm, activeDg);
   const tags = [adaptedPose, angMap[angle] || ''].filter(Boolean).join(', ');
   sel[selKey] = {
     catId: 'pose_atlas',
@@ -5852,7 +6174,11 @@ function _filterPoseForActiveMods(poseStr, modBlob) {
 
 function instantAssemble() {
   const st = StudioStore.get();
-  const pm = st.personMode || 'solo';
+  const rawPm = st.personMode || 'solo';
+  const dg = st.duoGender || 'auto';
+  const secId = st.secondCharMode || '';
+  const validSecId = (secId && secId !== st.charMode && secId !== 'scenery' && secId !== 'general') ? secId : '';
+  const pm = resolveEffectivePersonMode(rawPm, dg, st.charMode, validSecId);
   const countSet = new Set(['1girl', 'solo', '2girls', '3girls', '4girls', '1boy', '2boys', 'multiple girls', 'multiple boys', 'multiple people']);
   const spatialSet = new Set([
     'girl on left', 'girl on right', 'boy on left', 'boy on right',
@@ -5887,13 +6213,11 @@ function instantAssemble() {
     return res;
   };
 
-  const secId = st.secondCharMode || '';
-  const validSecId = (secId && secId !== st.charMode && secId !== 'scenery' && secId !== 'general') ? secId : '';
-  const useDualSpatial = (pm === 'duo_ff' || pm === 'duo_fm') && !!(primWTags || secWTags || secExtra || secSide || validSecId);
+  const useDualSpatial = (pm === 'duo_ff' || pm === 'duo_fm' || pm === 'duo_mm') && !!(primWTags || secWTags || secExtra || secSide || validSecId);
 
   if (useDualSpatial) {
     // Dual-char Left -> Right spatial binding with per-character dedup so outfits never swap or get dedup-dropped
-    const pmObj = STUDIO_PERSON_MODES.find(x => x.id === pm) || STUDIO_PERSON_MODES[0];
+    const dynCountStr = resolvePersonCountTags(pm, st.charMode, validSecId, dg);
     const primRaw = CHAR_HEADERS[st.charMode] || CHAR_HEADERS[DEFAULT_CHAR_MODE] || '';
     const primToks = splitToks(primRaw);
     const qualToks = primToks.filter(t => _STUDIO_QUALITY_LOW.has(t.toLowerCase()));
@@ -5928,10 +6252,15 @@ function instantAssemble() {
     }
     const isDepthMode = (secSide === 'front' || secSide === 'back');
     const isEntangledDuo = !isDepthMode && _buildGuardRe(_ENTANGLED_DUO_BASE, 'entangled_keywords', true).test(`${filteredPose}, ${primWTags}, ${secWTags}, ${secExtra}`);
-    const useAnchors = !isEntangledDuo && !!(secSide || (primWTags && secWTags) || (pm === 'duo_ff' && (primWTags || secWTags) && validSecId));
-    const primIsMale = (pm === 'duo_fm') && (CHAR_GENDERS[st.charMode] === 'male') && (CHAR_GENDERS[validSecId] !== 'male');
-    const primRole = primIsMale ? 'boy' : 'girl';
-    const secRole = (pm === 'duo_fm') ? (primIsMale ? 'girl' : 'boy') : 'girl';
+    const useAnchors = !isEntangledDuo && !!(secSide || (primWTags && secWTags) || ((pm === 'duo_ff' || pm === 'duo_mm') && (primWTags || secWTags) && validSecId));
+    let primRole = 'girl', secRole = 'girl';
+    if (pm === 'duo_mm') {
+      primRole = 'boy'; secRole = 'boy';
+    } else if (pm === 'duo_fm') {
+      const primIsMale = (CHAR_GENDERS[st.charMode] === 'male') && (CHAR_GENDERS[validSecId] !== 'male');
+      primRole = primIsMale ? 'boy' : 'girl';
+      secRole = primIsMale ? 'girl' : 'boy';
+    }
     let firstAnchors = [], secondAnchors = [], firstUnit = primUnit, secondUnit = secUnit;
     if (secSide === 'front') {
       firstAnchors = useAnchors ? [`${primRole} in foreground`, 'closer to viewer'] : [];
@@ -5953,7 +6282,7 @@ function instantAssemble() {
 
     const out = [
       ...(qualToks.length ? qualToks : ['masterpiece', 'best quality', 'newest', 'absurdres', 'highres']),
-      ...splitToks(pmObj.tag),
+      ...splitToks(dynCountStr),
     ];
     out.push(...firstAnchors, ...firstUnit, ...secondAnchors, ...secondUnit);
     if (isDepthMode && useAnchors) out.push('foreground and background depth');
@@ -5964,6 +6293,7 @@ function instantAssemble() {
       splitToks(seg).forEach(tok => {
         const low = tok.toLowerCase();
         if (countSet.has(low) || spatialSet.has(low) || tailSeen.has(low)) return;
+        if (pm === 'duo_mm' && (low === 'female focus' || low === 'two girls together' || low === 'yuri')) return;
         tailSeen.add(low);
         out.push(tok);
       });
@@ -6047,6 +6377,7 @@ async function runRewrite() {
         wardrobe_tags: StudioStore.getWardrobeTags(),
         mode: st.charMode,
         person_mode: st.personMode || 'solo',
+        duo_gender: st.duoGender || 'auto',
         second_char_mode: st.secondCharMode || '',
         second_wardrobe_tags: StudioStore.getSecondWardrobeTags(),
         second_char_extra: StudioStore.getSecondCharExtraTags(),
@@ -6090,6 +6421,7 @@ async function runRefine() {
         prev_feedbacks: feedbackHistory,
         mode: st.charMode,
         person_mode: st.personMode || 'solo',
+        duo_gender: st.duoGender || 'auto',
         second_char_mode: st.secondCharMode || '',
         second_wardrobe_tags: StudioStore.getSecondWardrobeTags(),
         second_char_extra: StudioStore.getSecondCharExtraTags(),
@@ -6548,6 +6880,7 @@ async function runComfyRender(forceRandom) {
         width: w, height: h, seed: seedVal, quality_mode: quality,
         char_mode: store.charMode,
         person_mode: store.personMode || 'solo',
+        duo_gender: store.duoGender || 'auto',
         second_char_mode: (store.personMode && store.personMode !== 'solo') ? (store.secondCharMode || '') : '',
         wardrobe_tags: StudioStore.getWardrobeTags(),
         second_wardrobe_tags: StudioStore.getSecondWardrobeTags(),
@@ -6775,13 +7108,13 @@ async function openOutputFolder() {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       if (!document.getElementById('renderBtn').disabled) runComfyRender(false);
-    } else if (e.altKey && e.key === '[') {
+    } else if (e.altKey && (e.code === 'BracketLeft' || e.key === '[')) {
       e.preventDefault();
       toggleLeftPanel();
-    } else if (e.altKey && e.key === ']') {
+    } else if (e.altKey && (e.code === 'BracketRight' || e.key === ']')) {
       e.preventDefault();
       toggleExpertPanel();
-    } else if (e.altKey && (e.key === 'u' || e.key === 'U')) {
+    } else if (e.altKey && (e.code === 'KeyU' || e.key === 'u' || e.key === 'U')) {
       e.preventDefault();
       quickFreeModels('all');
     } else if (e.key === 'Escape') {

@@ -3408,22 +3408,91 @@ const DEFAULT_NEG_PROMPT = "lowres, bad anatomy, bad hands, text, error, missing
 
 const STUDIO_PERSON_MODES = [
   { id: "solo", label: "单人", tag: "1girl, solo", isMulti: false },
-  { id: "duo_ff", label: "双女", tag: "2girls", isMulti: true },
-  { id: "duo_fm", label: "男女", tag: "1girl, 1boy", isMulti: true },
+  { id: "duo", label: "双人", tag: "2girls", isMulti: true },
   { id: "multi", label: "多人", tag: "3girls, multiple girls", isMulti: true },
 ];
-function resolvePersonCountTags(pm, primId, secId) {
-  const mode = pm || "solo";
+const STUDIO_DUO_GENDERS = [
+  { id: "auto", label: "自动", tag: "" },
+  { id: "ff", label: "双女", tag: "2girls" },
+  { id: "fm", label: "男女", tag: "1girl, 1boy" },
+  { id: "mm", label: "双男", tag: "2boys" },
+];
+const _LEGACY_DUO_MAP = { duo_ff: "ff", duo_fm: "fm", duo_mm: "mm" };
+
+function normalizePersonModeState(obj) {
+  if (!obj || typeof obj !== "object") return obj;
+  const out = { ...obj };
+  const rawPm = String(out.personMode || "solo").trim().toLowerCase();
+  if (_LEGACY_DUO_MAP[rawPm]) {
+    out.personMode = "duo";
+    out.duoGender = _LEGACY_DUO_MAP[rawPm];
+  } else if (rawPm === "solo" || rawPm === "duo" || rawPm === "multi") {
+    out.personMode = rawPm;
+  } else {
+    out.personMode = "solo";
+  }
+  const rawDg = String(out.duoGender || "auto").trim().toLowerCase();
+  out.duoGender = ["auto", "ff", "fm", "mm"].includes(rawDg) ? rawDg : "auto";
+  if (Array.isArray(out.customFullPresets)) {
+    out.customFullPresets = out.customFullPresets.map(p => {
+      if (!p || typeof p !== "object") return p;
+      const ppm = String(p.personMode || "solo").trim().toLowerCase();
+      if (_LEGACY_DUO_MAP[ppm]) {
+        return { ...p, personMode: "duo", duoGender: p.duoGender || _LEGACY_DUO_MAP[ppm] };
+      }
+      return p;
+    });
+  }
+  return out;
+}
+
+function resolveEffectivePersonMode(personMode, duoGender, primId, secId) {
+  const pm = String(personMode || "solo").trim().toLowerCase();
+  if (pm === "solo" || pm === "multi" || pm === "duo_ff" || pm === "duo_fm" || pm === "duo_mm") {
+    return pm;
+  }
+  if (pm === "duo") {
+    const dg = String(duoGender || "auto").trim().toLowerCase();
+    if (dg === "ff" || dg === "duo_ff") return "duo_ff";
+    if (dg === "fm" || dg === "duo_fm") return "duo_fm";
+    if (dg === "mm" || dg === "duo_mm") return "duo_mm";
+    const pg = CHAR_GENDERS[primId] || "";
+    const sg = CHAR_GENDERS[secId] || "";
+    if (pg === "male" && sg === "male") return "duo_mm";
+    if ((pg === "male" && sg === "female") || (pg === "female" && sg === "male")) return "duo_fm";
+    if (pg === "male" || sg === "male") return "duo_fm";
+    return "duo_ff";
+  }
+  return "solo";
+}
+
+function getDuoPairLabel(effPm) {
+  if (effPm === "duo_mm") return "双男";
+  if (effPm === "duo_fm") return "男女";
+  return "双女";
+}
+
+function getPersonModeDisplayLabel(personMode, duoGender, primId, secId) {
+  const eff = resolveEffectivePersonMode(personMode, duoGender, primId, secId);
+  if (eff === "solo") return "单人";
+  if (eff === "multi") return "多人";
+  return `双人 · ${getDuoPairLabel(eff)}`;
+}
+
+function resolvePersonCountTags(pm, primId, secId, duoGender) {
+  const eff = resolveEffectivePersonMode(pm || "solo", duoGender || "auto", primId, secId);
   const pg = CHAR_GENDERS[primId] || "";
   const sg = CHAR_GENDERS[secId] || "";
-  if (mode === "solo") return pg === "male" ? "1boy, solo" : "1girl, solo";
-  if (mode === "multi") {
+  if (eff === "solo") return pg === "male" ? "1boy, solo" : "1girl, solo";
+  if (eff === "duo_ff") return "2girls";
+  if (eff === "duo_fm") return "1girl, 1boy";
+  if (eff === "duo_mm") return "2boys";
+  if (eff === "multi") {
     if (pg === "male" && sg === "male") return "multiple boys, multiple people";
     if (pg === "male" || sg === "male") return "multiple people, 1boy";
     return "3girls, multiple girls";
   }
-  const obj = STUDIO_PERSON_MODES.find(x => x.id === mode);
-  return obj ? obj.tag : "";
+  return "";
 }
 const _STUDIO_QUALITY_LOW = new Set(["masterpiece", "best quality", "newest", "absurdres", "highres"]);
 const _STUDIO_COUNT_LOW = new Set(["1girl", "solo", "2girls", "3girls", "4girls", "1boy", "2boys", "multiple girls", "multiple boys", "multiple people"]);
@@ -3603,12 +3672,13 @@ function defaultState() {
   return {
     charMode: DEFAULT_CHAR_MODE,
     contentFilter: "all",     // "sfw" (安全) | "all" (全显示) | "nsfw" (仅NSFW)
-    personMode: "solo",       // "solo" | "duo_ff" | "duo_fm" | "multi"
+    personMode: "solo",       // "solo" | "duo" | "multi" (auto-migrates legacy duo_ff / duo_fm / duo_mm)
+    duoGender: "auto",        // "auto" | "ff" | "fm" | "mm" (used when personMode === "duo")
     secondCharMode: "",       // optional 2nd character id when personMode !== "solo"
     secondWardrobe: {},       // { id: { catId, name, tags } } independent outfit/mods for 2nd character
     secondCharNote: "",       // optional extra appearance/expression/action tags for 2nd character
     secondCharSide: "",       // "" | "right" (主左/副右) | "left" (副左/主右) | "front" (主前/副后) | "back" (副前/主后)
-    dualRegionalSplit: true,  // ComfyUI soft-feathered L/R regional conditioning for duo_ff / duo_fm
+    dualRegionalSplit: true,  // ComfyUI soft-feathered L/R regional conditioning for duo_ff / duo_fm / duo_mm
     selectedWardrobe: {},   // { id: { catId, name, tags } }
     customModifierCombos: [], // [{ id, name, desc, items: [{ id, catId, name, tags }] }]
     customFullPresets: [],    // [{ id, name, charMode, selectedWardrobe, selectedPoses, selectedStyleId, selectedStyleName, selectedStyleTags, renderSize, renderQuality, usePoseCn, summary }]
@@ -3646,7 +3716,10 @@ let _memState = null;
 function _readLocal() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return { ...defaultState(), ...JSON.parse(raw) };
+    if (raw) {
+      const merged = normalizePersonModeState({ ...defaultState(), ...JSON.parse(raw) });
+      return merged;
+    }
   } catch (e) {}
   return defaultState();
 }
@@ -3662,14 +3735,19 @@ const StudioStore = {
     return _memState;
   },
   set(patch) {
-    const next = { ...this.get(), ...patch };
+    const cleanPatch = { ...(patch || {}) };
+    if (cleanPatch.personMode && _LEGACY_DUO_MAP[String(cleanPatch.personMode).toLowerCase()]) {
+      cleanPatch.duoGender = cleanPatch.duoGender || _LEGACY_DUO_MAP[String(cleanPatch.personMode).toLowerCase()];
+      cleanPatch.personMode = "duo";
+    }
+    const next = normalizePersonModeState({ ...this.get(), ...cleanPatch });
     _memState = next;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(next)); } catch (e) {}
     try {
       fetch("/api/state", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
+        body: JSON.stringify(cleanPatch),
         keepalive: true,
       }).catch(() => {});
     } catch (e) {}
@@ -3709,7 +3787,7 @@ const StudioStore = {
       if (res.ok) {
         const srv = await res.json();
         if (srv && Object.keys(srv).length) {
-          _memState = { ...defaultState(), ..._readLocal(), ...srv };
+          _memState = normalizePersonModeState({ ...defaultState(), ..._readLocal(), ...srv });
           try { localStorage.setItem(STORE_KEY, JSON.stringify(_memState)); } catch (e) {}
         }
       }
@@ -3804,9 +3882,9 @@ const StudioStore = {
   buildComposedCharHeader() {
     const st = this.get();
     const pm = st.personMode || "solo";
-    const pmObj = STUDIO_PERSON_MODES.find(x => x.id === pm) || STUDIO_PERSON_MODES[0];
+    const effPm = resolveEffectivePersonMode(pm, st.duoGender || "auto", st.charMode, st.secondCharMode);
     const primHdr = CHAR_HEADERS[st.charMode] || CHAR_HEADERS[DEFAULT_CHAR_MODE] || "";
-    if (!pmObj.isMulti) return primHdr;
+    if (effPm === "solo") return primHdr;
     if (st.charMode === "scenery" && !st.secondCharMode) return primHdr;
 
     const out = [];
@@ -3820,7 +3898,7 @@ const StudioStore = {
     const primToks = primHdr.split(",").map(s => s.trim()).filter(Boolean);
     const qualToks = primToks.filter(t => _STUDIO_QUALITY_LOW.has(t.toLowerCase()));
     (qualToks.length ? qualToks : ["masterpiece", "best quality", "newest", "absurdres", "highres"]).forEach(addTok);
-    const dynCountTag = resolvePersonCountTags(pm, st.charMode, st.secondCharMode);
+    const dynCountTag = resolvePersonCountTags(effPm, st.charMode, st.secondCharMode, st.duoGender || "auto");
     if (dynCountTag) dynCountTag.split(",").forEach(addTok);
     primToks.forEach(t => {
       const low = t.toLowerCase();
@@ -3849,6 +3927,7 @@ const StudioStore = {
           current_prompt: cur,
           mode: st.charMode || DEFAULT_CHAR_MODE,
           person_mode: st.personMode || "solo",
+          duo_gender: st.duoGender || "auto",
           second_char_mode: st.secondCharMode || "",
           prev_mode: opts.prevMode || "",
           prev_second_char_mode: opts.prevSecondCharMode || "",
@@ -4172,26 +4251,29 @@ function _renderDlcNavSlots(activeKey) {
   // 1) Full sidebar mount (index / gallery / assets / DLC pages)
   const sbSlot = document.getElementById("sidebarDlcSlot");
   if (sbSlot) {
-    let html = "";
-    if (pages.length || allPacks.length) {
-      html += `<div class="nav-section-sep"></div><div class="nav-section-label" style="padding-top:4px;">可选 DLC 与扩展</div>`;
-      pages.forEach(pg => {
-        const isAct = (_lastSidebarActiveKey === pg.id) || (curPath === pg.url);
-        const ico = STUDIO_NAV_SVGS[pg.icon] || STUDIO_NAV_SVGS.dlc;
-        html += `
-          <a class="nav-item ${isAct ? "active" : ""}" href="${escapeHtml(pg.url)}">
-            <span class="nav-ico">${ico}</span>
-            <span class="nav-lbl">${escapeHtml(pg.label)}</span>
-            <span class="nav-badge" style="background:rgba(167,139,250,0.20);color:#d8b4fe;border:1px solid rgba(167,139,250,0.32);">${escapeHtml(pg.badge || "DLC")}</span>
-          </a>`;
-      });
+    let html = `<div class="nav-section-sep"></div><div class="nav-section-label" style="padding-top:4px;">环境与扩展</div>`;
+    html += `
+      <button type="button" class="nav-item" onclick="openSetupCenterModal()" title="零基础环境体检、缺失检查与模型/节点一键下载" style="width:100%;text-align:left;cursor:pointer;">
+        <span class="nav-ico">🩺</span>
+        <span class="nav-lbl">环境体检与下载</span>
+        <span class="nav-badge" id="sidebarSetupBadge" style="background:rgba(56,189,248,0.18);color:#7dd3fc;border:1px solid rgba(56,189,248,0.34);">一键</span>
+      </button>`;
+    pages.forEach(pg => {
+      const isAct = (_lastSidebarActiveKey === pg.id) || (curPath === pg.url);
+      const ico = STUDIO_NAV_SVGS[pg.icon] || STUDIO_NAV_SVGS.dlc;
       html += `
-        <button type="button" class="nav-item" onclick="openDlcManagerModal()" title="扩展与 DLC" style="width:100%;text-align:left;cursor:pointer;">
-          <span class="nav-ico">${STUDIO_NAV_SVGS.dlc}</span>
-          <span class="nav-lbl">扩展与 DLC</span>
-          <span class="nav-badge">${allPacks.length}</span>
-        </button>`;
-    }
+        <a class="nav-item ${isAct ? "active" : ""}" href="${escapeHtml(pg.url)}">
+          <span class="nav-ico">${ico}</span>
+          <span class="nav-lbl">${escapeHtml(pg.label)}</span>
+          <span class="nav-badge" style="background:rgba(167,139,250,0.20);color:#d8b4fe;border:1px solid rgba(167,139,250,0.32);">${escapeHtml(pg.badge || "DLC")}</span>
+        </a>`;
+    });
+    html += `
+      <button type="button" class="nav-item" onclick="openDlcManagerModal()" title="扩展包管理、社区市场与 DIY 导出投稿" style="width:100%;text-align:left;cursor:pointer;">
+        <span class="nav-ico">${STUDIO_NAV_SVGS.dlc}</span>
+        <span class="nav-lbl">扩展与 DLC</span>
+        <span class="nav-badge">${allPacks.length}</span>
+      </button>`;
     sbSlot.innerHTML = html;
   }
 
@@ -4222,20 +4304,490 @@ function _renderDlcNavSlots(activeKey) {
         if (bottom) rail.insertBefore(a, bottom); else rail.appendChild(a);
       });
     }
-    if (bottom && allPacks.length) {
+    if (bottom) {
+      const setupBtn = document.createElement("button");
+      setupBtn.type = "button";
+      setupBtn.className = "wb2-rail-item";
+      setupBtn.setAttribute("data-dlc-nav", "1");
+      setupBtn.setAttribute("aria-label", "零基础环境体检与一键下载");
+      setupBtn.onclick = () => openSetupCenterModal();
+      setupBtn.innerHTML = `
+        <span class="wb2-rail-ico">🩺</span>
+        <span class="wb2-rail-lbl">环境体检与下载</span>
+        <span class="wb2-rail-badge" style="background:rgba(56,189,248,0.18);color:#7dd3fc;">一键</span>`;
+      bottom.insertBefore(setupBtn, bottom.firstChild);
+
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "wb2-rail-item";
       btn.setAttribute("data-dlc-nav", "1");
-      btn.setAttribute("aria-label", "管理官方可选 DLC 与扩展包");
+      btn.setAttribute("aria-label", "管理扩展包、社区市场与 DIY 导出");
       btn.onclick = () => openDlcManagerModal();
       btn.innerHTML = `
         <span class="wb2-rail-ico">${STUDIO_NAV_SVGS.dlc}</span>
         <span class="wb2-rail-lbl">扩展与 DLC</span>
         <span class="wb2-rail-badge">${allPacks.length}</span>`;
-      bottom.insertBefore(btn, bottom.firstChild);
+      bottom.insertBefore(btn, setupBtn.nextSibling);
     }
   }
+}
+
+/* ── Zero-Foundation Environment Diagnostics & 1-Click Installer Center ── */
+let _SETUP_POLL_TIMER = null;
+let _SETUP_USE_MIRROR = true;
+let _SETUP_LAST_DIAG = null;
+
+function _startSetupPoll() {
+  if (_SETUP_POLL_TIMER) return;
+  _SETUP_POLL_TIMER = setInterval(async () => {
+    const running = await refreshSetupCenterModal();
+    if (!running) {
+      clearInterval(_SETUP_POLL_TIMER);
+      _SETUP_POLL_TIMER = null;
+      if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+    }
+  }, 1200);
+}
+
+function closeSetupCenterModal() {
+  const m = document.getElementById("studioSetupCenterModal");
+  if (m) m.style.display = "none";
+  if (_SETUP_POLL_TIMER) {
+    clearInterval(_SETUP_POLL_TIMER);
+    _SETUP_POLL_TIMER = null;
+  }
+}
+
+async function openSetupCenterModal() {
+  let overlay = document.getElementById("studioSetupCenterModal");
+  if (!overlay) {
+    overlay = document.createElement("div");
+    overlay.id = "studioSetupCenterModal";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(4,7,14,0.78);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:18px;";
+    overlay.onclick = (e) => { if (e.target === overlay) closeSetupCenterModal(); };
+    overlay.innerHTML = `
+      <div style="width:min(760px,96vw);max-height:88vh;overflow:auto;background:#111624;border:1px solid rgba(255,255,255,0.13);border-radius:16px;padding:20px 22px;color:#e6edf7;box-shadow:0 24px 64px rgba(0,0,0,0.62);font-family:inherit;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:17px;font-weight:700;letter-spacing:0.2px;">🩺 零基础环境体检与一键安装中心</div>
+            <div style="font-size:12px;color:#93a4be;margin-top:3px;">自动检查 ComfyUI、核心底模、2K 修脸、反推、锁姿与扩展节点缺失项；所有模型支持断点续传与国内镜像加速。</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#bae6fd;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);padding:5px 9px;border-radius:8px;cursor:pointer;white-space:nowrap;">
+              <input type="checkbox" id="setupMirrorChk" checked onchange="_SETUP_USE_MIRROR=this.checked" />
+              <span>⚡ 国内镜像 (hf-mirror)</span>
+            </label>
+            <button type="button" onclick="refreshSetupCenterModal(true)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">🔍 检查缺失项</button>
+            <button type="button" onclick="closeSetupCenterModal()" style="background:rgba(255,255,255,0.07);color:#cbd5e1;border:1px solid rgba(255,255,255,0.12);border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:15px;">✕</button>
+          </div>
+        </div>
+        <div id="setupDlBar" style="display:none;margin-bottom:12px;padding:10px 13px;border-radius:11px;background:rgba(30,41,59,0.75);border:1px solid rgba(96,165,250,0.34);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;">
+            <span id="setupDlText" style="font-size:12px;color:#dbeafe;word-break:break-word;">准备中...</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span id="setupDlPct" style="font-size:12px;font-weight:700;color:#93c5fd;">0%</span>
+              <button type="button" id="setupDlCancelBtn" onclick="_cancelSetupDownload()" style="display:none;padding:3px 9px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;background:rgba(244,63,94,0.18);border:1px solid rgba(244,63,94,0.42);color:#fecdd3;">⏹ 暂停取消</button>
+            </div>
+          </div>
+          <div style="height:6px;border-radius:999px;background:rgba(255,255,255,0.09);overflow:hidden;">
+            <div id="setupDlFill" style="height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#818cf8);transition:width 0.25s ease;"></div>
+          </div>
+        </div>
+        <div id="setupCenterBody" style="display:flex;flex-direction:column;gap:12px;">正在体检本机环境...</div>
+      </div>`;
+    document.body.appendChild(overlay);
+  }
+  overlay.style.display = "flex";
+  const mChk = document.getElementById("setupMirrorChk");
+  if (mChk) mChk.checked = _SETUP_USE_MIRROR;
+  await refreshSetupCenterModal(true);
+}
+
+async function refreshSetupCenterModal(showToastOnScan) {
+  const body = document.getElementById("setupCenterBody");
+  const dlBar = document.getElementById("setupDlBar");
+  if (!body) return false;
+  try {
+    const d = await fetch("/api/setup/diagnostics", { cache: "no-store" }).then(r => r.json());
+    _SETUP_LAST_DIAG = d;
+    const dl = d.download || {};
+    if (dlBar) {
+      if (dl.running || dl.error || dl.done || dl.cancelled) {
+        dlBar.style.display = "block";
+        const tEl = document.getElementById("setupDlText");
+        const pEl = document.getElementById("setupDlPct");
+        const fEl = document.getElementById("setupDlFill");
+        const cBtn = document.getElementById("setupDlCancelBtn");
+        if (tEl) {
+          tEl.textContent = dl.error || dl.detail || "下载中...";
+          tEl.style.color = dl.error ? "#fda4af" : (dl.done ? "#6ee7b7" : (dl.cancelled ? "#fde68a" : "#dbeafe"));
+        }
+        if (pEl) pEl.textContent = (dl.progress || 0) + "%";
+        if (fEl) fEl.style.width = (dl.progress || 0) + "%";
+        if (cBtn) cBtn.style.display = dl.running ? "inline-flex" : "none";
+      } else {
+        dlBar.style.display = "none";
+      }
+    }
+
+    const sum = d.summary || {};
+    const models = Array.isArray(d.models) ? d.models : [];
+    const reqModels = models.filter(m => m.tier === "required");
+    const recModels = models.filter(m => m.tier === "recommended");
+    const missingRecIds = recModels.filter(m => !m.installed).map(m => m.id);
+    const nodes = Array.isArray(d.nodes) ? d.nodes : [];
+
+    const pill = (ok, txt, warn) => {
+      const bg = ok ? "rgba(16,185,129,0.18)" : (warn ? "rgba(250,204,21,0.16)" : "rgba(244,63,94,0.18)");
+      const bd = ok ? "rgba(52,211,153,0.40)" : (warn ? "rgba(250,204,21,0.40)" : "rgba(251,113,133,0.42)");
+      const cl = ok ? "#6ee7b7" : (warn ? "#fde68a" : "#fda4af");
+      return `<span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:${bg};border:1px solid ${bd};color:${cl};white-space:nowrap;">${escapeHtml(txt)}</span>`;
+    };
+
+    const summaryBanner = sum.ready_to_generate
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-radius:11px;background:rgba(16,185,129,0.12);border:1px solid rgba(52,211,153,0.34);flex-wrap:wrap;">
+           <span style="font-size:12.5px;font-weight:700;color:#6ee7b7;">✅ 核心环境已就绪，可以直接出图！（已装 ${d.checkpoints_count || 0} 个底模${sum.missing_recommended_count ? ` · 另有 ${sum.missing_recommended_count} 项推荐增强模型可一键补齐` : " · 推荐模型已全部就绪"}）</span>
+           ${missingRecIds.length ? `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupDownload(${JSON.stringify(missingRecIds)})' style="padding:5px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.22);border:1px solid rgba(56,189,248,0.52);color:#e0f2fe;">🚀 一键补齐全部推荐缺失 (${missingRecIds.length})</button>` : ""}
+         </div>`
+      : `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-radius:11px;background:rgba(244,63,94,0.13);border:1px solid rgba(251,113,133,0.38);flex-wrap:wrap;">
+           <span style="font-size:12.5px;font-weight:700;color:#fecdd3;">⚠️ 尚有必装项未就绪：${!d.comfy_root_valid ? "未定位 ComfyUI 目录" : (!d.comfy_online ? "ComfyUI (8188) 未启动" : "")}${!d.has_checkpoint ? " · 缺少二次元底模（下方任选 1 个一键下载即可出图）" : ""}</span>
+         </div>`;
+
+    const renderModelCard = (m) => {
+      const btnText = m.resumable_mb > 0 ? `▶ 续传 (${m.resumable_mb} MB)` : "⚡ 一键下载";
+      const actBtn = m.installed
+        ? `<span style="font-size:11.5px;font-weight:700;color:#6ee7b7;padding:5px 10px;">✓ 已安装</span>`
+        : `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupDownload([${JSON.stringify(m.id)}])' style="flex-shrink:0;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(95,160,255,0.20);border:1px solid rgba(95,160,255,0.50);color:#dbeafe;">${btnText}</button>`;
+      return `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,${m.installed ? "0.10" : "0.08"});">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <strong style="font-size:13px;color:#f1f5f9;">${escapeHtml(m.name)}</strong>
+              <span style="font-size:11px;color:#7f91ad;">${escapeHtml(m.size_label)}</span>
+              ${m.installed ? pill(true, "已就绪") : pill(false, m.tier === "required" ? "缺失 · 推荐必装" : "未安装（可选）", m.tier !== "required")}
+            </div>
+            <div style="font-size:11.5px;color:#93a4c2;margin-top:4px;line-height:1.45;">${escapeHtml(m.note)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${actBtn}
+            <button type="button" onclick="_openSetupDir('${escapeHtml(m.dest_kind)}')" title="打开本地保存目录" style="padding:6px 8px;border-radius:8px;font-size:11.5px;cursor:pointer;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);color:#cbd5e1;">📁</button>
+          </div>
+        </div>`;
+    };
+
+    const nodesHtml = nodes.map(n => {
+      const badge = n.loaded_live
+        ? pill(true, "✓ 已加载")
+        : (n.needs_comfy_restart ? pill(false, "已下载 · 重启 ComfyUI 生效", true) : (n.installed ? pill(true, "✓ 目录已存在") : pill(false, "未安装（可选）", true)));
+      const act = n.installed
+        ? `<a href="${escapeHtml(n.repo_url)}" target="_blank" rel="noopener" style="font-size:11.5px;color:#93c5fd;text-decoration:none;">GitHub ↗</a>`
+        : `<button type="button" ${dl.running || !d.git_available || !d.comfy_root_valid ? "disabled" : ""} onclick='_triggerSetupNodeInstall(${JSON.stringify(n.id)})' title="${!d.git_available ? "需要先安装 Git" : "自动克隆至 custom_nodes 并安装依赖"}" style="flex-shrink:0;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(167,139,250,0.20);border:1px solid rgba(167,139,250,0.48);color:#ede9fe;">⬇️ 一键安装节点</button>`;
+      return `
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <strong style="font-size:13px;color:#f1f5f9;">${escapeHtml(n.name)}</strong>
+              ${badge}
+            </div>
+            <div style="font-size:11.5px;color:#93a4c2;margin-top:4px;line-height:1.45;">${escapeHtml(n.note)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">${act}</div>
+        </div>`;
+    }).join("");
+
+    const installedOllama = new Set((d.ollama_models || []).map(x => String(x).toLowerCase()));
+    const hasOllamaM = (mid) => installedOllama.has(mid.toLowerCase()) || installedOllama.has(mid.toLowerCase() + ":latest");
+    const ollamaQuickCards = (d.ollama_catalog || []).slice(0, 2).flatMap(t => t.models || []).slice(0, 6).map(m => {
+      const ok = hasOllamaM(m.id);
+      const btn = ok
+        ? `<span style="font-size:11px;color:#6ee7b7;font-weight:700;">✓ 已装</span>`
+        : (d.ollama_online
+          ? `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupOllamaPull(${JSON.stringify(m.id)})' style="padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(95,160,255,0.18);border:1px solid rgba(95,160,255,0.45);color:#dbeafe;">↓ 一键拉取</button>`
+          : `<span style="font-size:11px;color:#64748b;">需先启动 Ollama</span>`);
+      return `
+        <div style="padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:12px;font-weight:700;color:#eef3ff;">${escapeHtml(m.id)} <span style="font-weight:400;color:#7f91ad;font-size:11px;">${escapeHtml(m.size)}</span></div>
+            <div style="font-size:11px;color:#93a4c2;margin-top:2px;">${escapeHtml(m.note)}</div>
+          </div>
+          ${btn}
+        </div>`;
+    }).join("");
+
+    body.innerHTML = `
+      ${summaryBanner}
+      <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:#f8fafc;">0. ComfyUI 本体与目录定位</strong>
+            ${d.comfy_online ? pill(true, "🟢 服务在线 (8188)") : (d.comfy_root_valid ? pill(false, "🟡 已定位目录 · 请启动 ComfyUI", true) : pill(false, "🔴 未找到 ComfyUI"))}
+            ${(d.platform === "darwin" || d.is_mps) ? pill(true, "🍎 Apple Silicon MPS 自动适配") : ""}
+          </div>
+          <a href="https://www.comfy.org/download" target="_blank" rel="noopener" style="font-size:11.5px;color:#93c5fd;text-decoration:none;border-bottom:1px dashed rgba(147,197,253,0.4);">尚未安装？下载 ComfyUI Desktop 官方一键版 ↗</a>
+        </div>
+        <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+          <input type="text" id="setupComfyRootInput" value="${escapeHtml(d.comfy_root || "")}" placeholder="本机 ComfyUI 根目录路径（含 main.py 或 models/checkpoints）" style="flex:1;min-width:220px;padding:6px 10px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+          <button type="button" onclick="_triggerSetupScanComfy(false)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.44);color:#bae6fd;">🔍 自动扫描</button>
+          <button type="button" onclick="_triggerSetupScanComfy(true)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">保存路径</button>
+        </div>
+      </div>
+
+      <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:#f8fafc;">1. 核心二次元底模（必装至少 1 个即可出图）</strong>
+            ${d.has_checkpoint ? pill(true, `✓ 本机已有 ${d.checkpoints_count} 个底模`) : pill(false, "🔴 缺少底模")}
+          </div>
+          <button type="button" onclick="_openSetupDir('checkpoints')" style="padding:4px 9px;border-radius:7px;font-size:11.5px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#cbd5e1;">📁 checkpoints 目录</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">${reqModels.map(renderModelCard).join("")}</div>
+      </div>
+
+      <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:#f8fafc;">2. 推荐增强模型（解锁 2K 修脸 / 拖图反推 / 3D 锁姿）</strong>
+            ${missingRecIds.length === 0 ? pill(true, "✓ 已全部就绪") : pill(false, `可补齐 ${missingRecIds.length} 项`, true)}
+          </div>
+          ${missingRecIds.length ? `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupDownload(${JSON.stringify(missingRecIds)})' style="padding:5px 11px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.46);color:#e0f2fe;">🚀 一键下载缺失推荐项</button>` : ""}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">${recModels.map(renderModelCard).join("")}</div>
+      </div>
+
+      <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:#f8fafc;">3. ComfyUI 可选扩展节点（一键安装至 custom_nodes）</strong>
+            ${d.git_available ? pill(true, "Git 就绪") : pill(false, "未检测到 Git", true)}
+          </div>
+          <button type="button" onclick="_openSetupDir('custom_nodes')" style="padding:4px 9px;border-radius:7px;font-size:11.5px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#cbd5e1;">📁 custom_nodes</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">${nodesHtml}</div>
+      </div>
+
+      <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:13.5px;color:#f8fafc;">4. AI 改词与视觉诊断（可选 · 推荐云端 API 或本地 Ollama）</strong>
+            ${d.ai_ready ? pill(true, `✓ ${d.ai_label || "已就绪"}`) : pill(false, "未配置（不影响 0 秒直拼出图）", true)}
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" onclick="_switchSetupAiProvider('openai_compat')" style="padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;background:${d.ai_provider === "openai_compat" ? "rgba(56,189,248,0.25)" : "rgba(255,255,255,0.05)"};border:1px solid ${d.ai_provider === "openai_compat" ? "rgba(56,189,248,0.55)" : "rgba(255,255,255,0.12)"};color:#e0f2fe;">☁️ 云端 / 兼容 API</button>
+            <button type="button" onclick="_switchSetupAiProvider('ollama')" style="padding:4px 9px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;background:${d.ai_provider !== "openai_compat" ? "rgba(56,189,248,0.25)" : "rgba(255,255,255,0.05)"};border:1px solid ${d.ai_provider !== "openai_compat" ? "rgba(56,189,248,0.55)" : "rgba(255,255,255,0.12)"};color:#e0f2fe;">🖥️ 本地 Ollama</button>
+          </div>
+        </div>
+
+        <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(96,165,250,0.22);margin-bottom:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:#bae6fd;">☁️ 方案 A（推荐 · 0 显存占用 · 8GB 显卡 / Mac 首选）：OpenAI 兼容 API</span>
+            <span style="font-size:11px;color:#7f91ad;">Key 仅存本机 studio_config.json</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">
+            ${(d.ai_presets || []).map(p => `<button type="button" onclick='_applySetupApiPreset(${JSON.stringify(p.id)})' title="${escapeHtml(p.note || "")}" style="padding:3px 9px;border-radius:999px;font-size:11px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#dbeafe;">${escapeHtml(p.label)}</button>`).join("")}
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+            <input type="text" id="setupApiBase" value="${escapeHtml(d.ai_api_base || "")}" placeholder="API Base URL（如 https://api.deepseek.com/v1）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="password" id="setupApiKey" autocomplete="off" placeholder="${d.ai_has_api_key ? `已保存 (${escapeHtml(d.ai_api_key_masked || "••••")})，留空不变` : "API Key（本地 LM Studio 可留空）"}" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="text" id="setupApiModel" value="${escapeHtml(d.ai_api_model || "")}" placeholder="文本模型（如 gemini-2.5-flash / deepseek-chat）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="text" id="setupApiVisionModel" value="${escapeHtml(d.ai_vision_model || "")}" placeholder="视觉模型（可选，留空默认同文本模型）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <button type="button" onclick="_saveSetupApiConfig()" style="padding:6px 13px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.22);border:1px solid rgba(56,189,248,0.52);color:#e0f2fe;">💾 保存并启用 API</button>
+            <button type="button" id="setupApiTestBtn" onclick="_testSetupApiConfig()" style="padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">⚡ 测试连通</button>
+            <span id="setupApiTestMsg" style="font-size:11.5px;color:#93a4c2;"></span>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:#cbd5e1;">🖥️ 方案 B（完全离线 / 无审查本地跑）：本机 Ollama ${d.ollama_online ? `(在线 · ${(d.ollama_models || []).length} 模型)` : "(未启动)"}</span>
+            ${!d.ollama_online ? `<a href="https://ollama.com/download" target="_blank" rel="noopener" style="font-size:11.5px;color:#93c5fd;text-decoration:none;">下载 Ollama ↗</a>` : ""}
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;">${ollamaQuickCards}</div>
+        </div>
+      </div>
+    `;
+
+    if (showToastOnScan && typeof showToast === "function") {
+      showToast(sum.ready_to_generate ? "环境体检完成：核心已就绪！" : "环境体检完成：已标出缺失项，可一键下载补齐");
+    }
+    if (dl.running) _startSetupPoll();
+    return !!dl.running;
+  } catch (e) {
+    body.innerHTML = `<div style="color:#fda4af;padding:12px;font-size:12.5px;">环境体检失败：${escapeHtml(e.message || e)}</div>`;
+    return false;
+  }
+}
+
+async function _triggerSetupDownload(itemIds) {
+  try {
+    const res = await fetch("/api/setup/download", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item_ids: itemIds, mirror: !!_SETUP_USE_MIRROR }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "启动下载失败");
+    if (typeof showToast === "function") showToast("已开始后台下载（支持断点续传）");
+    await refreshSetupCenterModal(false);
+    _startSetupPoll();
+  } catch (e) {
+    if (typeof showToast === "function") showToast("下载启动失败：" + (e.message || e));
+  }
+}
+
+async function _cancelSetupDownload() {
+  try {
+    await fetch("/api/setup/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (typeof showToast === "function") showToast("已中止下载并保留断点");
+    await refreshSetupCenterModal(false);
+  } catch {}
+}
+
+async function _triggerSetupScanComfy(useInput) {
+  const customRoot = useInput ? (document.getElementById("setupComfyRootInput")?.value || "").trim() : "";
+  try {
+    const res = await fetch("/api/setup/scan_comfy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ custom_root: customRoot }),
+    });
+    const d = await res.json();
+    if (!d.ok) {
+      if (typeof showToast === "function") showToast(d.error || "未找到 ComfyUI 目录");
+    } else if (typeof showToast === "function") {
+      showToast("已定位并保存 ComfyUI 目录：" + d.comfy_root);
+    }
+    await refreshSetupCenterModal(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("扫描失败：" + (e.message || e));
+  }
+}
+
+function _applySetupApiPreset(presetId) {
+  const p = ((_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_presets) || []).find(x => x.id === presetId);
+  if (!p) return;
+  const bEl = document.getElementById("setupApiBase");
+  const mEl = document.getElementById("setupApiModel");
+  const vEl = document.getElementById("setupApiVisionModel");
+  const msgEl = document.getElementById("setupApiTestMsg");
+  if (bEl) bEl.value = p.api_base || "";
+  if (mEl) mEl.value = p.text_model || "";
+  if (vEl) vEl.value = p.vision_model || "";
+  if (msgEl) { msgEl.style.color = "#93c5fd"; msgEl.textContent = p.note || ""; }
+}
+
+async function _switchSetupAiProvider(prov) {
+  try {
+    const res = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ai_provider: prov }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "切换失败");
+    if (typeof showToast === "function") showToast(prov === "openai_compat" ? "已切换为云端 / 兼容 API 模式" : "已切换为本地 Ollama 模式");
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("切换失败：" + (e.message || e));
+  }
+}
+
+async function _saveSetupApiConfig() {
+  const base = (document.getElementById("setupApiBase")?.value || "").trim();
+  const key = (document.getElementById("setupApiKey")?.value || "").trim();
+  const model = (document.getElementById("setupApiModel")?.value || "").trim();
+  const vModel = (document.getElementById("setupApiVisionModel")?.value || "").trim();
+  const msgEl = document.getElementById("setupApiTestMsg");
+  if (!base || !model) {
+    if (msgEl) { msgEl.style.color = "#fda4af"; msgEl.textContent = "请至少填写 Base URL 和文本模型名。"; }
+    return;
+  }
+  try {
+    const body = { ai_provider: "openai_compat", ai_api_base: base, ai_api_model: model, ai_vision_model: vModel };
+    if (key) body.ai_api_key = key;
+    const res = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "保存失败");
+    if (typeof showToast === "function") showToast("已保存并启用 API：" + model);
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (msgEl) { msgEl.style.color = "#fda4af"; msgEl.textContent = "保存失败：" + (e.message || e); }
+  }
+}
+
+async function _testSetupApiConfig() {
+  const btn = document.getElementById("setupApiTestBtn");
+  const msgEl = document.getElementById("setupApiTestMsg");
+  const base = (document.getElementById("setupApiBase")?.value || "").trim();
+  const key = (document.getElementById("setupApiKey")?.value || "").trim();
+  const model = (document.getElementById("setupApiModel")?.value || "").trim();
+  if (btn) btn.disabled = true;
+  if (msgEl) { msgEl.style.color = "#93c5fd"; msgEl.textContent = "正在测试连通性..."; }
+  try {
+    const res = await fetch("/api/ai/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ai_api_base: base, ai_api_key: key, ai_api_model: model }),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || "连接失败");
+    if (msgEl) { msgEl.style.color = "#6ee7b7"; msgEl.textContent = `✅ 连通成功 (${d.latency_ms}ms) · ${d.model}`; }
+  } catch (e) {
+    if (msgEl) { msgEl.style.color = "#fda4af"; msgEl.textContent = "❌ " + (e.message || e); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function _triggerSetupNodeInstall(nodeId) {
+  try {
+    const res = await fetch("/api/setup/install_node", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ node_id: nodeId }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "节点安装启动失败");
+    if (typeof showToast === "function") showToast("开始安装 ComfyUI 节点...");
+    await refreshSetupCenterModal(false);
+    _startSetupPoll();
+  } catch (e) {
+    if (typeof showToast === "function") showToast("安装失败：" + (e.message || e));
+  }
+}
+
+async function _triggerSetupOllamaPull(modelId) {
+  try {
+    const res = await fetch("/api/models/pull_ollama", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: modelId }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "拉取失败");
+    if (typeof showToast === "function") showToast("开始拉取 Ollama 模型：" + modelId);
+    await refreshSetupCenterModal(false);
+    _startSetupPoll();
+  } catch (e) {
+    if (typeof showToast === "function") showToast("拉取失败：" + (e.message || e));
+  }
+}
+
+async function _openSetupDir(kind) {
+  try {
+    await fetch("/api/models/open_dir", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind }),
+    });
+  } catch {}
 }
 
 const STUDIO_NSFW_AGE_CONFIRMED_KEY = "studio_nsfw_age_confirmed";
@@ -5412,12 +5964,12 @@ function closeGlobalSearch() {
 (function initAgyGlobalShortcuts() {
   if (typeof window === "undefined") return;
   window.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "k" || e.key === "K")) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyK" || e.key === "k" || e.key === "K")) {
       e.preventDefault();
       const m = document.getElementById("agySearchModal");
       if (m && m.classList.contains("open")) closeGlobalSearch();
       else openGlobalSearch();
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === "\\") {
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "Backslash" || e.key === "\\")) {
       e.preventDefault();
       toggleStudioSidebar();
     } else if (e.key === "Escape") {
@@ -5440,7 +5992,7 @@ function closeGlobalSearch() {
   };
   apply();
   window.addEventListener('keydown', (e) => {
-    if (e.altKey && (e.key === 'b' || e.key === 'B')) {
+    if (e.altKey && (e.code === 'KeyB' || e.key === 'b' || e.key === 'B')) {
       e.preventDefault();
       const next = localStorage.getItem('studio_blur_all') === '1' ? '0' : '1';
       localStorage.setItem('studio_blur_all', next);

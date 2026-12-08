@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         感谢分享你的 DIY 扩展包！你在星映 (Konstellation Atelier) 中点击 **「✨ 脱敏打包并投稿社区」** 即可自动生成 `.zip` 并预填以下字段。
-        Thank you for sharing your custom asset pack! Please ensure submissions follow general all-ages community guidelines.
+        Thank you for sharing your custom asset pack! All public submissions must follow community guidelines.
 
   - type: input
     id: pack_id
@@ -63,7 +63,7 @@ body:
     attributes:
       label: "Compliance Checklist / 合规确认"
       options:
-        - label: "I confirm this pack follows general all-ages community guidelines. / 我确认本扩展包内容健康合规，适合公开社区收录。"
+        - label: "I confirm this pack complies with GitHub & community content guidelines. / 我确认本扩展包符合 GitHub 与社区内容规范。"
           required: true
         - label: "I confirm I have the right to share these tags/previews and agree to include them in the open-source community index with my attribution. / 我确认有权分享这些内容并同意署名收录至社区索引。"
           required: true

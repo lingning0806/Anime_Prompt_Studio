@@ -717,11 +717,13 @@ body.sidebar-ready .wb2-mega-menu {
   border: 1px solid rgba(255,255,255,0.07);
 }
 .wb2-seg.col2 { grid-template-columns: repeat(2, 1fr); }
+.wb2-seg.col3 { grid-template-columns: repeat(3, 1fr); }
 .wb2-seg.col4 { grid-template-columns: repeat(4, 1fr); }
 .wb2-seg-btn {
   height: 26px; border: none; border-radius: 6px;
   background: transparent; color: #8c9bb8;
   font-size: 11.5px; font-weight: 500; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 4px;
   transition: all 0.12s ease;
 }
 .wb2-seg-btn:hover { color: #e2eaf8; }

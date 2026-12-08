@@ -21,21 +21,22 @@
       </div>
       <div class="row">
         <a class="btn btn-primary" href="/workbench.html">✨ 进入出图工作台</a>
+        <button type="button" class="btn" id="btnHomeSetup" onclick="openSetupCenterModal()" style="border-color:rgba(56,189,248,0.45);color:#bae6fd;background:rgba(56,189,248,0.12);">🩺 环境体检与一键下载</button>
         <a class="btn" href="/assets/wardrobe.html">👗 去挑服设</a>
         <a class="btn" href="/assets/poses.html">💃 去挑姿势/骨架</a>
       </div>
     </div>
 
     <div class="grid-4" id="statusCards">
-      <div class="card">
+      <div class="card" onclick="openSetupCenterModal()" style="cursor:pointer;" title="点击打开环境体检与一键安装中心">
         <div class="card-title"><span>ComfyUI (8188)</span><span class="dot" id="dotComfy"></span></div>
         <div class="status-line" id="txtComfy">检测中...</div>
       </div>
-      <div class="card">
+      <div class="card" onclick="openSetupCenterModal()" style="cursor:pointer;" title="点击打开环境体检与一键安装中心">
         <div class="card-title"><span>Ollama (11434)</span><span class="dot" id="dotOllama"></span></div>
         <div class="status-line" id="txtOllama">检测中...</div>
       </div>
-      <div class="card">
+      <div class="card" onclick="openSetupCenterModal()" style="cursor:pointer;" title="点击打开环境体检与一键安装中心">
         <div class="card-title"><span>ControlNet Union</span><span class="dot" id="dotCn"></span></div>
         <div class="status-line" id="txtCn">检测中...</div>
       </div>

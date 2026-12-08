@@ -23,5 +23,5 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Validate community_registry.json (Schema & Safety)
+      - name: Validate community_registry.json (Schema + HTTPS + Policy)
         run: python scripts/validate_community_registry.py --registry community_registry.json

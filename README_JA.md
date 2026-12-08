@@ -23,7 +23,8 @@
    - ComfyUI を起動（リアルタイムプレビュー用に `--preview-method auto` 推奨）
    - **Windows 独立ウィンドウ**：`一键启动_桌面独立窗口.bat` をダブルクリック
    - **Windows ブラウザ版**：`一键启动_浏览器版.bat` をダブルクリック
-   - **macOS / Linux**：`bash start_studio.sh`
+   - **macOS（Apple Silicon M1–M4 MPS 対応）**：`一键启动_Mac.command` をダブルクリック、または `bash start_studio.sh`（Anima は MPS で自動的に FP8 を回避）
+   - **Linux**：`bash start_studio.sh`
 
 ### 最小構成の `studio_config.json`
 
@@ -46,15 +47,16 @@
 | **Camie-Tagger v2 (ONNX CPU)** | 任意（推奨） | VRAM 消費 0 のタグ逆引き、画像ドロップでキャラ/衣装/ポーズ自動登録 | 手動入力・プリセット選択は通常通り動作 |
 | **ControlNet Union SDXL ＋ `comfyui_controlnet_aux` (DWPose)** | 任意 | OpenPose / Depth 構図固定と骨格自動抽出 | ControlNet を自動スキップして通常生成 |
 | **ComfyUI-Impact-Pack (`FaceDetailer`)** | 任意 | 2K モード時の顔ディテール自動補正 | 標準 2K アップスケールに自動フォールバック |
-| **Ollama（ローカル LLM / VLM）** | **完全任意** | 右パネルの AI アシスタント（自然言語生成・対話修正・画像診断） | 0 秒即時組立と ComfyUI 生成には一切影響なし |
+| **OpenAI 互換クラウド API またはローカル Ollama** | **完全任意** | 右パネルの AI アシスタント（自然言語生成・対話修正・画像診断）；VRAM 消費 0 のクラウド API（Gemini / DeepSeek / OpenRouter / OpenAI / LM Studio）とオフライン Ollama をワンクリック切替 | 0 秒即時組立と ComfyUI 生成には一切影響なし |
 
 ---
 
 ## 主な機能（v2.1.0）
 
 - **日中英 3 言語 UI ワンクリック切替**：左上の `中 / EN / 日` ボタンで即時切替（初回はブラウザ言語を自動判定）。
+- **🩺 ゼロ知識環境診断＆ワンクリック導入センター**：サイドバーやトップから不足モデル・ノードを一括診断し、`NoobAI-XL V-Pred 1.0` / `Animagine XL 4.0`・2K 拡大/顔補正・Camie v2・ControlNet Union（レジューム対応）や ComfyUI ノードをワンクリック導入。
 - **Studio v2 3 ペイン暗室ワークベンチ**：トップバーのマルチ階層装備ピッカー、折りたたみサイドバー、`Ctrl+Enter` 即時生成、`Space` 長押し参考画像比較、`Ctrl+K` グローバル検索、`Alt+U` ワンクリック VRAM 解放。
-- **VRAM 追加消費ゼロの 2 人領域分割マスク**：ソロ / 2 人（女女・男女）/ 複数人対応、`主左/副右`・`主前/副後` の 4 配置を ComfyUI `ConditioningSetMask` で色移り防止。
+- **VRAM 追加消費ゼロの 2 人領域分割マスク**：ソロ / 二人（女×2・男女・男×2 をキャラ性別から自動判定・手動指定可）/ 複数人対応、`主左/副右`・`主前/副後` の 4 配置を ComfyUI `ConditioningSetMask` で色移り防止。
 - **Scratch 風ブロックプロンプト調合台 (`composer.html`)**：ドラッグ＆ドロップ、個別ウェイト調整、A/B ミュート比較、CLIP 75-token 見積り。
 - **低コスト DIY ＋ ポータブル `.zip` 拡張パック**：
   - ローカル `ComfyUI/models/loras/` の自動リスト化、参考画像ドロップによる外見・衣装・DWPose 骨格の自動登録；

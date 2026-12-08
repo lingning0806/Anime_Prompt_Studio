@@ -23,7 +23,8 @@
    - 先启动 ComfyUI（推荐加 `--preview-method auto` 开启实时模糊到清晰预览）
    - Windows 桌面独立窗：双击 `一键启动_桌面独立窗口.bat`
    - Windows 浏览器版：双击 `一键启动_浏览器版.bat`
-   - macOS / Linux：`bash start_studio.sh`
+   - macOS（Apple Silicon M1–M4 MPS 原生支持）：双击 `一键启动_Mac.command`（或在终端执行 `bash start_studio.sh`；Anima 模型自动适配 MPS，不会触发 FP8 报错）
+   - Linux：`bash start_studio.sh`
 
 *(或者直接把仓库目录交给 Claude Code / Cursor / Antigravity / Codex，让它阅读 `AI_SETUP_GUIDE.md` 一键帮你对接环境。)*
 
@@ -48,14 +49,15 @@
 | **Camie-Tagger v2 (ONNX CPU)** | 可选（推荐） | 0 显存反推参考图，拖图自动建角色/服设/姿势卡 | 隐藏自动反推，手动填词/选预设完全正常 |
 | **ControlNet Union SDXL + `comfyui_controlnet_aux` (DWPose)** | 可选 | 勾选「锁构图」时启用 OpenPose / Depth 骨架控制与提取 | 自动跳过 ControlNet，纯提示词正常出图 |
 | **ComfyUI-Impact-Pack (`FaceDetailer`)** | 可选 | 2K 精修模式下的自动脸部二次细化 | 自动降级为纯高清放大，绝不报错 |
-| **Ollama 本地大模型** | **完全可选** | 右侧「本地 AI 助手」（中文改图、多轮精修、视觉诊断） | 不影响左侧「0秒直拼」与全部出图功能 |
+| **云端 OpenAI 兼容 API 或本地 Ollama** | **完全可选** | 右侧「✨ AI 助手」（中文改图、多轮精修、视觉诊断）；支持 Gemini / DeepSeek / 硅基流动 / OpenRouter / OpenAI / LM Studio（0 显存占用）与本地离线 Ollama 一键切换 | 不影响左侧「0秒直拼」与全部出图功能 |
 
 ---
 
 ## 核心特性（v2.1.0）
 
 - **Studio v2 三栏暗房工作台**：顶栏多级联装配条 + 左侧按需展开参数栏 + 底部粘性出图键（`Ctrl/Cmd+Enter`）、中央大图实时预览（1:1 缩放、按住 `Space` 对照参考图、底部历史胶片带 `←`/`→` 切换）、右侧提示词/AI 助手面板；统一左上角 `◧` 侧栏折叠与 `Ctrl+K` 全局快搜。
-- **双人 4 向站位 ＋ 三层分区防串衣（0 额外显存）**：支持单人 / 双女 / 男女 / 多人模式，提供 `主左/副右`、`副左/主右`、`主前/副后`、`副前/主后` 站位，ComfyUI 端自动采用软羽化分区遮罩防串发色/瞳色/服设。
+- **🩺 零基础环境体检与一键安装中心**：侧栏/首页一键打开体检面板，自动检测 ComfyUI、底模、2K 放大/修脸权重、Camie 反推、ControlNet Union 与自定义节点缺失项；内置 `NoobAI-XL V-Pred 1.0`、`Animagine XL 4.0` 等免登录开源模型，支持 `hf-mirror` 国内镜像 + HTTP Range 断点续传 + 一键安装 ComfyUI 节点。
+- **双人 4 向站位 ＋ 三层分区防串衣（0 额外显存）**：支持单人 / 双人（双女 · 男女 · 双男按主/副角性别自动适配，也可手动指定） / 多人模式，提供 `主左/副右`、`副左/主右`、`主前/副后`、`副前/主后` 站位，ComfyUI 端自动采用软羽化分区遮罩防串发色/瞳色/服设。
 - **低门槛可视化 DIY ＋ 便携 `.zip` 扩展包闭环**：
   - 角色馆自动下拉读取本机 LoRA，角色/服设/姿势馆均支持**拖图自动反推建卡 + 存预览图**；
   - 四大资产馆（角色 / 服设 / 姿势 / 画风）全部支持自定义项新增、编辑与删除；

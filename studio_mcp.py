@@ -226,15 +226,24 @@ TOOLS = [
     },
     {
         "name": "studio_assemble_prompt",
-        "description": "Assemble a complete Danbooru prompt instantly without LLM (0-second sync) from character, outfit, scene, and style.",
+        "description": "Assemble a complete Danbooru prompt instantly without LLM (0-second sync) from character, outfit, scene, and style. Supports 3-mode person_mode ('solo' | 'duo' | 'multi') with auto-inferred or explicit duo_gender ('auto' | 'ff' | 'fm' | 'mm'), plus 100% backward-compatible legacy values ('duo_ff' | 'duo_fm' | 'duo_mm').",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "mode": {"type": "string", "description": "Character ID or 'general'"},
+                "mode": {"type": "string", "description": "Primary character ID or 'general'"},
                 "wardrobe_tags": {"type": "string"},
                 "scene_tags": {"type": "string"},
                 "style_preset": {"type": "string", "description": "Style ID or 'none'"},
-                "person_mode": {"type": "string", "enum": ["solo", "duo_ff", "duo_fm", "multi"]},
+                "person_mode": {
+                    "type": "string",
+                    "enum": ["solo", "duo", "duo_ff", "duo_fm", "duo_mm", "multi"],
+                    "description": "Composition count mode: 'solo', 'duo' (auto-infers 2girls / 1girl,1boy / 2boys from character genders or uses duo_gender), 'multi', or legacy 'duo_ff'/'duo_fm'/'duo_mm'.",
+                },
+                "duo_gender": {
+                    "type": "string",
+                    "enum": ["auto", "ff", "fm", "mm"],
+                    "description": "Optional duo gender pair when person_mode='duo': 'auto' (infer from primary+secondary gender), 'ff' (2girls), 'fm' (1girl, 1boy), 'mm' (2boys).",
+                },
                 "second_char_mode": {"type": "string"},
                 "base_tags": {"type": "string", "description": "Additional pose/camera/action tags"},
             },
@@ -419,6 +428,7 @@ def _handle_tool_call(name, args):
             "swap_scene": bool(args.get("scene_tags")),
             "style_preset": args.get("style_preset") or "none",
             "person_mode": args.get("person_mode") or "solo",
+            "duo_gender": args.get("duo_gender") or "auto",
             "second_char_mode": args.get("second_char_mode") or "",
         })
     if name == "studio_generate_image":

@@ -57,7 +57,9 @@ A **100% local, zero-VRAM-resident anime creation workbench for ComfyUI** (suppo
 
 ---
 
-## Key Features (v2.1.0)
+## Key Features (v2.1.1)
+
+- **📢 In-App Announcements & Markdown Release Notes**: The sidebar bottom card fetches repository announcements (`announcements.json`) and patch updates automatically; click the version pill anytime for language-aware Markdown changelogs and manual update checks.
 
 - **Studio v2 3-Pane Darkroom Workbench**: Cascading loadout topbar, collapsible left control dock, sticky `Ctrl+Enter` generate CTA, center hero canvas (`1:1` zoom, hold `Space` to compare reference, filmstrip `←`/`→`), `Ctrl+K` global Spotlight search, and `Alt+U` one-click VRAM/RAM model unload.
 - **🩺 Zero-Setup Diagnostics & 1-Click Model/Node Installer**: Click **Setup & Downloads** from any page to check missing prerequisites and 1-click download starter checkpoints (`NoobAI-XL V-Pred 1.0`, `Animagine XL 4.0`), 2K upscaler/face detector, Camie v2, ControlNet Union ProMax (with HTTP Range resume & `hf-mirror` toggle), or install optional ComfyUI custom nodes.
@@ -82,3 +84,11 @@ A **100% local, zero-VRAM-resident anime creation workbench for ComfyUI** (suppo
   }
 }
 ```
+
+---
+
+## Credits & License
+
+- **Creator & Architecture**: [lingning0806](https://github.com/lingning0806)
+- **AI Co-Author**: **Google Antigravity (Gemini)**
+- **License**: Released under the [MIT License](LICENSE).

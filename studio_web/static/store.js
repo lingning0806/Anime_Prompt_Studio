@@ -5528,48 +5528,334 @@ function setGlobalContentFilter(mode) {
   showToast("内容筛选：" + labels[valid]);
 }
 
-function _renderUpdatePill(info) {
-  const slot = document.getElementById("sidebarUpdateSlot");
-  if (!slot || !info) return;
-  if (!info.enabled || !info.has_update) {
-    slot.innerHTML = `<div style="font-size:11px;color:var(--text-muted,#7f8ea3);text-align:center;opacity:.75;">v${info.current_version || "1.1.0"}</div>`;
-    return;
-  }
-  slot.innerHTML = `
-    <button id="btnOpenUpdateModal" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid rgba(78,195,247,.45);background:linear-gradient(135deg,rgba(78,195,247,.16),rgba(99,102,241,.18));color:#e6f4ff;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
-      <span>🔔 发现新版 v${info.latest_version}</span>
-      <span style="font-size:11px;opacity:.85;">更新 →</span>
-    </button>
-  `;
-  const btn = document.getElementById("btnOpenUpdateModal");
-  if (btn) btn.onclick = () => _openUpdateModal(info);
+let _studioUpdateInfo = null;
+let _studioAnnouncements = [];
+const _DISMISSED_NOTICE_KEY = "studio_dismissed_notices_v1";
+
+function _getStudioUiLang() {
+  try {
+    if (window.StudioI18n && typeof window.StudioI18n.getLang === "function") {
+      return window.StudioI18n.getLang() || "zh";
+    }
+  } catch (e) {}
+  return "zh";
 }
 
-function _openUpdateModal(info) {
+function _pickLocalizedField(obj, baseKey, lang) {
+  if (!obj || typeof obj !== "object") return "";
+  if (lang === "en") return String(obj[baseKey + "_en"] || obj[baseKey] || "").trim();
+  if (lang === "ja") return String(obj[baseKey + "_ja"] || obj[baseKey + "_en"] || obj[baseKey] || "").trim();
+  return String(obj[baseKey] || obj[baseKey + "_en"] || "").trim();
+}
+
+function _getDismissedNoticeIds() {
+  try {
+    const raw = localStorage.getItem(_DISMISSED_NOTICE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function _dismissNoticeId(id) {
+  if (!id) return;
+  try {
+    const list = _getDismissedNoticeIds();
+    if (!list.includes(id)) {
+      list.push(id);
+      localStorage.setItem(_DISMISSED_NOTICE_KEY, JSON.stringify(list.slice(-30)));
+    }
+  } catch (e) {}
+}
+
+function _escapeSafeHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function _renderSafeMarkdown(rawText, lang) {
+  let text = String(rawText || "").replace(/\r\n/g, "\n").trim();
+  if (!text) return "";
+
+  // Bilingual Release Notes slicing: match "## 简体中文" or "## English"
+  const zhIdx = text.search(/^##\s*简体中文\b/m);
+  const enIdx = text.search(/^##\s*English\b/m);
+  if (zhIdx >= 0 && enIdx > zhIdx) {
+    if (lang === "zh") {
+      text = text.slice(zhIdx, enIdx).replace(/^##\s*简体中文\s*\n?/, "").trim();
+    } else {
+      text = text.slice(enIdx).replace(/^##\s*English\s*\n?/, "").trim();
+    }
+  }
+
+  const inlineFmt = (escaped) => {
+    let out = escaped.replace(/`([^`]+)`/g, (_, code) => (
+      `<code style="background:rgba(255,255,255,.08);padding:1px 5px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#e2e8f0;">${code}</code>`
+    ));
+    out = out.replace(/\*\*([^*]+)\*\*/g, "<strong style=\"color:#f8fafc;font-weight:600;\">$1</strong>");
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => (
+      `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#7dd3fc;text-decoration:underline;">${label}</a>`
+    ));
+    return out;
+  };
+
+  const lines = text.split("\n");
+  const blocks = [];
+  let i = 0;
+
+  const parseCells = (line) => line.replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+  const isSepRow = (line) => /^\|?[\s:|-]+\|[\s:|-]*$/.test(line.trim()) && line.includes("---");
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trim = rawLine.trim();
+    if (!trim) {
+      i++;
+      continue;
+    }
+    if (/^(\[简体中文\]\(#.*\)|---+$|\*\*\*+$)/.test(trim)) {
+      if (/^---+$|^\*\*\*+$/.test(trim)) {
+        blocks.push("<hr style=\"border:none;border-top:1px solid rgba(255,255,255,.08);margin:10px 0;\">");
+      }
+      i++;
+      continue;
+    }
+    if (/^###\s+/.test(trim)) {
+      const h = inlineFmt(_escapeSafeHtml(trim.replace(/^###\s+/, "")));
+      blocks.push(`<div style="font-size:13px;font-weight:700;color:#93c5fd;margin:10px 0 4px;">${h}</div>`);
+      i++;
+      continue;
+    }
+    if (/^##?\s+/.test(trim)) {
+      const h = inlineFmt(_escapeSafeHtml(trim.replace(/^##?\s+/, "")));
+      blocks.push(`<div style="font-size:14px;font-weight:700;color:#f1f5f9;margin:10px 0 6px;">${h}</div>`);
+      i++;
+      continue;
+    }
+    // Markdown table
+    if (trim.startsWith("|") && trim.includes("|", 1) && i + 1 < lines.length && isSepRow(lines[i + 1])) {
+      const headers = parseCells(trim);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(parseCells(lines[i].trim()));
+        i++;
+      }
+      const thHtml = headers.map(h => `<th style="text-align:left;padding:6px 8px;background:rgba(255,255,255,.05);color:#cbd5e1;font-weight:600;border-bottom:1px solid rgba(255,255,255,.1);white-space:nowrap;">${inlineFmt(_escapeSafeHtml(h))}</th>`).join("");
+      const trHtml = rows.map(r => (
+        "<tr>" + r.map(c => `<td style="padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.06);color:#cbd5e1;word-break:break-all;">${inlineFmt(_escapeSafeHtml(c))}</td>`).join("") + "</tr>"
+      )).join("");
+      blocks.push(`<div style="overflow-x:auto;margin:8px 0;border:1px solid rgba(255,255,255,.08);border-radius:8px;"><table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr>${thHtml}</tr></thead><tbody>${trHtml}</tbody></table></div>`);
+      continue;
+    }
+    // Unordered list
+    if (/^[-*]\s+/.test(trim)) {
+      const items = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        const li = inlineFmt(_escapeSafeHtml(lines[i].trim().replace(/^[-*]\s+/, "")));
+        items.push(`<li style="margin:3px 0;line-height:1.55;">${li}</li>`);
+        i++;
+      }
+      blocks.push(`<ul style="margin:4px 0 6px;padding-left:18px;color:#dbe4f0;">${items.join("")}</ul>`);
+      continue;
+    }
+    // Ordered list
+    if (/^\d+\.\s+/.test(trim)) {
+      const items = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const li = inlineFmt(_escapeSafeHtml(lines[i].trim().replace(/^\d+\.\s+/, "")));
+        items.push(`<li style="margin:3px 0;line-height:1.55;">${li}</li>`);
+        i++;
+      }
+      blocks.push(`<ol style="margin:4px 0 6px;padding-left:20px;color:#dbe4f0;">${items.join("")}</ol>`);
+      continue;
+    }
+    blocks.push(`<p style="margin:4px 0;line-height:1.6;color:#cbd5e1;">${inlineFmt(_escapeSafeHtml(trim))}</p>`);
+    i++;
+  }
+  return blocks.join("");
+}
+
+function _pickFeaturedAnnouncement(announcements) {
+  const list = Array.isArray(announcements) ? announcements : [];
+  if (!list.length) return null;
+  const dismissed = _getDismissedNoticeIds();
+  const active = list.filter(a => a && a.id && !dismissed.includes(a.id));
+  if (!active.length) return null;
+  return active.find(a => a.pinned) || active[0];
+}
+
+function _renderUpdatePill(info, announcements) {
+  if (info) _studioUpdateInfo = info;
+  if (Array.isArray(announcements)) _studioAnnouncements = announcements;
+  const curInfo = _studioUpdateInfo || info || {};
+  const slot = document.getElementById("sidebarUpdateSlot");
+  if (!slot) return;
+
+  const lang = _getStudioUiLang();
+  const ver = curInfo.current_version || "2.1.1";
+  const featured = _pickFeaturedAnnouncement(_studioAnnouncements);
+
+  let noticeHtml = "";
+  if (featured) {
+    const nTitle = _escapeSafeHtml(_pickLocalizedField(featured, "title", lang));
+    const isWarn = featured.level === "warn" || featured.level === "important";
+    const borderClr = isWarn ? "rgba(251,191,36,.35)" : "rgba(129,140,248,.32)";
+    const bgClr = isWarn ? "rgba(245,158,11,.10)" : "rgba(99,102,241,.10)";
+    const txtClr = isWarn ? "#fde68a" : "#dbeafe";
+    noticeHtml = `
+      <div id="sidebarNoticeCard" style="margin-bottom:6px;padding:6px 8px;border-radius:9px;border:1px solid ${borderClr};background:${bgClr};color:${txtClr};font-size:11px;display:flex;align-items:flex-start;justify-content:space-between;gap:6px;cursor:pointer;line-height:1.4;" title="${nTitle}">
+        <span style="overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">📢 ${nTitle}</span>
+        <button id="btnDismissNotice" type="button" style="background:none;border:none;color:inherit;opacity:.65;font-size:12px;line-height:1;padding:0 2px;cursor:pointer;flex-shrink:0;" title="收起">✕</button>
+      </div>
+    `;
+  }
+
+  let verBtnHtml = "";
+  if (curInfo.enabled && curInfo.has_update) {
+    verBtnHtml = `
+      <button id="btnOpenUpdateModal" type="button" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid rgba(78,195,247,.45);background:linear-gradient(135deg,rgba(78,195,247,.16),rgba(99,102,241,.18));color:#e6f4ff;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:space-between;">
+        <span>🔔 发现新版 v${_escapeSafeHtml(curInfo.latest_version)}</span>
+        <span style="font-size:11px;opacity:.85;">更新 →</span>
+      </button>
+    `;
+  } else {
+    const labelLog = lang === "en" ? "Release Notes" : (lang === "ja" ? "更新履歴" : "更新日志");
+    verBtnHtml = `
+      <button id="btnOpenUpdateModal" type="button" style="width:100%;padding:5px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.02);color:var(--text-muted,#8fa3bf);font-size:11px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .15s;">
+        <span>v${_escapeSafeHtml(ver)}</span>
+        <span style="opacity:.45;">·</span>
+        <span>${labelLog}</span>
+      </button>
+    `;
+  }
+
+  slot.innerHTML = noticeHtml + verBtnHtml;
+  const nCard = document.getElementById("sidebarNoticeCard");
+  if (nCard) {
+    nCard.onclick = () => _openUpdateModal(_studioUpdateInfo, _studioAnnouncements);
+  }
+  const dBtn = document.getElementById("btnDismissNotice");
+  if (dBtn && featured) {
+    dBtn.onclick = (e) => {
+      e.stopPropagation();
+      _dismissNoticeId(featured.id);
+      _renderUpdatePill(_studioUpdateInfo, _studioAnnouncements);
+    };
+  }
+  const btn = document.getElementById("btnOpenUpdateModal");
+  if (btn) btn.onclick = () => _openUpdateModal(_studioUpdateInfo, _studioAnnouncements);
+}
+
+function _openUpdateModal(info, announcements) {
+  if (info) _studioUpdateInfo = info;
+  if (Array.isArray(announcements)) _studioAnnouncements = announcements;
+  const curInfo = _studioUpdateInfo || info || {};
+  const notices = _studioAnnouncements || [];
+  const lang = _getStudioUiLang();
+
   let modal = document.getElementById("studioUpdateModal");
   if (modal) modal.remove();
   modal = document.createElement("div");
   modal.id = "studioUpdateModal";
   modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(10,12,18,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;";
-  const safeLog = (info.changelog || "包含代码优化与预设更新。").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+
+  const hasUpd = Boolean(curInfo.enabled && curInfo.has_update);
+  const curVer = curInfo.current_version || "2.1.1";
+  const latVer = curInfo.latest_version || curVer;
+  const headerTitle = hasUpd
+    ? `🔔 发现新版本 v${_escapeSafeHtml(latVer)}`
+    : `📋 版本说明与公告 · v${_escapeSafeHtml(curVer)}`;
+  const subText = hasUpd
+    ? `当前版本：v${_escapeSafeHtml(curVer)} → 最新版本：v${_escapeSafeHtml(latVer)}（增量更新自动保留 studio_config.json 与自建角色）`
+    : (curInfo.error
+      ? `当前运行版本：v${_escapeSafeHtml(curVer)}（离线或暂未连上 GitHub：${_escapeSafeHtml(curInfo.error)}）`
+      : `当前已是最新版本 v${_escapeSafeHtml(curVer)} · 仓库：${_escapeSafeHtml(curInfo.repo || "lingning0806/Anime_Prompt_Studio")}`);
+
+  let noticesHtml = "";
+  if (notices.length > 0) {
+    const cards = notices.map(a => {
+      const nTitle = _escapeSafeHtml(_pickLocalizedField(a, "title", lang));
+      const nBody = _renderSafeMarkdown(_pickLocalizedField(a, "body", lang), lang);
+      const nDate = a.date ? `<span style="font-size:11px;color:#7f92b0;">${_escapeSafeHtml(a.date)}</span>` : "";
+      const lLabel = _escapeSafeHtml(_pickLocalizedField(a, "link_label", lang) || "查看详情");
+      const nLink = a.link_url
+        ? `<div style="margin-top:6px;"><a href="${_escapeSafeHtml(a.link_url)}" target="_blank" rel="noopener noreferrer" style="font-size:11.5px;color:#7dd3fc;text-decoration:none;">🔗 ${lLabel} →</a></div>`
+        : "";
+      return `
+        <div style="background:rgba(99,102,241,.07);border:1px solid rgba(129,140,248,.22);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+            <div style="font-size:13px;font-weight:700;color:#e0e7ff;">📢 ${nTitle}</div>
+            ${nDate}
+          </div>
+          <div style="font-size:12.5px;">${nBody}</div>
+          ${nLink}
+        </div>
+      `;
+    }).join("");
+    noticesHtml = `<div style="margin-bottom:12px;">${cards}</div>`;
+  }
+
+  const fallbackMsg = lang === "en"
+    ? "No release notes cached yet. Click **Check Updates** or visit GitHub Releases."
+    : (lang === "ja"
+      ? "更新履歴が未取得です。「更新確認」または GitHub Releases をご確認ください。"
+      : "暂未拉取到 Release 说明，可点击右上角「检查更新」或前往 GitHub 页面查看。");
+  const changelogHtml = _renderSafeMarkdown(curInfo.changelog || fallbackMsg, lang);
+
   modal.innerHTML = `
-    <div style="width:100%;max-width:460px;background:#161922;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:20px;color:#e6edf7;box-shadow:0 20px 60px rgba(0,0,0,.55);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <div style="font-size:16px;font-weight:700;">🔔 发现新版本 v${info.latest_version}</div>
-        <button id="updCloseBtn" style="background:none;border:none;color:#8b9bb4;font-size:18px;cursor:pointer;">✕</button>
+    <div style="width:100%;max-width:560px;background:#161922;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:20px;color:#e6edf7;box-shadow:0 20px 60px rgba(0,0,0,.55);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+        <div style="font-size:16px;font-weight:700;">${headerTitle}</div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="updRefreshBtn" type="button" style="padding:4px 9px;border-radius:7px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#cbd5e1;font-size:11.5px;cursor:pointer;">🔄 检查更新</button>
+          <button id="updCloseBtn" type="button" style="background:none;border:none;color:#8b9bb4;font-size:18px;cursor:pointer;line-height:1;">✕</button>
+        </div>
       </div>
-      <div style="font-size:12px;color:#8fa3bf;margin-bottom:12px;">当前版本：v${info.current_version} → 最新版本：v${info.latest_version}（增量更新自动保留您的 studio_config.json 与自建角色）</div>
-      <div style="max-height:180px;overflow:auto;background:#0f1219;border:1px solid rgba(255,255,255,.07);border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.6;margin-bottom:14px;">${safeLog}</div>
+      <div style="font-size:12px;color:#8fa3bf;margin-bottom:12px;">${subText}</div>
+      <div style="max-height:320px;overflow:auto;padding-right:2px;margin-bottom:14px;">
+        ${noticesHtml}
+        <div style="background:#0f1219;border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:12px 14px;font-size:12.5px;">${changelogHtml}</div>
+      </div>
       <div id="updStatusMsg" style="font-size:12px;color:#7dd3fc;margin-bottom:10px;display:none;"></div>
       <div style="display:flex;gap:10px;justify-content:flex-end;">
-        <a href="${info.html_url || '#'}" target="_blank" style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.15);color:#cbd5e1;text-decoration:none;font-size:12.5px;">📦 GitHub 页面</a>
-        ${info.patch_url ? `<button id="updApplyBtn" style="padding:8px 16px;border-radius:8px;border:none;background:linear-gradient(135deg,#38bdf8,#6366f1);color:#fff;font-weight:600;font-size:12.5px;cursor:pointer;">⚡ 一键增量更新</button>` : ""}
+        <a href="${_escapeSafeHtml(curInfo.html_url || 'https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest')}" target="_blank" rel="noopener noreferrer" style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.15);color:#cbd5e1;text-decoration:none;font-size:12.5px;">📦 GitHub 页面</a>
+        ${(hasUpd && curInfo.patch_url) ? `<button id="updApplyBtn" type="button" style="padding:8px 16px;border-radius:8px;border:none;background:linear-gradient(135deg,#38bdf8,#6366f1);color:#fff;font-weight:600;font-size:12.5px;cursor:pointer;">⚡ 一键增量更新</button>` : ""}
       </div>
     </div>
   `;
   document.body.appendChild(modal);
   modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
   document.getElementById("updCloseBtn").onclick = () => modal.remove();
+
+  const refBtn = document.getElementById("updRefreshBtn");
+  if (refBtn) {
+    refBtn.onclick = async () => {
+      refBtn.disabled = true;
+      refBtn.textContent = "⏳ 检查中...";
+      try {
+        sessionStorage.removeItem("studio_update_cache_v2");
+        const [uRes, aRes] = await Promise.all([
+          fetch("/api/update/check?refresh=1", { cache: "no-store" }).then(r => r.json()).catch(() => curInfo),
+          fetch("/api/announcements?refresh=1", { cache: "no-store" }).then(r => r.json()).catch(() => ({ announcements: notices })),
+        ]);
+        const nextNotices = Array.isArray(aRes && aRes.announcements) ? aRes.announcements : notices;
+        try {
+          sessionStorage.setItem("studio_update_cache_v2", JSON.stringify({ info: uRes, announcements: nextNotices }));
+        } catch (e) {}
+        _renderUpdatePill(uRes, nextNotices);
+        _openUpdateModal(uRes, nextNotices);
+      } catch (e) {
+        refBtn.disabled = false;
+        refBtn.textContent = "🔄 检查更新";
+      }
+    };
+  }
+
   const applyBtn = document.getElementById("updApplyBtn");
   if (applyBtn) {
     applyBtn.onclick = async () => {
@@ -5582,14 +5868,14 @@ function _openUpdateModal(info) {
         const res = await fetch("/api/update/apply", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ patch_url: info.patch_url, patch_sha256: info.patch_sha256 || "" }),
+          body: JSON.stringify({ patch_url: curInfo.patch_url, patch_sha256: curInfo.patch_sha256 || "" }),
         });
         const d = await res.json();
         if (!res.ok || d.error) throw new Error(d.error || "更新失败");
         msg.style.color = "#4ade80";
         msg.textContent = `✅ 更新成功！更新 ${d.updated_files.length} 个文件，合并 ${d.merged_presets.length} 个预设库。请重启 8199 生效（已备份至 _backup）。`;
         applyBtn.textContent = "✅ 已完成（请重启）";
-        sessionStorage.removeItem("studio_update_cache_v1");
+        sessionStorage.removeItem("studio_update_cache_v2");
       } catch (err) {
         msg.style.color = "#f87171";
         msg.textContent = "❌ " + err.message + "（可点击左侧 GitHub 页面手动下载）";
@@ -5600,21 +5886,29 @@ function _openUpdateModal(info) {
   }
 }
 
-function _checkStudioUpdate() {
-  try {
-    const cached = sessionStorage.getItem("studio_update_cache_v1");
-    if (cached) {
-      _renderUpdatePill(JSON.parse(cached));
-      return;
-    }
-  } catch (e) {}
-  fetch("/api/update/check", { cache: "no-store" })
-    .then(r => r.json())
-    .then(d => {
-      try { sessionStorage.setItem("studio_update_cache_v1", JSON.stringify(d)); } catch (e) {}
-      _renderUpdatePill(d);
-    })
-    .catch(() => {});
+function _checkStudioUpdate(forceRefresh) {
+  if (!forceRefresh) {
+    try {
+      const cached = sessionStorage.getItem("studio_update_cache_v2");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        _renderUpdatePill(parsed.info || parsed, parsed.announcements || []);
+        return;
+      }
+    } catch (e) {}
+  }
+  const qs = forceRefresh ? "?refresh=1" : "";
+  Promise.all([
+    fetch("/api/update/check" + qs, { cache: "no-store" }).then(r => r.json()).catch(() => null),
+    fetch("/api/announcements" + qs, { cache: "no-store" }).then(r => r.json()).catch(() => null),
+  ]).then(([upd, ann]) => {
+    const info = upd || { enabled: false, current_version: "2.1.1", has_update: false };
+    const notices = (ann && Array.isArray(ann.announcements)) ? ann.announcements : [];
+    try {
+      sessionStorage.setItem("studio_update_cache_v2", JSON.stringify({ info, announcements: notices }));
+    } catch (e) {}
+    _renderUpdatePill(info, notices);
+  }).catch(() => {});
 }
 
 // ── Global Spotlight Quick Search (Ctrl+K) & AGY Shortcuts (Ctrl+\ / Esc) ──

@@ -53,7 +53,9 @@
 
 ---
 
-## 核心特性（v2.1.0）
+## 核心特性（v2.1.1）
+
+- **📢 软件内公告与 Markdown 更新日志**：侧栏底部自动接收仓库公告（`announcements.json`）与新版本增量补丁提醒，点击版本号可随时查看双语自适应排版的更新日志与一键检查更新。
 
 - **Studio v2 三栏暗房工作台**：顶栏多级联装配条 + 左侧按需展开参数栏 + 底部粘性出图键（`Ctrl/Cmd+Enter`）、中央大图实时预览（1:1 缩放、按住 `Space` 对照参考图、底部历史胶片带 `←`/`→` 切换）、右侧提示词/AI 助手面板；统一左上角 `◧` 侧栏折叠与 `Ctrl+K` 全局快搜。
 - **🩺 零基础环境体检与一键安装中心**：侧栏/首页一键打开体检面板，自动检测 ComfyUI、底模、2K 放大/修脸权重、Camie 反推、ControlNet Union 与自定义节点缺失项；内置 `NoobAI-XL V-Pred 1.0`、`Animagine XL 4.0` 等免登录开源模型，支持 `hf-mirror` 国内镜像 + HTTP Range 断点续传 + 一键安装 ComfyUI 节点。
@@ -80,5 +82,14 @@
 | `studio_config.example.json` + `models.example.json` | 路径、端口与模型自动映射配置模板 |
 | `characters.example.json` | 默认通用模式 + 2 个干净示例角色模板 |
 | `community_registry.json` + `.github/` | 社区扩展市场索引、一键投稿 Issue 表单与自动校验 CI |
+| `announcements.json` | 软件内公告清单（支持多语、自动过期与离线优雅回退） |
 | `ROADMAP.md` | 社区共创规划（含 Plan A/B 已落地与 Plan C 后续记录） |
 | `AI_SETUP_GUIDE.md` | 给 AI 编程助手的自动化对接指南 |
+
+---
+
+## 致谢与共创 · License
+
+- **发起与架构**：[lingning0806](https://github.com/lingning0806)
+- **AI 协同开发**：**Google Antigravity (Gemini)**
+- **开源协议**：本项目采用 [MIT License](LICENSE) 开源。

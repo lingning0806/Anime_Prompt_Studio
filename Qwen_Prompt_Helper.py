@@ -305,12 +305,14 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 UPDATE_REPO = str(STUDIO_CONFIG.get("update_repo", "") or "").strip()
 UPDATE_MIRROR = str(STUDIO_CONFIG.get("update_mirror", "") or "").strip()
 COMMUNITY_REGISTRY_URL = str(STUDIO_CONFIG.get("community_registry_url", "") or "").strip()
 _COMMUNITY_CACHE = {"ts": 0.0, "data": None}
 _COMMUNITY_CACHE_LOCK = threading.Lock()
+_ANNOUNCEMENTS_CACHE = {"ts": 0.0, "data": None}
+_ANNOUNCEMENTS_CACHE_LOCK = threading.Lock()
 
 
 def _is_safe_remote_https_url(url: str):
@@ -576,8 +578,12 @@ def check_github_update():
         return {
             "enabled": False,
             "current_version": APP_VERSION,
+            "latest_version": APP_VERSION,
             "has_update": False,
             "repo": UPDATE_REPO,
+            "changelog": "",
+            "release_name": f"v{APP_VERSION}",
+            "published_at": "",
         }
     api_url = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
     req = urllib.request.Request(
@@ -594,8 +600,13 @@ def check_github_update():
         return {
             "enabled": True,
             "current_version": APP_VERSION,
+            "latest_version": APP_VERSION,
             "has_update": False,
             "repo": UPDATE_REPO,
+            "changelog": "",
+            "release_name": f"v{APP_VERSION}",
+            "published_at": "",
+            "html_url": f"https://github.com/{UPDATE_REPO}/releases/latest",
             "error": str(e),
         }
 
@@ -631,12 +642,115 @@ def check_github_update():
         "current_version": APP_VERSION,
         "latest_version": latest_ver,
         "has_update": has_update,
-        "changelog": str(rel.get("body") or "").strip()[:1500],
+        "release_name": str(rel.get("name") or latest_tag).strip(),
+        "published_at": str(rel.get("published_at") or "")[:10],
+        "changelog": str(rel.get("body") or "").strip()[:6000],
         "patch_url": patch_url,
         "full_url": full_url,
         "html_url": str(rel.get("html_url") or f"https://github.com/{UPDATE_REPO}/releases/latest"),
         "patch_sha256": sha256_expected,
     }
+
+
+def fetch_studio_announcements(force: bool = False):
+    """Fetch in-app studio announcements from remote GitHub repo (with mirror + 5m cache + local fallback)."""
+    now = time.time()
+    with _ANNOUNCEMENTS_CACHE_LOCK:
+        cached = _ANNOUNCEMENTS_CACHE.get("data")
+        if not force and cached is not None and (now - float(_ANNOUNCEMENTS_CACHE.get("ts") or 0.0) < 300.0):
+            return cached
+
+    raw_doc = None
+    source = "none"
+    urls = []
+    repo = str(UPDATE_REPO or "").strip().strip("/")
+    if repo and "/" in repo:
+        raw_url = f"https://raw.githubusercontent.com/{repo}/main/announcements.json"
+        if UPDATE_MIRROR:
+            urls.append(UPDATE_MIRROR.rstrip("/") + "/" + raw_url)
+        urls.append(raw_url)
+
+    for u in urls:
+        try:
+            req = urllib.request.Request(
+                u,
+                headers={"Accept": "application/json", "User-Agent": f"AnimePromptStudio/{APP_VERSION}"},
+            )
+            with urllib.request.urlopen(req, timeout=3.5) as resp:
+                raw_doc = json.loads(resp.read().decode("utf-8"))
+            source = "remote"
+            break
+        except Exception:
+            continue
+
+    if raw_doc is None:
+        local_path = os.path.join(BASE_DIR, "announcements.json")
+        if os.path.isfile(local_path):
+            try:
+                with open(local_path, "r", encoding="utf-8") as f:
+                    raw_doc = json.load(f)
+                source = "local"
+            except Exception:
+                raw_doc = None
+
+    today_str = time.strftime("%Y-%m-%d")
+    cur_ver = _parse_ver_tuple(APP_VERSION)
+    clean_list = []
+    if isinstance(raw_doc, dict):
+        items = raw_doc.get("announcements") or []
+    elif isinstance(raw_doc, list):
+        items = raw_doc
+    else:
+        items = []
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        aid = str(item.get("id") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if not aid or not title:
+            continue
+        expires_at = str(item.get("expires_at") or "").strip()
+        if expires_at and expires_at < today_str:
+            continue
+        min_v = str(item.get("min_version") or "").strip()
+        if min_v and cur_ver < _parse_ver_tuple(min_v):
+            continue
+        max_v = str(item.get("max_version") or "").strip()
+        if max_v and cur_ver > _parse_ver_tuple(max_v):
+            continue
+        link_url = str(item.get("link_url") or "").strip()
+        if not link_url.startswith(("http://", "https://")):
+            link_url = ""
+        clean_list.append({
+            "id": aid,
+            "level": str(item.get("level") or "info").strip().lower(),
+            "pinned": bool(item.get("pinned")),
+            "date": str(item.get("date") or "")[:10],
+            "expires_at": expires_at,
+            "title": title,
+            "title_en": str(item.get("title_en") or "").strip(),
+            "title_ja": str(item.get("title_ja") or "").strip(),
+            "body": str(item.get("body") or "").strip()[:3000],
+            "body_en": str(item.get("body_en") or "").strip()[:3000],
+            "body_ja": str(item.get("body_ja") or "").strip()[:3000],
+            "link_url": link_url,
+            "link_label": str(item.get("link_label") or "").strip(),
+            "link_label_en": str(item.get("link_label_en") or "").strip(),
+            "link_label_ja": str(item.get("link_label_ja") or "").strip(),
+        })
+
+    result = {
+        "ok": True,
+        "source": source,
+        "current_version": APP_VERSION,
+        "updated_at": str(raw_doc.get("updated_at") or "") if isinstance(raw_doc, dict) else "",
+        "announcements": clean_list,
+    }
+    with _ANNOUNCEMENTS_CACHE_LOCK:
+        _ANNOUNCEMENTS_CACHE["ts"] = time.time()
+        _ANNOUNCEMENTS_CACHE["data"] = result
+    return result
 
 
 def _merge_preset_json(local_path: str, incoming_bytes: bytes):
@@ -759,6 +873,11 @@ def apply_incremental_patch(patch_url: str, expected_sha256: str = ""):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(dst, "wb") as f:
                 f.write(data)
+            if sys.platform != "win32" and (((info.external_attr >> 16) & 0o111) or rel.endswith((".sh", ".command"))):
+                try:
+                    os.chmod(dst, 0o755)
+                except Exception:
+                    pass
             updated_files.append(rel)
 
     return {
@@ -6944,8 +7063,19 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
             return
-        if self.path == "/api/update/check":
+        req_path, _, req_query = self.path.partition("?")
+        if req_path == "/api/update/check":
             out = check_github_update()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if req_path == "/api/announcements":
+            qs = urllib.parse.parse_qs(req_query)
+            force = str((qs.get("refresh") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+            out = fetch_studio_announcements(force=force)
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")

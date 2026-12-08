@@ -24,6 +24,10 @@
     "扩展与 DLC": ["Extensions & DLC", "拡張・DLC"],
     "管理扩展与 DLC": ["Manage Extensions & DLC", "拡張・DLC管理"],
     "老板键防社死": ["Privacy Blur", "ぼかしモード"],
+    "更新日志": ["Release Notes", "更新履歴"],
+    "🔄 检查更新": ["🔄 Check Updates", "🔄 更新確認"],
+    "📦 GitHub 页面": ["📦 GitHub Releases", "📦 GitHub ページ"],
+    "⚡ 一键增量更新": ["⚡ 1-Click Patch Update", "⚡ ワンクリック更新"],
 
     // ── Home / Overview ──
     "欢迎回到创作工作台": ["Welcome to Konstellation Atelier", "スタジオへようこそ"],

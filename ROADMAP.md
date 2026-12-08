@@ -2,6 +2,13 @@
 
 > 本文件记录公开版的社区共创能力与后续迭代规划。
 
+## ✅ 已完成（v2.1.1）
+
+- **软件内公告与 Markdown 更新日志**：
+  - 新增 `announcements.json` 清单与 `/api/announcements` 接口（支持镜像加速、5 分钟缓存、本地离线回退及按 `expires_at` / 版本区间自动过滤）。
+  - 侧栏版本号支持点击查看当前版本 What's New、官方公告并手动触发更新检查；内置零依赖防 XSS Markdown 渲染器，自动按当前界面语言切片双语 Release Notes。
+  - 在线一键增量更新保留 macOS / Linux 脚本可执行权限，同步补全零基础环境体检中心、云端 OpenAI 兼容 API、双男模式与 Apple Silicon Mac 完整适配。
+
 ## ✅ 已完成（v2.1.0）
 
 - **Plan A · 零 Git 门槛一键投稿（One-Click Community Submission）**

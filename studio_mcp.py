@@ -23,7 +23,7 @@ import urllib.request
 
 STUDIO_API_URL = os.environ.get("STUDIO_API_URL", "http://127.0.0.1:8199").rstrip("/")
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.1.0"}
+SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.1.1"}
 
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

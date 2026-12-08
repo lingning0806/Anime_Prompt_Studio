@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-09",
+  "announcements": [
+    {
+      "id": "v2.1.1-welcome",
+      "level": "release",
+      "pinned": true,
+      "date": "2026-12-09",
+      "expires_at": "2027-01-31",
+      "min_version": "2.1.0",
+      "title": "v2.1.1 上线：软件内公告与 Markdown 更新日志",
+      "title_en": "v2.1.1 Released: In-App Notices & Markdown Changelog",
+      "title_ja": "v2.1.1 リリース：アプリ内お知らせ＆Markdown 更新履歴",
+      "body": "本次更新亮点：\n- **软件内公告与 What's New**：点击侧栏底部版本号可随时查看当前版本更新日志、官方公告并手动检查更新\n- **轻量安全 Markdown 渲染**：自动匹配当前界面语言，清晰呈现标题、列表与校验表格\n- **跨平台补丁增强**：在线一键增量更新自动保留 macOS / Linux 脚本可执行权限\n\n欢迎前往 GitHub 社区扩展市场分享你的自定义画风与服设扩展包！",
+      "body_en": "Highlights in v2.1.1:\n- **In-App Notices & What's New**: Click the sidebar version pill anytime to view release notes, announcements, and manually check for updates\n- **Safe Markdown Renderer**: Automatically picks your UI language section and renders clean headings, lists, and tables\n- **Cross-Platform Patching**: Preserves executable permissions for macOS/Linux scripts during 1-click updates\n\nShare your custom style or wardrobe packs via the GitHub Community Marketplace!",
+      "body_ja": "v2.1.1 の主な変更点：\n- **アプリ内お知らせ＆What's New**：サイドバー下部のバージョンをクリックして更新履歴・お知らせ・手動更新チェックが可能に\n- **軽量 Markdown レンダリング**：表示言語に合わせて見出し・リスト・表を整形表示\n- **クロスプラットフォーム補完**：ワンクリック更新時に macOS / Linux スクリプトの実行権限を自動維持",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_label": "查看 Release 详情",
+      "link_label_en": "View Release",
+      "link_label_ja": "リリースを見る"
+    }
+  ]
+}

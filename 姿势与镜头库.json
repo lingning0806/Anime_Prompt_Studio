@@ -166,7 +166,7 @@
     },
     {
       "id": "07_duo_natural",
-      "name": "07_自然流体双人互动（无僵硬骨架）",
+      "name": "07_双人自然互动（纯提示词·自由构图）",
       "multi": false,
       "nsfw": false,
       "items": [

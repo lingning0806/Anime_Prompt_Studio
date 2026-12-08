@@ -1026,7 +1026,7 @@ function _buildPaletteItems(catId) {
         tags: it.tags || "",
         nsfw: !!(it.nsfw ?? cat.nsfw),
         skeleton_file: it.skeleton_file || "",
-        badge: it.skeleton_file ? "🦴骨架" : (cat.multi ? "🎥镜头" : ""),
+        badge: it.skeleton_file ? "📐骨架" : (cat.multi ? "🎥镜头" : ""),
       }));
       if (items.length) out.push({ section: cat.name.replace(/^\d+[A-Za-z]?_/, ""), items });
     });
@@ -1629,7 +1629,7 @@ function renderCanvas() {
           <input type="checkbox" ${isSel ? "checked" : ""} onmousedown="event.stopPropagation()" onclick="toggleBlockSelect('${b.uid}')" title="勾选后可打包为自制小预设" />
           <span class="sc-drag-grip" title="拖拽调整顺序">⠿</span>
           <span class="sc-kind-pill">${escapeHtml(_kindLabel(b.kind))}</span>
-          <span class="sc-block-title">${escapeHtml(b.label)}${b.skeleton_file ? ` <span style="font-size:10px;color:#6ee7b7;">🦴锁姿</span>` : ""}</span>
+          <span class="sc-block-title">${escapeHtml(b.label)}${b.skeleton_file ? ` <span style="font-size:10px;color:#6ee7b7;">📐锁姿</span>` : ""}</span>
           <div class="sc-weight-box" draggable="false" onmousedown="event.stopPropagation()" ondragstart="event.preventDefault();event.stopPropagation();return false;" title="滑动调节本块权重倍数（点数字重置为 1.00×）">
             <input type="range" min="0.7" max="1.5" step="0.05" value="${b.weight || 1.0}" draggable="false" onmousedown="event.stopPropagation()" ondragstart="event.preventDefault();event.stopPropagation();return false;" oninput="updateBlockWeight('${b.uid}', this.value)" />
             <span class="sc-weight-val" id="wval_${b.uid}" onclick="resetBlockWeight('${b.uid}')">${(b.weight || 1.0).toFixed(2)}×</span>

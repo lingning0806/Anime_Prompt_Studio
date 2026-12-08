@@ -16,7 +16,7 @@
         <div class="page-desc">点选姿势卡自动同步词条与 DWPose 骨架图到工作台；可上传任意参考图自动提取纯姿势词并生成骨架入库</div>
       </div>
       <div class="row">
-        <button class="btn" id="viewToggleBtn" onclick="toggleSkelView()">🦴 切换看骨架图</button>
+        <button class="btn" id="viewToggleBtn" onclick="toggleSkelView()">📐 切换看骨架图</button>
         <button class="btn btn-gold" onclick="toggleCollectBox()">⭐ 上传图收藏新姿势</button>
         <button class="btn" onclick="clearPoseSel()">清空已选</button>
         <a class="btn btn-primary" href="/workbench.html">✨ 去工作台出图</a>
@@ -80,7 +80,7 @@ window.onContentFilterChanged = () => { renderTabs(); renderGrid(); };
 
 function toggleSkelView() {
   skelView = !skelView;
-  document.getElementById('viewToggleBtn').textContent = skelView ? '🖼️ 切换看实拍图' : '🦴 切换看骨架图';
+  document.getElementById('viewToggleBtn').textContent = skelView ? '🖼️ 切换看实拍图' : '📐 切换看骨架图';
   renderGrid();
 }
 
@@ -145,7 +145,7 @@ function togglePose(cat, it) {
       Object.keys(sel).forEach(k => { if (sel[k].catId === cat.id) delete sel[k]; });
     }
     sel[it.id] = { catId: cat.id, name: it.name, tags: it.tags, skeleton_file: it.skeleton_file || '' };
-    showToast('已装配姿势：' + it.name + (it.skeleton_file ? '（🦴已关联骨架）' : ''));
+    showToast('已装配姿势：' + it.name + (it.skeleton_file ? '（📐已关联骨架）' : ''));
   }
   const hasSkel = Object.values(sel).some(x => x && x.skeleton_file);
   StudioStore.set({ selectedPoses: sel, usePoseCn: hasSkel ? true : st.usePoseCn });
@@ -169,7 +169,7 @@ function renderSummary() {
   }
   box.innerHTML = `
     <div style="width:100%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-      <span style="font-size:12.5px;">已装配姿势：<b style="color:var(--gold);">${names.join(' ＋ ')}</b> ${skel ? '<span class="nav-badge" style="color:#8cd0ff;">🦴 骨架已就绪</span>' : ''}</span>
+      <span style="font-size:12.5px;">已装配姿势：<b style="color:var(--gold);">${names.join(' ＋ ')}</b> ${skel ? '<span class="nav-badge" style="color:#8cd0ff;">📐 骨架已就绪</span>' : ''}</span>
       <div class="row">
         <button class="btn btn-sm" onclick="navigator.clipboard.writeText(StudioStore.getPoseTags());showToast('已复制姿势词！')">📋 复制姿势词</button>
         <a class="btn btn-sm btn-primary" href="/workbench.html">✨ 去工作台出图</a>
@@ -202,7 +202,7 @@ function renderGrid() {
       card.innerHTML = `
         ${imgHtml}
         <div class="asset-meta">
-          <div class="asset-name">${isAct ? '✅ ' : ''}${escapeHtml(it.name)}${it.skeleton_file ? ' 🦴' : ''}</div>
+          <div class="asset-name">${isAct ? '✅ ' : ''}${escapeHtml(it.name)}${it.skeleton_file ? ' 📐' : ''}</div>
           <div class="asset-tags" title="${escapeHtml(it.tags || '')}">${escapeHtml(it.tags || '')}</div>
           <div class="asset-actions" style="display:flex;gap:5px;flex-wrap:wrap;">
             <button class="btn btn-sm js-copy-pose">📋 复制</button>
@@ -316,7 +316,7 @@ async function saveCollectedPose() {
     document.getElementById('poseThumb').style.display = 'none';
     st.textContent = '';
     document.getElementById('collectBox').style.display = 'none';
-    showToast(isEdit ? `✅ 已更新姿势「${name}」` : `已收藏「${name}」${d.skeleton_extracted ? '（🦴已绑定 DWPose 骨架）' : ''}`);
+    showToast(isEdit ? `✅ 已更新姿势「${name}」` : `已收藏「${name}」${d.skeleton_extracted ? '（📐已绑定 DWPose 骨架）' : ''}`);
   } catch (e) {
     st.textContent = '保存失败：' + e.message;
   } finally {

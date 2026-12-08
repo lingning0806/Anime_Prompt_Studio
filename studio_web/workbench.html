@@ -2712,7 +2712,7 @@ function renderMegaBlockTree() {
   const primBody = [
     subGroup('👗 服饰 · 腿部 · 穿戴装饰', '#3b82f6', primWearLeaves),
     subGroup('✨ 表情 · 纹身 · 状态 · 种族', '#ec4899', stateLeaves),
-    subGroup('🦴 姿势 · 手部动作 · 结合', '#10b981', primPoseLeaves),
+    subGroup('🧍 姿势 · 手部动作 · 互动', '#10b981', primPoseLeaves),
   ].filter(Boolean).join('') || '<div class="wb2-tree-empty">暂未叠加服装、配饰或姿势</div>';
 
   const primTotal = primWearLeaves.length + stateLeaves.length + primPoseLeaves.length;
@@ -3527,7 +3527,7 @@ function _collectTabSelectedItems(tab) {
           removeKind: 'pose',
         });
       } else {
-        let pImg = '', contain = false, badge = '姿势动作', icon = '🦴', targetCat = v.catId || '';
+        let pImg = '', contain = false, badge = '姿势动作', icon = '🧍', targetCat = v.catId || '';
         const pCats = (_cachePoses && _cachePoses.categories) || [];
         for (const c of pCats) {
           const it = (c.items || []).find(x => x.id === id);
@@ -3535,7 +3535,7 @@ function _collectTabSelectedItems(tab) {
             pImg = it.preview || (it.skeleton_file ? ('/pose_skeleton/' + it.skeleton_file) : '');
             contain = !it.preview && !!it.skeleton_file;
             badge = c.multi ? '镜头叠层' : (c.id === '07_duo_natural' ? '自然双人互动' : (it.skeleton_file ? '骨架姿势' : '纯体位'));
-            icon = c.multi ? '🎥' : (c.id === '07_duo_natural' ? '💞' : '🦴');
+            icon = c.multi ? '🎥' : (c.id === '07_duo_natural' ? '👥' : (c.id === '05_favorites' || c.id === '06_我的收藏姿势' ? '⭐' : '🧍'));
             targetCat = c.id;
             break;
           }
@@ -3871,7 +3871,12 @@ const _UNIFIED_CAT_LABELS = {
   '13_body_state': '💄 妆容 · 印记 · 状态',
   '14_hand_gestures': '✋ 手部与局部动作',
   // Poses
-  '07_duo_natural': '💞 自然流体双人',
+  '07_duo_natural': '👥 双人自然互动',
+  '01_stand': '🧍 站姿与回眸',
+  '02_sit': '🪑 坐姿与腿部构图',
+  '03_lie_angle': '🛋️ 卧姿与俯仰视角',
+  '05_favorites': '⭐ 我的收藏姿势',
+  '06_我的收藏姿势': '⭐ 我的收藏姿势',
   '08_dom_sub_mating_skeletons': '⛓️ 进阶互动骨架',
   '11_camera_framing': '🎥 镜头与镜面构图',
   // Scenes
@@ -4081,13 +4086,13 @@ function _getMegaCategories() {
     const handVisCount = handCat ? (handCat.items || []).filter(it => _isItemVisible(it, handCat)).length : 0;
 
     if (primaryCats.length) {
-      out.push({ isHeader: true, label: '体位与经典骨架（单选）' });
+      out.push({ isHeader: true, label: '主体姿势与双人互动（单选）' });
       primaryCats.forEach(({ c, n }) => {
-        out.push({ id: c.id, label: _fmtCatLabel(c.id, c.name, '🦴'), count: n });
+        out.push({ id: c.id, label: _fmtCatLabel(c.id, c.name, '🧍'), count: n });
       });
     }
     if (handVisCount > 0 || overlayCats.length) {
-      out.push({ isHeader: true, label: '局部动作与镜头（可叠骨架）' });
+      out.push({ isHeader: true, label: '手部动作与镜头构图（可叠加）' });
       if (handVisCount > 0) {
         out.push({ id: '14_hand_gestures', label: '✋ 手部与局部动作', count: handVisCount });
       }

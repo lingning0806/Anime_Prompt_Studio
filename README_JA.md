@@ -1,8 +1,19 @@
 # 星映 · Konstellation Atelier (Anime Prompt Studio · 8199)
 
-[简体中文](README.md) | [English](README_EN.md) | **日本語**
+<p align="center">
+  <img src="https://img.shields.io/badge/version-v2.1.1-5b8def?style=flat-square" alt="v2.1.1" />
+  <img src="https://img.shields.io/badge/ComfyUI-SDXL%20%7C%20NoobAI%20%7C%20Illustrious%20%7C%20Anima-e5c687?style=flat-square" alt="ComfyUI Models" />
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20MPS%20%7C%20Linux-2ea44f?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/UI-中文%20%7C%20EN%20%7C%20日本語-8957e5?style=flat-square" alt="Trilingual UI" />
+  <img src="https://img.shields.io/badge/MCP-15%20Built--in%20Tools-f0883e?style=flat-square" alt="MCP Server" />
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" />
+</p>
 
-**ComfyUI（SDXL / Illustrious / NoobAI-XL V-Pred / Anima DiT）** 向けの、完全ローカル・VRAM 常駐ゼロのアニメ調創作ワークベンチです（独立デスクトップウィンドウ起動対応）。ローカルのチェックポイントと LoRA を自動検出し、**LLM / Ollama なしでも 0 秒でプロンプトを組み立てて即座に画像生成**できます。
+<p align="center">
+  <a href="README.md">简体中文</a> · <a href="README_EN.md">English</a> · <strong>日本語</strong>
+</p>
+
+**ComfyUI（SDXL / Illustrious / NoobAI-XL V-Pred / Anima DiT）** 向けの、完全ローカル・**VRAM 常駐ゼロ**のアニメ調暗室創作ワークベンチです（独立デスクトップウィンドウ起動対応）。ローカルのチェックポイントと LoRA を自動検出し、**LLM / Ollama なしでも 0 秒でプロンプトを組み立てて即座に画像生成**できます。
 
 <p align="center">
   <img src="docs/demo_overview.gif" alt="星映 · Konstellation Atelier ワークベンチ画面デモ" width="920" />
@@ -21,9 +32,44 @@
 
 ---
 
+## 主な機能・特徴（v2.1.1）
+
+### 1. 暗室スタイル 3 ペインワークベンチ · 0 秒編成 & 着せ替え適用
+- **上部カスケードバー ＋ 0 秒直結生成**：キャラ・衣装・ポーズ・背景・画風を選ぶだけで Danbooru タグを自動編成。`Ctrl/Cmd+Enter` で ComfyUI 生成を開始し、リアルタイム潜像プレビュー、1:1 拡大、`Space` 長押しでの参考画像比較、`←/→` 履歴フィルムストリップに対応。
+- **⭐ フルプリセット保存 ＆ 「着せ替え適用」**：お気に入りの組み合わせを丸ごと保存可能。再利用時は全適用に加え、**現在のキャラ固定のまま衣装・ポーズ・背景・画風だけを差し替える「着せ替え適用」**にも対応。
+- **快適な制作支援**：プロンプト履歴スタック（`v1/v2/...` アンドゥ）、ワンクリックネガティブ補正（手崩れ防止・獣耳除去など）、`Ctrl+K` 全文検索、`Alt+U` VRAM 一括解放、`Alt+B` ボスキー遮蔽を搭載。
+
+### 2. 追加 VRAM ゼロの二人 4 方向配置 ＋ 3 層色移り防止マスク
+- **ソロ / 二人（女性×2・男女・男性×2 `2boys` をキャラ性別から自動判定・手動指定も可）/ 複数人**に対応。
+- `左/右`・`右/左`・`前/後`・`後/前` の 4 配置を提供し、ComfyUI 側でソフトフェザー付き `ConditioningSetMask` 領域分離を自動適用して髪色・瞳色・衣装の色移りを抑えます。
+
+### 3. Scratch 風ブロックプロンプト編成 (`composer.html`)
+- 英語タグ列を色分けブロックとしてドラッグ＆ドロップ編成。ブロックごとの重みスライダー、A/B ミュート比較、ミニプリセット保存、メインワークベンチとの双方向同期に対応。
+- **CLIP 75-token 重み区間**をリアルタイム算出し、主題の重み配分を視覚的に調整できます。
+
+### 4. 4 大ビジュアル資産館 ＋ 画像からの自動カード化 ＋ PNG メタデータ画廊
+- **キャラ / 衣装 / ポーズ / 画風の 4 ギャラリー**：全館で新規追加・編集・削除・サムネ紐付けに対応。キャラ館はローカル LoRA を自動読込、衣装館はアウター・靴下・タトゥー・ダメージ・種族要素の重ね掛けに対応。
+- **生成画像から資産を育てる循環**：`🔄 履歴スキャン` で過去生成から衣装カードを抽出可能。ポーズ館は **153 種以上の 3D ポーズ図鑑**・`📐 骨格表示に切替`・画像アップロードからの DWPose 骨格自動抽出を搭載。
+- **履歴ギャラリー (`gallery.html`)**：`ComfyUI/output` をフォルダ別に閲覧し、PNG 埋め込みワークフローの正負プロンプト・Seed・解像度を読み取ってワンクリックでワークベンチへ送り返せます。
+
+### 5. 🩺 環境診断 ＆ ワンクリックモデル・ノード導入センター
+- ComfyUI、チェックポイント、2K アップスケール／FaceDetailer、Camie v2、ControlNet Union、カスタムノードの不足を自動診断。
+- `NoobAI-XL V-Pred 1.0`・`Animagine XL 4.0` などのログイン不要オープンモデルを、**HTTP Range レジューム対応**（`hf-mirror` 切替可）でワンクリック導入できます。
+
+### 6. ✨ クラウド API / オフライン Ollama 切替 AI アシスタント ＋ ゼロ依存 MCP サーバー
+- **右ペイン AI アシスタント（完全任意）**：VRAM 消費ゼロの **OpenAI 互換クラウド API**（Gemini / DeepSeek / SiliconFlow / OpenRouter / OpenAI / LM Studio）とローカル Ollama をワンクリック切替。自然言語リライト、VLM 視覚診断、Camie＋VLM デュアル逆推論に対応。
+- **公式 REST Schema (`/api/schema`) ＋ 標準ライブラリ製 MCP サーバー (`studio_mcp.py`)**：**15 種の MCP ツール**を内蔵し、Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio から自然言語で資産追加・試作生成・`.zip` パック出力まで完結できます。
+
+### 7. 🌐 クロスプラットフォーム · 日中英 3 言語 UI · コミュニティ拡張エコシステム
+- **Windows / macOS（Apple Silicon M1–M4 MPS ネイティブ対応）/ Linux** 動作（macOS では Anima DiT の FP8 エラーを自動回避、`Option` ショートカットも物理キー `e.code` で正常動作）。
+- 左上の **`中 / EN / 日`** で UI 言語を即座に切替（初回はブラウザ言語を自動判定）。
+- **ポータブル `.zip` 拡張パック**：ワンクリック書き出し／ホットプラグ導入、アプリ内 **🌐 コミュニティ拡張市場**（SHA-256 検証＋SSRF 対策）、**Git 不要のワンクリック脱敏投稿**、設定を保持したままのオンライン差分パッチ更新に対応。
+
+---
+
 ## 3 ステップ導入（約 1 分で起動）
 
-> **最小要件**：動作中のローカル ComfyUI ＋ SDXL / Illustrious / NoobAI / Anima 系チェックポイント 1 つ。**Ollama・ControlNet・Camie-Tagger v2・FaceDetailer はすべて任意（未導入でもエラーなく動作）です。**
+> **最小要件**：動作中のローカル ComfyUI ＋ SDXL / Illustrious / NoobAI / Anima 系チェックポイント 1 つ。**Ollama・クラウド API・ControlNet・Camie-Tagger v2・FaceDetailer はすべて任意（未導入でもエラーなく動作）です。**
 
 1. **軽量な Python 依存パッケージ 3 つのみ導入**（PyTorch 追加不要・約 5 秒）：
    ```bash
@@ -38,8 +84,10 @@
    - ComfyUI を起動（リアルタイムプレビュー用に `--preview-method auto` 推奨）
    - **Windows 独立ウィンドウ**：`一键启动_桌面独立窗口.bat` をダブルクリック
    - **Windows ブラウザ版**：`一键启动_浏览器版.bat` をダブルクリック
-   - **macOS（Apple Silicon M1–M4 MPS 対応）**：`一键启动_Mac.command` をダブルクリック、または `bash start_studio.sh`（Anima は MPS で自動的に FP8 を回避）
+   - **macOS（Apple Silicon M1–M4 MPS）**：`一键启动_Mac.command` をダブルクリック、または `bash start_studio.sh`
    - **Linux**：`bash start_studio.sh`
+
+*(Claude Code / Cursor / Antigravity / Codex にリポジトリを渡し、`AI_SETUP_GUIDE.md` を読ませて自動セットアップさせることも可能です。)*
 
 ### 最小構成の `studio_config.json`
 
@@ -54,33 +102,40 @@
 
 ---
 
-## 依存ノード・任意拡張チェックリスト
+## 依存コンポーネントと任意拡張一覧
 
 | コンポーネント | 必須？ | 役割 | 未導入時の挙動 |
 | --- | --- | --- | --- |
-| **ComfyUI ＋ 任意の SDXL/IL/NoobAI/Anima モデル** | **必須** | 画像生成バックエンド | 未起動でもプロンプト編集・資産管理 UI は利用可能 |
-| **Camie-Tagger v2 (ONNX CPU)** | 任意（推奨） | VRAM 消費 0 のタグ逆引き、画像ドロップでキャラ/衣装/ポーズ自動登録 | 手動入力・プリセット選択は通常通り動作 |
-| **ControlNet Union SDXL ＋ `comfyui_controlnet_aux` (DWPose)** | 任意 | OpenPose / Depth 構図固定と骨格自動抽出 | ControlNet を自動スキップして通常生成 |
-| **ComfyUI-Impact-Pack (`FaceDetailer`)** | 任意 | 2K モード時の顔ディテール自動補正 | 標準 2K アップスケールに自動フォールバック |
-| **OpenAI 互換クラウド API またはローカル Ollama** | **完全任意** | 右パネルの AI アシスタント（自然言語生成・対話修正・画像診断）；VRAM 消費 0 のクラウド API（Gemini / DeepSeek / OpenRouter / OpenAI / LM Studio）とオフライン Ollama をワンクリック切替 | 0 秒即時組立と ComfyUI 生成には一切影響なし |
+| **ComfyUI ＋ 任意の SDXL / NoobAI / IL / Anima モデル** | **必須** | 画像生成バックエンド | UI のプロンプト編成・資産管理自体は利用可能 |
+| **Camie-Tagger v2 (ONNX CPU)** | 任意（推奨） | VRAM 消費ゼロの参考画像タグ抽出・ドラッグで自動カード作成 | 手動タグ入力・プリセット選択は通常通り動作 |
+| **ControlNet Union SDXL ＋ `comfyui_controlnet_aux` (DWPose)** | 任意 | 「構図ロック」時の OpenPose / Depth 制御および骨格自動抽出 | ControlNet を自動スキップして通常生成 |
+| **ComfyUI-Impact-Pack (`FaceDetailer`)** | 任意 | 2K 精細モード時の自動顔ディテール補正 | 通常の 2K アップスケールへ安全にフォールバック |
+| **OpenAI 互換クラウド API またはローカル Ollama** | **完全任意** | 右ペイン AI アシスタント（自然言語リライト・VLM 視覚診断） | 左側の 0 秒編成・ComfyUI 生成には一切影響なし |
 
 ---
 
-## 主な機能（v2.1.1）
+## 詳細リファレンス（クリックで展開）
 
-- **📢 アプリ内お知らせ＆Markdown 更新履歴**：サイドバー下部からリポジトリお知らせ（`announcements.json`）と更新通知を自動取得。バージョン表示をクリックしていつでも多言語対応の更新履歴・手動更新チェックを開けます。
+<details>
+<summary>⌨️ ショートカットキー一覧（Windows / macOS）</summary>
 
-- **日中英 3 言語 UI ワンクリック切替**：左上の `中 / EN / 日` ボタンで即時切替（初回はブラウザ言語を自動判定）。
-- **🩺 ゼロ知識環境診断＆ワンクリック導入センター**：サイドバーやトップから不足モデル・ノードを一括診断し、`NoobAI-XL V-Pred 1.0` / `Animagine XL 4.0`・2K 拡大/顔補正・Camie v2・ControlNet Union（レジューム対応）や ComfyUI ノードをワンクリック導入。
-- **Studio v2 3 ペイン暗室ワークベンチ**：トップバーのマルチ階層装備ピッカー、折りたたみサイドバー、`Ctrl+Enter` 即時生成、`Space` 長押し参考画像比較、`Ctrl+K` グローバル検索、`Alt+U` ワンクリック VRAM 解放。
-- **VRAM 追加消費ゼロの 2 人領域分割マスク**：ソロ / 二人（女×2・男女・男×2 をキャラ性別から自動判定・手動指定可）/ 複数人対応、`主左/副右`・`主前/副後` の 4 配置を ComfyUI `ConditioningSetMask` で色移り防止。
-- **Scratch 風ブロックプロンプト調合台 (`composer.html`)**：ドラッグ＆ドロップ、個別ウェイト調整、A/B ミュート比較、CLIP 75-token 見積り。
-- **低コスト DIY ＋ ポータブル `.zip` 拡張パック**：
-  - ローカル `ComfyUI/models/loras/` の自動リスト化、参考画像ドロップによる外見・衣装・DWPose 骨格の自動登録；
-  - キャラクター / 衣装 / ポーズ / 画風の追加・編集・削除に完全対応；
-  - カスタム資産のワンクリック `.zip` 書き出し＆ドラッグ＆ドロップ熱読込（`packs/<pack_id>/manifest.json`）。
-- **公式 REST Schema (`/api/schema`) ＋ ゼロ依存 MCP サーバー (`studio_mcp.py`)**：
-  - Python 標準ライブラリのみで動作する 15 ツール搭載 MCP サーバー。Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio から自然言語でアセット追加・試作生成・サムネイル登録・`.zip` 書き出しが可能（詳細は `AI_DIY_GUIDE.md`）。
+| キー | 機能 |
+| --- | --- |
+| `Ctrl + Enter` / `Cmd + Enter` | ComfyUI で画像生成を実行 |
+| `Space` 長押し（ワークベンチ） | 生成画像と参考画像をリアルタイム比較 |
+| `←` / `→`（ワークベンチ） | 下部の履歴フィルムストリップを切替 |
+| `Ctrl + K` / `Cmd + K` | グローバル Spotlight 検索を開く |
+| `Ctrl + \` / `Cmd + \` | 左ナビゲーションサイドバーを開閉 |
+| `Alt + ←` / `Alt + →` | ページ履歴の戻る／進む |
+| `Alt + U` / `Option + U` | ComfyUI・Ollama の VRAM 常駐モデルを一括解放 |
+| `Alt + B` / `Option + B` | プライバシー遮蔽幕（ボスキー）のオン／オフ |
+
+</details>
+
+<details>
+<summary>🔌 内蔵ゼロ依存 MCP サーバー (`studio_mcp.py` · 15 ツール)</summary>
+
+Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio の MCP 設定に以下を追加してください（Python 標準ライブラリのみで動作）：
 
 ```json
 {
@@ -94,10 +149,43 @@
 }
 ```
 
+内蔵 15 ツール（詳細は [AI_DIY_GUIDE.md](AI_DIY_GUIDE.md)）：
+- **状態・参照**：`studio_health` · `studio_get_schema` · `studio_list_loras` · `studio_list_assets`
+- **資産操作**：`studio_add_character` · `studio_add_wardrobe` · `studio_add_pose` · `studio_add_scene` · `studio_add_style` · `studio_update_asset` · `studio_delete_asset`
+- **生成・出力**：`studio_assemble_prompt` · `studio_generate_image` · `studio_bind_preview` · `studio_export_pack`
+
+</details>
+
+<details>
+<summary>🧩 コミュニティ拡張市場・Git 不要の投稿・オンライン差分更新</summary>
+
+- **コミュニティ拡張市場（Plan B）**：「拡張と DLC → 🌐 コミュニティ市場」から `community_registry.json` を閲覧し、SHA-256 検証＋SSRF 対策付きでワンクリック導入可能。
+- **Git 不要のワンクリック投稿（Plan A）**：エクスポート画面の脱敏投稿ボタンからローカルパスを自動除去して `.zip` を作成し、GitHub Actions 自動検証付きの Issue 投稿フォームへ直接遷移。
+- **アプリ内お知らせ ＆ 差分パッチ更新**：サイドバーのバージョン表示からリリースノート確認・`announcements.json` お知らせ受信・ローカル設定を保持したままの 1 クリック差分更新が可能。
+
+</details>
+
+---
+
+## ディレクトリ構成
+
+| ファイル / フォルダ | 説明 |
+| --- | --- |
+| `Qwen_Prompt_Helper.py` + `studio_packs.py` | 8199 バックエンド本体と `packs/` 拡張ローダー（`--doctor` / `/api/schema`） |
+| `studio_mcp.py` + `AI_DIY_GUIDE.md` | 標準ライブラリ製 MCP サーバー（15 ツール）と AI DIY 連携ガイド |
+| `studio_web/` | Studio v2 マルチページ UI（概要 / ワークベンチ / ブロック / 画廊 / 4 資産館） |
+| `packs/` | ホットプラグ拡張ディレクトリ（公開版には `README.md` と `_example_pack/` のみ同梱） |
+| `studio_config.example.json` + `models.example.json` | パス・ポート・モデル自動マッピング設定テンプレート |
+| `characters.example.json` | 汎用モード ＋ クリーンなサンプルキャラ 2 種 |
+| `community_registry.json` + `.github/` | コミュニティ拡張インデックス・投稿テンプレート・自動検証 CI |
+| `announcements.json` | 多言語対応のアプリ内お知らせマニフェスト |
+| `ROADMAP.md` | コミュニティ共創ロードマップ |
+| `AI_SETUP_GUIDE.md` | AI コーディングアシスタント向け自動導入ガイド |
+
 ---
 
 ## クレジット・ライセンス
 
-- **発起人・アーキテクチャ**：[lingning0806](https://github.com/lingning0806)
-- **AI 共同開発**：**Google Antigravity (Gemini)**
-- **ライセンス**：[MIT License](LICENSE) のもとで公開されています。
+- **企画・アーキテクチャ**：[lingning0806](https://github.com/lingning0806)
+- **AI 協同開発**：**Google Antigravity (Gemini)**
+- **ライセンス**：[MIT License](LICENSE)

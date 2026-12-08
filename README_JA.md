@@ -4,6 +4,21 @@
 
 **ComfyUI（SDXL / Illustrious / NoobAI-XL V-Pred / Anima DiT）** 向けの、完全ローカル・VRAM 常駐ゼロのアニメ調創作ワークベンチです（独立デスクトップウィンドウ起動対応）。ローカルのチェックポイントと LoRA を自動検出し、**LLM / Ollama なしでも 0 秒でプロンプトを組み立てて即座に画像生成**できます。
 
+<p align="center">
+  <img src="docs/demo_overview.gif" alt="星映 · Konstellation Atelier ワークベンチ画面デモ" width="920" />
+</p>
+
+<details>
+<summary>📸 4 枚の 1440×900 高解像度スクリーンショットを表示（ワークベンチ / ブロック編成 / ダッシュボード / 画風館）</summary>
+
+| 暗室スタイル 3 ペインワークベンチ (`workbench.html`) | Scratch 風ブロックプロンプト編成 (`composer.html`) |
+| :---: | :---: |
+| ![ワークベンチ](docs/preview_workbench.png) | ![ブロック編成](docs/preview_composer.png) |
+| **スタジオ概要・GPU 状態チェック (`index.html`)** | **画風・レシピギャラリー (`assets/styles.html`)** |
+| ![ダッシュボード](docs/preview_overview.png) | ![画風館](docs/preview_styles.png) |
+
+</details>
+
 ---
 
 ## 3 ステップ導入（約 1 分で起動）

@@ -4,6 +4,21 @@
 
 一套面向 **ComfyUI（SDXL / Illustrious / NoobAI-XL V-Pred / Anima DiT）** 的全本地、0 显存常驻二次元创作工作台（支持独立桌面窗口模式）。开箱自动识别你本机的 ComfyUI 底模与 LoRA，**不依赖大模型即可 0 秒直拼出图**。
 
+<p align="center">
+  <img src="docs/demo_overview.gif" alt="星映 · Konstellation Atelier 实机界面演示" width="920" />
+</p>
+
+<details>
+<summary>📸 展开查看全部 4 张 1440×900 高清实机截图（工作台 / 积木台 / 总览 / 画风馆）</summary>
+
+| 核心暗房出图工作台 (`workbench.html`) | Scratch 积木式提示词调配台 (`composer.html`) |
+| :---: | :---: |
+| ![出图工作台](docs/preview_workbench.png) | ![积木调配台](docs/preview_composer.png) |
+| **工作室总览与实时硬件检测 (`index.html`)** | **画风与配方馆 (`assets/styles.html`)** |
+| ![工作室总览](docs/preview_overview.png) | ![画风配方馆](docs/preview_styles.png) |
+
+</details>
+
 ---
 
 ## 3 步极简上手（约 1 分钟跑通）

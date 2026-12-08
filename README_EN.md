@@ -4,6 +4,21 @@
 
 A **100% local, zero-VRAM-resident anime creation workbench for ComfyUI** (supporting SDXL, Illustrious, NoobAI-XL V-Pred, and Anima DiT). It auto-detects your local ComfyUI checkpoints and LoRAs, and requires **zero LLM / Ollama setup** to assemble prompts and render immediately.
 
+<p align="center">
+  <img src="docs/demo_overview.gif" alt="Konstellation Atelier Studio Tour" width="920" />
+</p>
+
+<details>
+<summary>📸 View all 4 HD (1440×900) Screenshots (Workbench / Block Composer / Dashboard / Styles)</summary>
+
+| Studio v2 Darkroom Workbench (`workbench.html`) | Scratch-Style Block Prompt Composer (`composer.html`) |
+| :---: | :---: |
+| ![Workbench](docs/preview_workbench.png) | ![Block Composer](docs/preview_composer.png) |
+| **Studio Dashboard & Live Telemetry (`index.html`)** | **Visual Style & Recipe Gallery (`assets/styles.html`)** |
+| ![Dashboard](docs/preview_overview.png) | ![Styles Gallery](docs/preview_styles.png) |
+
+</details>
+
 > **60-Second Workflow Highlights**
 > 1. `00–15s` — Pick character, outfit, pose & style in the cascading top bar (`0s` instant prompt assembly)
 > 2. `15–35s` — Hit `Ctrl+Enter` with live ComfyUI step progress & latent preview stream

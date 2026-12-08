@@ -617,13 +617,21 @@ def check_github_update():
     full_url = ""
     sha256_expected = ""
     assets = rel.get("assets") or []
+    full_fallback = ""
     for a in assets:
         aname = str(a.get("name") or "").lower()
         dl = str(a.get("browser_download_url") or "")
         if aname.startswith("patch") and aname.endswith(".zip"):
             patch_url = dl
-        elif aname.endswith(".zip") and not full_url:
-            full_url = dl
+        elif aname.endswith(".zip"):
+            if sys.platform == "win32" and ("windows" in aname or "_win" in aname):
+                full_url = dl
+            elif sys.platform != "win32" and ("macos" in aname or "_mac" in aname or "linux" in aname):
+                full_url = dl
+            if not full_fallback:
+                full_fallback = dl
+    if not full_url:
+        full_url = full_fallback
     # Optional latest.json asset for SHA256 verification
     for a in assets:
         if str(a.get("name") or "").lower() == "latest.json":

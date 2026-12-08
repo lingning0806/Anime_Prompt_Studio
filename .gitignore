@@ -17,6 +17,7 @@ _backup/
 _backup_*/
 _pre_pack_backup/
 share_releases/
+dist/
 __pycache__/
 *.pyc
 .DS_Store

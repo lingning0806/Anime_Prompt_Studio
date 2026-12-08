@@ -1,0 +1,75 @@
+name: Build & Publish Split Release Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing or new tag to package & attach (e.g. v2.1.2; leave empty to use APP_VERSION)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate community registry & SFW compliance
+        run: python3 scripts/validate_community_registry.py
+
+      - name: Resolve release version and tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            VER=$(python3 -c 'import re; t=open("Qwen_Prompt_Helper.py",encoding="utf-8").read(); print(re.search(r"APP_VERSION\s*=\s*[\x27\"]([^\x27\"]+)",t).group(1))')
+            TAG="v${VER#v}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "Building release for ${TAG} (version ${VER})"
+
+      - name: Build Windows, macOS/Linux, and unified patch ZIPs
+        run: |
+          python3 scripts/build_release_packages.py --version "${{ steps.meta.outputs.version }}" --out dist
+          ls -lh dist/
+
+      - name: Publish assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/Konstellation_Atelier_v${VER}_Windows.zip" \
+              "dist/Konstellation_Atelier_v${VER}_macOS_Linux.zip" \
+              "dist/patch_v${VER}.zip" \
+              "dist/latest.json" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "dist/Konstellation_Atelier_v${VER}_Windows.zip" \
+              "dist/Konstellation_Atelier_v${VER}_macOS_Linux.zip" \
+              "dist/patch_v${VER}.zip" \
+              "dist/latest.json" \
+              --title "v${VER} — 星映 · Konstellation Atelier" \
+              --notes-file dist/release_notes.md
+          fi

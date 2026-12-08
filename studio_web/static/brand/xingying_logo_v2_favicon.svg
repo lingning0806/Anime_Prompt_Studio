@@ -1,15 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
   <defs>
+    <radialGradient id="xy_fav-bg" cx="42%" cy="36%" r="68%">
+      <stop offset="0%" stop-color="#1A3A70"/>
+      <stop offset="65%" stop-color="#0D2245"/>
+      <stop offset="100%" stop-color="#08152B"/>
+    </radialGradient>
+    <linearGradient id="xy_fav-gold" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#FFF0B8"/>
+      <stop offset="50%" stop-color="#F0D07B"/>
+      <stop offset="100%" stop-color="#D4AE52"/>
+    </linearGradient>
     <mask id="xy_fav-orbit-cut">
       <rect width="1000" height="1000" fill="white"/>
-      <path d="M 224 624 C 176 668 188 708 242 714 C 344 724 532 632 676 508 C 772 426 808 358 768 332 C 742 315 688 326 626 356" fill="none" stroke="black" stroke-width="39.4" stroke-linecap="round"/>
+      <path d="M 224 624 C 176 668 188 708 242 714 C 344 724 532 632 676 508 C 772 426 808 358 768 332 C 742 315 688 326 626 356" fill="none" stroke="black" stroke-width="64" stroke-linecap="round"/>
     </mask>
   </defs>
-  <circle cx="500" cy="500" r="468" fill="#091933"/>
-  <circle cx="500" cy="500" r="404" fill="none" stroke="#D8B86A" stroke-width="32.5"/>
-  <g fill="none" stroke="#D8B86A" stroke-linecap="round" mask="url(#xy_fav-orbit-cut)">
-    <circle cx="500" cy="500" r="272" stroke-width="16.8"/>
-    <g stroke-width="16.2">
+  <circle cx="500" cy="500" r="476" fill="url(#xy_fav-bg)"/>
+  <circle cx="500" cy="500" r="422" fill="none" stroke="url(#xy_fav-gold)" stroke-width="50"/>
+  <g fill="none" stroke="#ECCD7C" stroke-linecap="round" mask="url(#xy_fav-orbit-cut)">
+    <circle cx="500" cy="500" r="272" stroke-width="26" opacity="0.9"/>
+    <g stroke-width="14" opacity="0.38">
       <line x1="620.8" y1="547.4" x2="405.6" y2="741.2"/>
       <line x1="519.3" y1="628.3" x2="243.9" y2="538.8"/>
       <line x1="398.5" y1="580.9" x2="338.3" y2="297.6"/>
@@ -18,7 +28,7 @@
       <line x1="601.5" y1="419.1" x2="661.7" y2="702.4"/>
     </g>
   </g>
-  <path d="M 500.00,364.00 L 504.94,488.06 L 536.54,463.46 L 511.94,495.06 L 636.00,500.00 L 511.94,504.94 L 536.54,536.54 L 504.94,511.94 L 500.00,636.00 L 495.06,511.94 L 463.46,536.54 L 488.06,504.94 L 364.00,500.00 L 488.06,495.06 L 463.46,463.46 L 495.06,488.06 Z" fill="#D8B86A"/>
-  <path d="M 224 624 C 176 668 188 708 242 714 C 344 724 532 632 676 508 C 772 426 808 358 768 332 C 742 315 688 326 626 356" fill="none" stroke="#D8B86A" stroke-width="13.3" stroke-linecap="round"/>
-  <path d="M 754.00,291.20 L 758.68,321.32 L 788.80,326.00 L 758.68,330.68 L 754.00,360.80 L 749.32,330.68 L 719.20,326.00 L 749.32,321.32 Z" fill="#D8B86A"/>
+  <path d="M 500,316 L 522,472 L 566,434 L 528,478 L 684,500 L 528,522 L 566,566 L 522,528 L 500,684 L 478,528 L 434,566 L 472,522 L 316,500 L 472,478 L 434,434 L 478,472 Z" fill="#FFF0BC"/>
+  <path d="M 224 624 C 176 668 188 708 242 714 C 344 724 532 632 676 508 C 772 426 808 358 768 332 C 742 315 688 326 626 356" fill="none" stroke="#F8DE94" stroke-width="30" stroke-linecap="round"/>
+  <path d="M 754,264 L 767,313 L 816,326 L 767,339 L 754,388 L 741,339 L 692,326 L 741,313 Z" fill="#FFF2C4"/>
 </svg>

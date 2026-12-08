@@ -4091,7 +4091,7 @@ function _buildAgyNavClusterHtml() {
   const _langLbl = _lang === "ja" ? "日" : (_lang === "en" ? "EN" : "中");
   return `
     <div class="agy-nav-cluster" id="agyNavCluster">
-      <a class="agy-btn agy-logo" href="/index.html" title="工作室总览 · ${STUDIO_TITLE}" aria-label="工作室总览" style="padding:2px;"><img src="/static/brand/xingying_logo_v2_favicon.svg" alt="星映" style="width:24px;height:24px;display:block;border-radius:50%;" /></a>
+      <a class="agy-btn agy-logo" href="/index.html" title="工作室总览 · ${STUDIO_TITLE}" aria-label="工作室总览" style="padding:1px;"><img src="/static/brand/xingying_logo_v2_favicon.svg" alt="星映" style="width:28px;height:28px;display:block;border-radius:50%;box-shadow:0 0 0 1px rgba(240,210,131,0.34),0 0 10px rgba(240,210,131,0.18);" /></a>
       <button type="button" class="agy-btn agy-sb-toggle" id="agySidebarToggle" onclick="event.stopPropagation();toggleStudioSidebar()" title="展开 / 收起导航侧栏 (Ctrl+\\)" aria-label="展开或收起导航侧栏"></button>
       <button type="button" class="agy-btn" onclick="history.back()" title="返回上一页 (Alt+←)" aria-label="返回上一页">${_AGY_SVGS.back}</button>
       <button type="button" class="agy-btn" onclick="history.forward()" title="前进下一页 (Alt+→)" aria-label="前进下一页">${_AGY_SVGS.forward}</button>

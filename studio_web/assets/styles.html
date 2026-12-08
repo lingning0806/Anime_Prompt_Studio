@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>画风与配方馆 · 星映 · Konstellation Atelier</title>
+  <link rel="stylesheet" href="/static/studio.css" />
+</head>
+<body>
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="app-shell">
+  <div id="sidebarMount"></div>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">🎨 画风与 LoRA 配方馆</h1>
+        <div class="page-desc">画风样图与配方对比；点选任意画风即自动同步到工作台，出图时后台自动按配方切换对应 LoRA 与参数</div>
+      </div>
+      <div class="row">
+        <button class="btn btn-gold" onclick="toggleStyleAddBox()">＋ 新增画风配方</button>
+        <a class="btn btn-primary" href="/workbench.html">✨ 去工作台出图</a>
+      </div>
+    </div>
+
+    <div class="card" id="styleAddBox" style="display:none;">
+      <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span id="styleFormTitle">🎨 新增自定义画风 / 画师配方</span>
+        <button class="btn btn-sm" onclick="resetStyleForm(true)">取消</button>
+      </div>
+      <div class="row" style="align-items:flex-start;gap:12px;">
+        <div style="width:128px;flex-shrink:0;">
+          <div onclick="document.getElementById('stylePrevFile').click()" style="border:1px dashed rgba(148,163,184,0.38);border-radius:10px;padding:8px;text-align:center;cursor:pointer;background:rgba(255,255,255,0.02);">
+            <img id="stylePrevThumb" style="display:none;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;margin-bottom:5px;" alt="preview" />
+            <div style="font-size:11.5px;color:#9fb0c9;" id="stylePrevHint">📷 上传画风样图<br><span style="font-size:10.5px;color:#6f809e;">可选 · 也可出图后绑定</span></div>
+            <input type="file" id="stylePrevFile" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+        <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px;">
+          <div class="row" style="gap:8px;">
+            <input type="text" id="styleName" placeholder="画风名称（如：油画厚涂 · 暖光）" style="flex:1;min-width:180px;" />
+            <input type="text" id="styleUseCase" placeholder="适用场景（如：半厚涂 / 氛围光影）" style="flex:1;min-width:160px;" />
+          </div>
+          <textarea id="styleTags" rows="2" placeholder="画风 / 画师 Danbooru 词条，如：painterly, oil painting (medium), warm lighting, rich colors, soft shading" style="width:100%;"></textarea>
+          <div class="row" style="justify-content:space-between;gap:8px;">
+            <input type="text" id="styleTip" placeholder="可选：使用小贴士（如推荐步数/CFG或风格特点）" style="flex:1;min-width:200px;" />
+            <button class="btn btn-primary" id="saveStyleBtn" onclick="saveStyleForm()">💾 保存画风配方</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="styleActiveInfo" class="loadout-strip" style="margin-bottom:14px;"></div>
+      <div class="asset-grid" id="styleGrid" style="grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));"></div>
+    </div>
+  </main>
+</div>
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+renderSidebar('styles');
+let stylesList = [];
+let editingStyleId = '';
+let stylePreviewB64 = '';
+
+document.getElementById('stylePrevFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = (ev) => {
+    stylePreviewB64 = ev.target.result || '';
+    const th = document.getElementById('stylePrevThumb');
+    th.src = stylePreviewB64;
+    th.style.display = 'block';
+    document.getElementById('stylePrevHint').textContent = '点击更换样图';
+  };
+  r.readAsDataURL(f);
+});
+
+function toggleStyleAddBox(forceOpen) {
+  const b = document.getElementById('styleAddBox');
+  const open = (typeof forceOpen === 'boolean') ? forceOpen : (b.style.display === 'none');
+  if (!open) { resetStyleForm(true); return; }
+  b.style.display = 'block';
+}
+
+function resetStyleForm(hide) {
+  editingStyleId = '';
+  stylePreviewB64 = '';
+  document.getElementById('styleFormTitle').textContent = '🎨 新增自定义画风 / 画师配方';
+  document.getElementById('saveStyleBtn').textContent = '💾 保存画风配方';
+  document.getElementById('styleName').value = '';
+  document.getElementById('styleUseCase').value = '';
+  document.getElementById('styleTags').value = '';
+  document.getElementById('styleTip').value = '';
+  const th = document.getElementById('stylePrevThumb');
+  th.style.display = 'none';
+  th.src = '';
+  document.getElementById('stylePrevHint').innerHTML = '📷 上传画风样图<br><span style="font-size:10.5px;color:#6f809e;">可选 · 也可出图后绑定</span>';
+  if (hide) document.getElementById('styleAddBox').style.display = 'none';
+}
+
+function editCustomStyle(s) {
+  editingStyleId = s.id;
+  stylePreviewB64 = '';
+  document.getElementById('styleFormTitle').textContent = '✏️ 编辑自定义画风：' + (s.name || s.id);
+  document.getElementById('saveStyleBtn').textContent = '💾 保存修改';
+  document.getElementById('styleName').value = s.name || '';
+  document.getElementById('styleUseCase').value = s.use_case || '';
+  document.getElementById('styleTags').value = s.tags || '';
+  document.getElementById('styleTip').value = s.tip || '';
+  const th = document.getElementById('stylePrevThumb');
+  if (s.preview) {
+    th.src = s.preview + '?v=' + Date.now();
+    th.style.display = 'block';
+    document.getElementById('stylePrevHint').textContent = '点击更换样图';
+  } else {
+    th.style.display = 'none';
+  }
+  document.getElementById('styleAddBox').style.display = 'block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function saveStyleForm() {
+  const name = document.getElementById('styleName').value.trim();
+  const tags = document.getElementById('styleTags').value.trim();
+  const use_case = document.getElementById('styleUseCase').value.trim();
+  const tip = document.getElementById('styleTip').value.trim();
+  if (!name || !tags) { showToast('⚠️ 请填写画风名称和画风/画师词条'); return; }
+  const btn = document.getElementById('saveStyleBtn');
+  btn.disabled = true;
+  try {
+    const isEdit = !!editingStyleId;
+    const url = isEdit ? '/api/styles/update' : '/api/styles/add';
+    const payload = isEdit
+      ? { id: editingStyleId, name, tags, use_case, tip, preview_b64: stylePreviewB64 }
+      : { name, tags, use_case, tip, preview_b64: stylePreviewB64 };
+    const res = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (d.error) throw new Error(d.error);
+    stylesList = d.styles || stylesList;
+    resetStyleForm(true);
+    renderStyles();
+    if (d.item) pickStyle(d.item);
+    showToast(isEdit ? `✅ 已更新画风「${name}」` : `✅ 已新增并切换画风「${name}」`);
+  } catch (e) {
+    showToast('❌ 保存失败：' + (e.message || e));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteCustomStyle(s) {
+  if (!confirm(`确定删除自定义画风「${s.name || s.id}」吗？`)) return;
+  try {
+    const res = await fetch('/api/styles/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: s.id }),
+    });
+    const d = await res.json();
+    if (d.error) throw new Error(d.error);
+    stylesList = d.styles || [];
+    if (StudioStore.get().selectedStyleId === s.id) {
+      StudioStore.set({ selectedStyleId: 'none', selectedStyleName: '纯净无画师词', selectedStyleTags: '' });
+    }
+    renderStyles();
+    showToast(`🗑️ 已删除画风「${s.name || s.id}」`);
+  } catch (e) {
+    showToast('❌ 删除失败：' + (e.message || e));
+  }
+}
+
+async function loadStyles() {
+  await StudioStore.ready;
+  const res = await fetch('/api/styles', { cache: 'no-store' });
+  const d = await res.json();
+  stylesList = d.styles || [];
+  renderStyles();
+}
+
+function pickStyle(s) {
+  StudioStore.set({
+    selectedStyleId: s.id,
+    selectedStyleName: s.name,
+    selectedStyleTags: s.tags || ''
+  });
+  renderStyles();
+  StudioStore.autoSyncPrompt({ swapClothes: false }).then(updated => {
+    showToast(updated ? `⚡ 已切换画风「${s.name}」并同步更新提示词！` : `已切换画风：${s.name}`);
+  });
+}
+
+function renderStyles() {
+  const curId = StudioStore.get().selectedStyleId;
+  const curObj = stylesList.find(x => x.id === curId) || stylesList[0];
+  const info = document.getElementById('styleActiveInfo');
+  if (curObj) {
+    info.innerHTML = `
+      <div style="width:100%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <span>当前画风：<b style="color:var(--gold);">${escapeHtml(curObj.name)}</b> — ${escapeHtml(curObj.use_case || '')}</span>
+      </div>
+      <div style="width:100%;font-size:12px;color:#e5c687;">${escapeHtml(curObj.tip || '')}</div>
+      <div style="width:100%;font-size:11.5px;color:var(--muted);">${escapeHtml(curObj.tags || '（无额外画风词）')}</div>
+    `;
+  }
+
+  const grid = document.getElementById('styleGrid');
+  grid.innerHTML = '';
+  stylesList.forEach(s => {
+    if (!StudioStore.matchesContentFilter(!!s.nsfw)) return;
+    const isAct = s.id === curId;
+    const isCustom = !s._pack_id && (s.source === 'custom_style' || String(s.id || '').startsWith('style_custom_'));
+    const card = document.createElement('div');
+    card.className = 'asset-card' + (isAct ? ' active' : '');
+    card.onclick = () => pickStyle(s);
+    const imgHtml = s.preview
+      ? `<img src="${s.preview}?v=2" alt="${escapeHtml(s.name)}" loading="lazy" />`
+      : `<div style="width:100%;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:#0a0e16;font-size:32px;">🎨</div>`;
+    card.innerHTML = `
+      ${imgHtml}
+      <div class="asset-meta">
+        <div class="asset-name">${isAct ? '✅ ' : ''}${escapeHtml(s.name)}</div>
+        <div class="asset-tags" style="color:#c9d6ee;">${escapeHtml(s.use_case || '')}</div>
+        <div class="asset-tags">${escapeHtml(s.tip || s.tags || '')}</div>
+        <div class="asset-actions" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">
+          <button class="btn btn-sm js-copy-style">📋 复制</button>
+          ${isCustom ? `<button class="btn btn-sm js-edit-style">✏️ 编辑</button><button class="btn btn-sm js-del-style" style="color:#fda4af;">🗑️</button>` : ''}
+        </div>
+      </div>`;
+    const cpBtn = card.querySelector('.js-copy-style');
+    if (cpBtn) cpBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      copyTextSafe(s.tags || '', '已复制：' + (s.name || ''));
+    });
+    const edBtn = card.querySelector('.js-edit-style');
+    if (edBtn) edBtn.addEventListener('click', (ev) => { ev.stopPropagation(); editCustomStyle(s); });
+    const delBtn = card.querySelector('.js-del-style');
+    if (delBtn) delBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteCustomStyle(s); });
+    grid.appendChild(card);
+  });
+}
+
+loadStyles();
+window.onContentFilterChanged = () => { renderStyles(); };
+</script>
+</body>
+</html>

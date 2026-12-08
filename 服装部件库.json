@@ -1,0 +1,617 @@
+{
+  "categories": [
+    {
+      "id": "03_uniform_theme",
+      "name": "03_制服 · 职业 · 主题装",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "theme_maid_bw",
+          "name": "黑白机能荷叶边女仆装",
+          "tags": "maid outfit, black dress, white frilled apron, maid headdress, puff sleeves, teal ribbon necktie, layered ruffles",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "theme_academy_coat",
+          "name": "深蓝暗金学院风外套",
+          "tags": "dark blue academic blazer, gold trim, white collared shirt, pleated skirt, ribbon cravat",
+          "source": "preset",
+          "preview": "/wardrobe_preview/theme_academy_coat.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "theme_casual_knit",
+          "name": "米白高领温柔针织毛衣",
+          "tags": "beige turtleneck knit sweater, soft wool texture, pleated dark skirt",
+          "source": "preset",
+          "preview": "/wardrobe_preview/theme_casual_knit.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_jk_sailor",
+          "name": "JK·经典水手服（夏装）",
+          "tags": "serafuku, white short-sleeve sailor shirt, navy blue sailor collar with white stripes, navy blue neckerchief, high-waisted navy blue pleated miniskirt, white ankle socks, brown loafers",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_jk_sailor.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_jk_blazer",
+          "name": "JK·学院西装制服（春秋）",
+          "tags": "school uniform, tailored navy blue blazer, white collared shirt, plaid ribbon bow tie, beige knit vest, red-navy plaid pleated miniskirt, dark knee-high socks, brown loafers",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_jk_blazer.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_ol_office",
+          "name": "OL·职场白衬衫包臀裙",
+          "tags": "office lady, crisp fitted white collared button-up shirt, tucked-in shirt, high-waisted black pencil skirt, thin leather waist belt, lanyard ID badge, sheer black pantyhose, black pointed high heels",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_ol_office.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_teacher",
+          "name": "知性讲师·女教师套装",
+          "tags": "teacher outfit, ivory silk blouse with bow tie collar, tailored charcoal blazer, slim-fit knee-length pencil skirt, sheer black pantyhose",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_teacher.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_nurse",
+          "name": "白衣天使·经典护士装",
+          "tags": "nurse, white nurse dress, short sleeves, nurse cap with red cross, fitted bodice, button-front dress, stethoscope around neck, white pantyhose",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_nurse.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_bunny",
+          "name": "经典黑丝兔女郎舞台装",
+          "tags": "playboy bunny, glossy black strapless bunny bodysuit, white collared neckline with black bowtie, white wrist cuffs, black rabbit ears headband, sheer black pantyhose, black high heels",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_bunny.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "deco27_rabbit_hole",
+          "name": "🐇 DECO*27 兔子洞·原版兔女郎",
+          "tags": "playboy bunny, glossy black strapless leotard, highleg leotard, white detached collar, red bowtie, white wrist cuffs, black rabbit ear headband, fake rabbit ears, translucent muted lavender-pink pantyhose, glossy sheer dusty-pink tights, delicate thin black diamond fishnet grid over sheer tights, single pale pink thigh strap, hollow silver metal o-ring buckle with small bunny ears on thigh strap, small red x hairclip, red teardrop mark under eye, black high heels",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/deco27_rabbit_hole.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_qipao",
+          "name": "改良深蓝金纹旗袍",
+          "tags": "china dress, deep navy blue silk sleeveless qipao with subtle gold floral brocade, mandarin collar with frog buttons, keyhole chest cutout, high side slit, sheer black pantyhose",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_qipao.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_nun",
+          "name": "古典黑白修女礼服",
+          "tags": "nun, black and white nun habit, flowing white-trimmed black veil, white wimple collar, fitted black long-sleeve dress with gold cross pendant, pleated long skirt",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_nun.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_yukata",
+          "name": "和风夜蓝花纹浴衣",
+          "tags": "yukata, pale ivory and midnight blue floral print kimono, wide satin obi sash with decorative obijime cord, flowing wide sleeves",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_yukata.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_miko",
+          "name": "神道红白巫女服",
+          "tags": "miko, Japanese shrine maiden outfit, crisp white kosode kimono top with wide sleeves and red trim, vivid crimson red hakama pleated long skirt, white tabi socks, red zori sandals",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_miko.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_gym",
+          "name": "日系校园体操服",
+          "tags": "gym uniform, white short-sleeve track shirt with navy blue collar and sleeve trim, small name tag on chest, dark navy blue buruma gym shorts, white crew socks",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_gym.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_tennis",
+          "name": "学院纯白网球服",
+          "tags": "tennis uniform, sleeveless fitted white athletic polo top with navy blue collar trim, high-waisted white pleated tennis miniskirt, wristband, white ankle socks, white sneakers",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_tennis.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_cheerleader",
+          "name": "活力应援啦啦队服",
+          "tags": "cheerleader, fitted navy blue and white sleeveless crop cheerleading top with diagonal stripes, bare midriff, matching pleated cheerleading miniskirt, white crew socks, white sneakers",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_cheerleader.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "classic_hoodie",
+          "name": "慵懒宽松居家卫衣",
+          "tags": "oversized cream hoodie, pullover sweatshirt with drawstrings, long sleeves past wrists, relaxed cozy silhouette, dark dolphin shorts, bare legs",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/classic_hoodie.jpg",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "04_swimwear",
+      "name": "04_泳装与死库水",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "swim_frill_bikini",
+          "name": "荷叶边挂脖白蓝分体泳装",
+          "tags": "white bikini, frilled bikini, halterneck, navy blue ribbon, side-tie bikini bottom, bare midriff",
+          "source": "preset",
+          "preview": "/wardrobe_preview/swim_frill_bikini.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "swim_sling_dark",
+          "name": "深海蓝星纹挂脖连体泳装",
+          "tags": "navy blue one-piece swimsuit, gold trim, open back, criss-cross halter, sheer sarong",
+          "source": "preset",
+          "preview": "/wardrobe_preview/swim_sling_dark.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "swim_sukumizu_navy",
+          "name": "经典深蓝死库水",
+          "tags": "school swimsuit, classic navy blue sukumizu, one-piece swimsuit, white name tag on chest, scoop neckline, sleek tight fit",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/swim_sukumizu_navy.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "swim_sukumizu_white",
+          "name": "纯白蓝边死库水",
+          "tags": "white school swimsuit, white sukumizu, one-piece swimsuit, navy blue trim, scoop neckline, sleek tight fit",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/swim_sukumizu_white.jpg",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "05_lounge_lingerie",
+      "name": "05_睡衣 · 内搭 · 性感内衣",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "inner_white_lace",
+          "name": "纯白蕾丝系带吊带睡裙",
+          "tags": "white negligee, lace trim, spaghetti straps, sheer fabric, ribbon bow, bare shoulders",
+          "source": "preset",
+          "preview": "/wardrobe_preview/inner_white_lace.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "inner_black_camisole",
+          "name": "黑丝缎细肩带蕾丝吊带",
+          "tags": "black camisole, satin, lace-trimmed bra, thin straps, delicate bow, collarbone",
+          "source": "preset",
+          "preview": "/wardrobe_preview/inner_black_camisole.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "inner_boyfriend_shirt",
+          "name": "宽松滑肩男友风白衬衫",
+          "tags": "oversized white shirt, off-shoulder, unbuttoned top, collarbone, loose sleeves, translucent fabric",
+          "source": "preset",
+          "preview": "/wardrobe_preview/inner_boyfriend_shirt.jpg",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "11_outerwear",
+      "name": "11_外搭与披肩",
+      "multi": true,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "outer_offshoulder_cardigan",
+          "name": "滑肩米白针织开衫",
+          "tags": "off-shoulder cardigan, white knit cardigan, draped over arms, bare shoulders",
+          "source": "preset",
+          "preview": "/wardrobe_preview/outer_offshoulder_cardigan.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "outer_sheer_shirt",
+          "name": "半透白防晒长袖罩衫",
+          "tags": "sheer white open shirt, lightweight beach cover-up, fluttering sleeves",
+          "source": "preset",
+          "preview": "/wardrobe_preview/outer_sheer_shirt.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "outer_ribbon_shawl",
+          "name": "半透星纱薄纱披肩",
+          "tags": "translucent midnight-blue and twilight-lavender starry chiffon shawl, gold constellation hem embroidery, sheer fabric, draped over shoulders",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_starry_shawl_choker.jpg",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "12_legwear_acc",
+      "name": "12_丝袜 · 裤袜 · 腿环",
+      "multi": true,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "acc_black_pantyhose",
+          "name": "星屑半透黑丝连裤袜（星屑 / 极薄 / 油亮可选）",
+          "tags": "sheer charcoal-black pantyhose subtly flecked with tiny golden stardust specks, sheer legwear",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_black_pantyhose.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_sheer_black_pantyhose_pure",
+          "name": "🖤 超薄透肉黑丝连裤袜（油亮 / 常规 / 开档可选）",
+          "icon": "🖤",
+          "tags": "(sheer black pantyhose:1.3), translucent black tights, sheer legwear",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "acc_white_pantyhose",
+          "name": "🤍 半透白丝连裤袜（纯白 / 透肉 / 破洞可选）",
+          "icon": "🤍",
+          "tags": "(white pantyhose:1.3), sheer white tights, legwear",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "acc_white_thighhighs",
+          "name": "蕾丝边过膝白丝+星扣腿环",
+          "tags": "ivory-white sheer lace-top over-the-knee thighhighs, midnight-navy satin ribbon thigh garter strap with golden 8-pointed star buckle, zettai ryouiki",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_white_thighhighs.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_double_garter_belt",
+          "name": "🎀 蕾丝吊袜带 + 过膝黑丝",
+          "icon": "🎀",
+          "tags": "(black thighhighs:1.25), (garter belt:1.3), garter straps, lace trim, zettai ryouiki",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "acc_garter_strap",
+          "name": "蕾丝腿环（单侧 / 双侧 / 皮革扣 / 黑桃款可选）",
+          "tags": "thigh strap, garter strap, lace garter",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_garter_strap.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_rabbit_hole_tights",
+          "name": "🐇 兔子洞·透粉紫细网袜+兔耳环腿带",
+          "tags": "translucent muted lavender-pink pantyhose, glossy sheer dusty-pink tights, delicate thin black diamond fishnet grid over sheer tights, single pale pink thigh strap, hollow silver metal o-ring buckle with small bunny ears on thigh strap",
+          "source": "preset_classic",
+          "preview": "/wardrobe_preview/deco27_rabbit_hole.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_barefoot",
+          "name": "赤脚光足",
+          "tags": "barefoot",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_barefoot.jpg",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "12b_gloves_jewelry",
+      "name": "12B_手套 · 颈环 · 首饰眼镜",
+      "multi": true,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "acc_gloves_opera",
+          "name": "🧤 长款礼服手套（黑缎 / 漆皮 / 透黑纱 / 白缎可选）",
+          "icon": "🧤",
+          "tags": "(black elbow gloves:1.3), satin opera gloves, long gloves",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "acc_gloves_lace_fingerless",
+          "name": "🧤 蕾丝露指手套 / 哥特绑带手套（样式可选）",
+          "icon": "🧤",
+          "tags": "(black fingerless gloves:1.3), lace gloves, gothic gloves",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "acc_star_opera_gloves",
+          "name": "星夜半透长手套（金星手背）",
+          "tags": "sheer translucent twilight-purple opera gloves, centered glowing golden 8-pointed star emblem on back of hands, gold filigree elbow trim",
+          "source": "preset_official",
+          "preview": "/wardrobe_preview/acc_star_opera_gloves.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_choker",
+          "name": "丝绒 / 蕾丝 / 哥特颈环（款式可选）",
+          "tags": "midnight-navy velvet ribbon choker with tiny gold 8-pointed star charm and pearl drop, asymmetric gold celestial star and crescent drop earrings",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_star_choker_earrings.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_earrings_studio",
+          "name": "💎 耳环 / 耳坠 / 耳骨夹（星月 / 珍珠 / 流苏 / 黑桃 · 材质可选）",
+          "icon": "💎",
+          "tags": "(drop earrings:1.3), (crescent and star earrings:1.3), gold jewelry, delicate dangling earrings",
+          "source": "preset",
+          "nsfw": false
+        },
+        {
+          "id": "acc_star_hairpin_ribbon",
+          "name": "发饰 / 发卡 / 蝴蝶结发带（款式可选）",
+          "tags": "sculpted antique-gold 5-pointed star hair clip, midnight-navy velvet ribbon hair bow with pearl drop and gold star aglets",
+          "source": "preset_official",
+          "preview": "/wardrobe_preview/acc_star_hairpin_ribbon.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_gold_glasses",
+          "name": "金丝半框学者眼镜+星芒眼镜链",
+          "tags": "delicate antique-gold half-rim glasses, thin wire frame, fine gold star-beaded glasses chain",
+          "source": "preset_official",
+          "preview": "/wardrobe_preview/acc_gold_glasses.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_glasses",
+          "name": "眼镜 / 墨镜（半框 / 圆框 / 红框 / 滑落鼻梁可选）",
+          "icon": "👓",
+          "tags": "glasses, semi-rimless eyewear",
+          "source": "preset",
+          "preview": "/wardrobe_preview/acc_glasses.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_celestial_props",
+          "name": "黄铜星仪怀表+星座古籍手包",
+          "tags": "antique brass astrolabe pocket watch on fine gold chain, midnight-navy leather constellation-embossed book clutch",
+          "source": "preset_official",
+          "preview": "/wardrobe_preview/acc_celestial_props.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "acc_chrono_astrolabe_weapons",
+          "name": "天衡地动星仪杖+活页星轨魔导匣（新A专武）",
+          "tags": "right hand holding one tall antique-brass concentric ring armillary magic staff with conical brass compass spikes and central dark-sapphire sphere, one open antique gold-trimmed spellbook floating in midair beside her open left hand, glowing blue morpho butterflies",
+          "source": "preset_official",
+          "preview": "/wardrobe_preview/acc_chrono_astrolabe_weapons.jpg",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "13_body_state",
+      "name": "13_湿身 · 妆容 · 特殊状态",
+      "multi": true,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "acc_wet_state",
+          "name": "💧 湿身水珠 / 贴肤半透",
+          "icon": "💧",
+          "tags": "(wet clothes:1.25), water droplets on skin, translucent when wet",
+          "source": "preset_state",
+          "preview": "/wardrobe_preview/acc_wet_state.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "state_sweat_glossy",
+          "name": "💦 微汗淋漓 / 油润光泽肌",
+          "icon": "💦",
+          "tags": "(sweat:1.25), sweatdrop, glistening skin",
+          "source": "preset_state",
+          "nsfw": false
+        },
+        {
+          "id": "state_lipstick_makeup",
+          "name": "💄 口红 / 唇妆（黑/红/水光）",
+          "icon": "💄",
+          "tags": "(black lipstick:1.3), dark makeup",
+          "source": "preset_state",
+          "nsfw": false
+        },
+        {
+          "id": "state_nail_polish",
+          "name": "💅 美甲 / 指甲油（黑/红/星夜）",
+          "icon": "💅",
+          "tags": "(black nail polish:1.25), manicured nails",
+          "source": "preset_state",
+          "nsfw": false
+        },
+        {
+          "id": "state_piercing",
+          "name": "💎 穿环饰品（脐环 / 耳环 / 唇环）",
+          "icon": "💎",
+          "tags": "(navel piercing:1.3), belly button piercing",
+          "source": "preset_state",
+          "nsfw": false
+        },
+        {
+          "id": "state_floral_tattoo",
+          "name": "🌺 花卉纹身（胸腹 / 肩臂可选）",
+          "icon": "🌺",
+          "tags": "(flower tattoo:1.3), chest tattoo, stomach tattoo",
+          "source": "preset_state",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "14_hand_gestures",
+      "name": "14_手部动作与手势（高权重）",
+      "multi": true,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "hand_hold_prop",
+          "name": "🪄 手部持物（古籍 / 茶杯 / 提灯 / 雨伞等）",
+          "icon": "🪄",
+          "tags": "(holding antique hardcover book:1.35), (open book:1.27), detailed pages, one hand holding",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_chin_finger",
+          "name": "单指轻点下巴",
+          "icon": "☝️",
+          "tags": "(finger to chin:1.35), (index finger raised:1.2), hand to own chin, slight head tilt",
+          "source": "preset_hand",
+          "preview": "/wardrobe_preview/hand_chin_finger.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "hand_hair_tuck",
+          "name": "撩耳后碎发",
+          "icon": "✨",
+          "tags": "(hair tucking:1.35), (tucking hair behind ear:1.3), hand near ear, delicate fingers",
+          "source": "preset_hand",
+          "preview": "/wardrobe_preview/hand_hair_tuck.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "hand_double_chin",
+          "name": "双手捧脸托腮",
+          "icon": "🤲",
+          "tags": "(head rest:1.35), (resting chin on both hands:1.35), (hands on own cheeks:1.25), cupped hands",
+          "source": "preset_hand",
+          "preview": "/wardrobe_preview/hand_double_chin.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "hand_peace_sign",
+          "name": "单手比耶 / 剪刀手",
+          "icon": "✌️",
+          "tags": "(peace sign:1.4), (v:1.3), (hand up:1.2), raised hand, fingers spread",
+          "source": "preset_hand",
+          "preview": "/wardrobe_preview/hand_peace_sign.jpg",
+          "nsfw": false
+        },
+        {
+          "id": "hand_double_v",
+          "name": "双手比耶 (Double V)",
+          "icon": "✌️",
+          "tags": "(double v:1.4), (peace sign:1.35), both hands raised, playful hand gesture",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_finger_mouth",
+          "name": "食指轻抵唇边 / 嘘",
+          "icon": "🤫",
+          "tags": "(finger to mouth:1.4), (shushing:1.3), (index finger on lips:1.3), delicate fingers",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_heart",
+          "name": "双手比心",
+          "icon": "🫶",
+          "tags": "(heart hands:1.4), (forming a heart with hands:1.3), hands up near chest",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_reach_viewer",
+          "name": "向镜头伸手邀请",
+          "icon": "🫱",
+          "tags": "(reaching towards viewer:1.4), (outstretched hand:1.35), open hand, hand focus, foreshortening",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_skirt_hold",
+          "name": "双手轻提裙摆",
+          "icon": "👗",
+          "tags": "(skirt hold:1.35), (holding own skirt:1.35), fingers pinching skirt hem, elegant gesture",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_on_hip",
+          "name": "单手叉腰",
+          "icon": "💁",
+          "tags": "(hand on hip:1.35), (akimbo:1.2), confident hand gesture",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_arms_behind",
+          "name": "双手背在身后",
+          "icon": "🎀",
+          "tags": "(arms behind back:1.35), (hands behind back:1.3)",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_adjust_glasses",
+          "name": "轻推眼镜 / 扶镜框",
+          "icon": "👓",
+          "tags": "(adjusting eyewear:1.4), (hand on glasses:1.35), fingers touching glasses frame",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_waving",
+          "name": "挥手打招呼",
+          "icon": "👋",
+          "tags": "(waving:1.35), (hand up:1.25), open palm, greeting gesture",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_clasp_chest",
+          "name": "双手交叠胸前 / 祈愿",
+          "icon": "🙏",
+          "tags": "(hands clasped:1.35), (hand on own chest:1.3), praying hands, tender gesture",
+          "source": "preset_hand",
+          "nsfw": false
+        },
+        {
+          "id": "hand_beckoning",
+          "name": "勾手指挑逗 / 招手",
+          "icon": "😉",
+          "tags": "(beckoning:1.4), (come hither gesture:1.3), (curved index finger:1.25), hand up",
+          "source": "preset_hand",
+          "nsfw": false
+        }
+      ]
+    }
+  ]
+}

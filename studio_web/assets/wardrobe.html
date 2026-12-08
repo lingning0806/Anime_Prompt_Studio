@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>服设衣柜馆 · 星映 · Konstellation Atelier</title>
+  <link rel="stylesheet" href="/static/studio.css" />
+</head>
+<body>
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="app-shell">
+  <div id="sidebarMount"></div>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">👗 服设衣柜馆</h1>
+        <div class="page-desc">勾选任意服装或叠穿配饰后自动同步到工作台；也支持直接复制纯英文 Danbooru 词条</div>
+      </div>
+      <div class="row">
+        <input type="search" id="searchInput" placeholder="🔍 搜索服设名或英文词..." oninput="renderGrid()" style="width:220px;" />
+        <button class="btn" onclick="toggleAddBox()">+ 手动新增</button>
+        <button class="btn" onclick="scanHistory()">🔄 扫描历史图</button>
+        <button class="btn" onclick="clearSel()">清空已选</button>
+        <a class="btn btn-primary" href="/workbench.html">✨ 去工作台出图</a>
+      </div>
+    </div>
+
+    <div class="card" id="addBox" style="display:none;">
+      <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span id="wardrobeFormTitle">+ 新增自定义服设（支持拖入参考图自动提取纯服装词）</span>
+        <button class="btn btn-sm" onclick="resetWardrobeForm(true)">取消</button>
+      </div>
+      <div class="row" style="align-items:flex-start;gap:12px;">
+        <div style="width:128px;flex-shrink:0;">
+          <div id="wardrobeDropZone" onclick="document.getElementById('wardrobeRefFile').click()" style="border:1px dashed rgba(148,163,184,0.38);border-radius:10px;padding:8px;text-align:center;cursor:pointer;background:rgba(255,255,255,0.02);">
+            <img id="wardrobeRefThumb" style="display:none;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;margin-bottom:5px;" alt="preview" />
+            <div style="font-size:11.5px;color:#9fb0c9;" id="wardrobeRefHint">📷 拖入/选服设图<br><span style="font-size:10.5px;color:#6f809e;">自动提服装词＋存图</span></div>
+            <input type="file" id="wardrobeRefFile" accept="image/*" style="display:none;" />
+          </div>
+          <div id="wardrobeExtractStatus" style="font-size:10.5px;color:#7dd3fc;margin-top:5px;line-height:1.4;"></div>
+        </div>
+        <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px;">
+          <div class="row" style="gap:8px;">
+            <select id="addCat" style="width:190px;"></select>
+            <input type="text" id="addName" placeholder="中文简称（如：暗夜酒红晚礼服）" style="flex:1;min-width:180px;" />
+          </div>
+          <textarea id="addTags" rows="2" placeholder="英文 Danbooru 服装标签（不含发色瞳色；拖入左侧服设图可自动提取）" style="width:100%;"></textarea>
+          <div class="row" style="justify-content:flex-end;">
+            <button class="btn btn-primary" id="saveWardrobeBtn" onclick="saveNew()">💾 保存入库</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="decoratorBox" style="padding:12px 16px;">
+      <div class="card-title" style="margin-bottom:0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;cursor:pointer;" onclick="toggleModifierDrawer()">
+        <span>✨ 叠穿配饰 · 纹身印记 · 破洞修饰 <span style="font-weight:400;font-size:11.5px;color:var(--muted);">（多选叠加，换主服不丢失）</span></span>
+        <div class="row" onclick="event.stopPropagation()">
+          <button class="btn btn-sm" onclick="clearModifiersOnly()" title="只清空上方配饰/纹身/破洞，保留主服装">🧹 清空修饰项</button>
+          <button class="btn btn-sm" id="btnToggleModDrawer" onclick="toggleModifierDrawer()">展开配饰与修饰 ▾</button>
+        </div>
+      </div>
+
+      <div id="modDrawerBody" style="display:none;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.07);">
+        <div class="row" id="modTabs" style="gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+          <button class="tab active" id="modTab_acc" onclick="switchModTab('acc')">🧣 外搭与袜饰配饰</button>
+          <button class="tab" id="modTab_tattoo" onclick="switchModTab('tattoo')">✨ 纹身 / 印记 × 部位</button>
+          <button class="tab" id="modTab_cutout" onclick="switchModTab('cutout')">✂️ 破洞 / 战损 / 剪裁修饰</button>
+          <button class="tab" id="modTab_species" onclick="switchModTab('species')">🦊 种族与幻想特征</button>
+        </div>
+
+        <div id="modPane_acc" style="display:block;">
+          <div id="accPillGroups" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <div id="modPane_tattoo" style="display:none;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="decoType" onchange="updateDecoPreview()" style="min-width:155px;flex:0 1 auto;"></select>
+            <span style="color:var(--muted);font-size:12px;">×</span>
+            <select id="decoPart" onchange="updateDecoPreview()" style="min-width:125px;flex:0 1 auto;"></select>
+            <span style="color:var(--muted);font-size:12px;">×</span>
+            <select id="decoFinish" onchange="updateDecoPreview()" style="min-width:120px;flex:0 1 auto;"></select>
+            <button class="btn btn-primary" onclick="addDecoratorCombo()" style="white-space:nowrap;">＋ 叠加</button>
+          </div>
+          <div id="decoPreviewTag" style="font-size:11.5px;color:var(--muted);margin-top:6px;word-break:break-all;"></div>
+        </div>
+
+        <div id="modPane_cutout" style="display:none;">
+          <div id="cutoutPills" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+
+        <div id="modPane_species" style="display:none;">
+          <div id="speciesPills" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+      </div>
+
+      <div id="decoChips" style="display:flex;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.06);gap:6px;flex-wrap:wrap;align-items:center;"></div>
+    </div>
+    <script>
+      function toggleModifierDrawer(forceOpen) {
+        const body = document.getElementById('modDrawerBody');
+        const btn = document.getElementById('btnToggleModDrawer');
+        if (!body || !btn) return;
+        const open = (typeof forceOpen === 'boolean') ? forceOpen : (body.style.display === 'none');
+        body.style.display = open ? 'block' : 'none';
+        btn.textContent = open ? '收起配饰与修饰 ▴' : '展开配饰与修饰 ▾';
+      }
+    </script>
+
+    <div class="card">
+      <div class="card-title" style="margin-bottom:10px;">
+        <span>👗 主体服饰库（单选切换主服装，上方已选配饰与修饰自动保留）</span>
+      </div>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <div class="row" id="catTabs"></div>
+      </div>
+      <div id="selectedSummary" class="loadout-strip" style="margin-bottom:14px;"></div>
+      <div class="asset-grid" id="wardrobeGrid"></div>
+    </div>
+  </main>
+</div>
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+renderSidebar('wardrobe');
+let wardrobeData = { categories: [] };
+let activeCatId = '__ALL__';
+
+async function loadWardrobe() {
+  await StudioStore.ready;
+  _syncSidebarCfUI();
+  const res = await fetch('/api/wardrobe');
+  wardrobeData = await res.json();
+  renderTabs();
+  renderGrid();
+}
+window.onContentFilterChanged = () => { renderTabs(); renderGrid(); if (typeof renderModifierPanels === 'function') renderModifierPanels(); };
+
+function renderTabs() {
+  const tabs = document.getElementById('catTabs');
+  const addCat = document.getElementById('addCat');
+  tabs.innerHTML = '';
+  addCat.innerHTML = '';
+
+  const visCats = (wardrobeData.categories || []).map(c => {
+    const visItems = (c.items || []).filter(it => StudioStore.matchesContentFilter(typeof it.nsfw === 'boolean' ? it.nsfw : !!c.nsfw));
+    return { ...c, items: visItems };
+  }).filter(c => StudioStore.matchesContentFilter(!!c.nsfw) && c.items.length > 0);
+  const mainCats = visCats.filter(c => !c.multi);
+  if (activeCatId !== '__ALL__' && !mainCats.some(c => c.id === activeCatId)) {
+    activeCatId = '__ALL__';
+  }
+  const total = mainCats.reduce((a, c) => a + c.items.length, 0);
+  const allBtn = document.createElement('button');
+  allBtn.className = 'tab' + (activeCatId === '__ALL__' ? ' active' : '');
+  allBtn.textContent = `全部主体服饰 (${total})`;
+  allBtn.onclick = () => { activeCatId = '__ALL__'; renderTabs(); renderGrid(); };
+  tabs.appendChild(allBtn);
+
+  mainCats.forEach(cat => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (cat.id === activeCatId ? ' active' : '');
+    b.textContent = `${typeof _cleanDisplayCatName === 'function' ? _cleanDisplayCatName(cat.name) : cat.name} (${cat.items.length})`;
+    b.onclick = () => { activeCatId = cat.id; renderTabs(); renderGrid(); };
+    tabs.appendChild(b);
+  });
+
+  visCats.forEach(cat => {
+    const opt = document.createElement('option');
+    opt.value = cat.id; opt.textContent = typeof _cleanDisplayCatName === 'function' ? _cleanDisplayCatName(cat.name) : cat.name;
+    addCat.appendChild(opt);
+  });
+
+  renderModifierPanels();
+}
+
+function toggleSelect(cat, item) {
+  const st = StudioStore.get();
+  const sel = { ...(st.selectedWardrobe || {}) };
+  if (sel[item.id]) {
+    delete sel[item.id];
+    showToast('已取消：' + item.name);
+  } else {
+    if (!cat.multi) {
+      // Globally mutually exclusive across ALL main-outfit categories (00/00B/01/02/03/03B)
+      const multiCatIds = new Set(wardrobeData.categories.filter(c => c.multi).map(c => c.id));
+      multiCatIds.add('__DECORATOR__');
+      multiCatIds.add('__CUTOUT__');
+      multiCatIds.add('__SPECIES__');
+      Object.keys(sel).forEach(k => {
+        if (!multiCatIds.has(sel[k].catId)) delete sel[k];
+      });
+    }
+    sel[item.id] = { catId: cat.id, name: item.name, tags: item.tags };
+    showToast('已装配：' + item.name);
+  }
+  StudioStore.set({ selectedWardrobe: sel });
+  renderGrid();
+  StudioStore.autoSyncPrompt({ swapClothes: true }).then(updated => {
+    if (updated) showToast('⚡ 已自动 0 秒同步新服装到工作台提示词！');
+  });
+}
+
+function clearSel() {
+  StudioStore.set({ selectedWardrobe: {} });
+  renderGrid();
+  StudioStore.autoSyncPrompt({ swapClothes: true }).then(updated => {
+    showToast(updated ? '⚡ 已清空服设并同步移除提示词中的服装' : '已清空所有已选服设');
+  });
+}
+
+function copyAllTags() {
+  const t = StudioStore.getWardrobeTags();
+  if (!t) return;
+  navigator.clipboard.writeText(t);
+  showToast('已复制已选服装标签！');
+}
+
+function renderSummary() {
+  renderDecoChips();
+  const box = document.getElementById('selectedSummary');
+  const names = StudioStore.getWardrobeNames();
+  const tags = StudioStore.getWardrobeTags();
+  if (!names.length) {
+    box.innerHTML = '<span style="color:var(--muted);font-size:12.5px;">暂未勾选服设 —— 点击下方任意卡片即可装配到工作台（外搭与配饰支持多选叠加）</span>';
+    return;
+  }
+  box.innerHTML = `
+    <div style="width:100%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <span style="font-size:12.5px;">已装配服设：<b style="color:var(--gold);">${names.join(' ＋ ')}</b></span>
+      <div class="row">
+        <button class="btn btn-sm" onclick="copyAllTags()">📋 复制已选词条</button>
+        <a class="btn btn-sm btn-primary" href="/workbench.html">✨ 去工作台生成</a>
+      </div>
+    </div>
+    <div style="width:100%;font-size:11.5px;color:var(--muted);word-break:break-word;">${tags}</div>
+  `;
+}
+
+function renderGrid() {
+  renderSummary();
+  const grid = document.getElementById('wardrobeGrid');
+  grid.innerHTML = '';
+  const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+  const sel = StudioStore.get().selectedWardrobe || {};
+
+  const mainCats = wardrobeData.categories.filter(c => !c.multi);
+  const cats = activeCatId === '__ALL__'
+    ? mainCats
+    : mainCats.filter(c => c.id === activeCatId);
+
+  cats.forEach(cat => {
+    cat.items.forEach(it => {
+      const isNsfw = (typeof it.nsfw === 'boolean') ? it.nsfw : !!cat.nsfw;
+      if (!StudioStore.matchesContentFilter(isNsfw)) return;
+      if (q && !(it.name.toLowerCase().includes(q) || (it.tags || '').toLowerCase().includes(q))) return;
+      const isAct = !!sel[it.id];
+      const card = document.createElement('div');
+      card.className = 'asset-card' + (isAct ? ' active' : '');
+      card.onclick = () => toggleSelect(cat, it);
+      const imgHtml = it.preview
+        ? `<img src="${it.preview}?v=2" alt="${it.name}" loading="lazy" />`
+        : `<div style="width:100%;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:#0a0e16;font-size:28px;">👗</div>`;
+      const isCustom = !it._pack_id && !cat._pack_id && (it.source === 'manual' || it.source === 'custom' || it.source === 'custom_wardrobe' || String(it.id || '').startsWith('custom_'));
+      card.innerHTML = `
+        ${imgHtml}
+        <div class="asset-meta">
+          <div class="asset-name">${isAct ? '✅ ' : ''}${escapeHtml(it.name)}</div>
+          <div class="asset-tags" title="${escapeHtml(it.tags || '')}">${escapeHtml(it.tags || '')}</div>
+          <div class="asset-actions" style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-sm js-copy-wardrobe">📋 复制词</button>
+            ${isCustom ? `<button class="btn btn-sm js-edit-wardrobe">✏️</button><button class="btn btn-sm js-del-wardrobe" style="color:#fda4af;">🗑️</button>` : ''}
+          </div>
+        </div>`;
+      const cpBtn = card.querySelector('.js-copy-wardrobe');
+      if (cpBtn) cpBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        copyTextSafe(it.tags || '', '已复制：' + (it.name || ''));
+      });
+      const edBtn = card.querySelector('.js-edit-wardrobe');
+      if (edBtn) edBtn.addEventListener('click', (ev) => { ev.stopPropagation(); editCustomWardrobe(cat.id, it); });
+      const delBtn = card.querySelector('.js-del-wardrobe');
+      if (delBtn) delBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteCustomWardrobe(it); });
+      grid.appendChild(card);
+    });
+  });
+}
+
+let editingWardrobeId = '';
+let wardrobePreviewB64 = '';
+
+function toggleAddBox() {
+  const b = document.getElementById('addBox');
+  if (b.style.display !== 'none') { resetWardrobeForm(true); }
+  else { b.style.display = 'block'; }
+}
+
+function resetWardrobeForm(hide) {
+  editingWardrobeId = '';
+  wardrobePreviewB64 = '';
+  document.getElementById('wardrobeFormTitle').textContent = '+ 新增自定义服设（支持拖入参考图自动提取纯服装词）';
+  document.getElementById('saveWardrobeBtn').textContent = '💾 保存入库';
+  document.getElementById('addName').value = '';
+  document.getElementById('addTags').value = '';
+  document.getElementById('wardrobeExtractStatus').textContent = '';
+  const th = document.getElementById('wardrobeRefThumb');
+  th.style.display = 'none';
+  th.src = '';
+  document.getElementById('wardrobeRefHint').innerHTML = '📷 拖入/选服设图<br><span style="font-size:10.5px;color:#6f809e;">自动提服装词＋存图</span>';
+  if (hide) document.getElementById('addBox').style.display = 'none';
+}
+
+async function handleWardrobeRefFile(file) {
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = async (ev) => {
+    wardrobePreviewB64 = ev.target.result || '';
+    const th = document.getElementById('wardrobeRefThumb');
+    th.src = wardrobePreviewB64;
+    th.style.display = 'block';
+    document.getElementById('wardrobeRefHint').textContent = '点击更换预览图';
+    const st = document.getElementById('wardrobeExtractStatus');
+    st.textContent = '⏳ 正在用 Camie v2 提取纯服装词...';
+    try {
+      const res = await fetch('/api/wardrobe/extract_tags', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_b64: wardrobePreviewB64 }),
+      });
+      const d = await res.json();
+      if (d.error) throw new Error(d.error);
+      if (d.tags) document.getElementById('addTags').value = d.tags;
+      st.textContent = '✅ 已提取纯服装词（已过滤外貌与姿势）';
+    } catch (err) {
+      st.textContent = '预览图已载入（未运行反推：' + (err.message || err) + '）';
+    }
+  };
+  r.readAsDataURL(file);
+}
+
+(function initWardrobeRefUpload() {
+  const inp = document.getElementById('wardrobeRefFile');
+  const dz = document.getElementById('wardrobeDropZone');
+  if (inp) {
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      inp.value = '';
+      if (f) handleWardrobeRefFile(f);
+    });
+  }
+  if (dz) {
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.style.borderColor = 'rgba(96,165,250,0.75)'; });
+    dz.addEventListener('dragleave', () => { dz.style.borderColor = 'rgba(148,163,184,0.38)'; });
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.style.borderColor = 'rgba(148,163,184,0.38)';
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleWardrobeRefFile(f);
+    });
+  }
+})();
+
+function editCustomWardrobe(catId, it) {
+  editingWardrobeId = it.id;
+  wardrobePreviewB64 = '';
+  document.getElementById('wardrobeFormTitle').textContent = '✏️ 编辑自定义服设：' + (it.name || it.id);
+  document.getElementById('saveWardrobeBtn').textContent = '💾 保存修改';
+  document.getElementById('addCat').value = catId;
+  document.getElementById('addName').value = it.name || '';
+  document.getElementById('addTags').value = it.tags || '';
+  document.getElementById('wardrobeExtractStatus').textContent = '';
+  const th = document.getElementById('wardrobeRefThumb');
+  if (it.preview) {
+    th.src = it.preview + '?v=' + Date.now();
+    th.style.display = 'block';
+    document.getElementById('wardrobeRefHint').textContent = '点击更换预览图';
+  } else {
+    th.style.display = 'none';
+  }
+  document.getElementById('addBox').style.display = 'block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function deleteCustomWardrobe(it) {
+  if (!confirm(`确定删除自定义服设「${it.name || it.id}」吗？`)) return;
+  const res = await fetch('/api/wardrobe/delete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: it.id }),
+  });
+  const d = await res.json();
+  if (d.error) { showToast('❌ 删除失败：' + d.error); return; }
+  wardrobeData = d.wardrobe || d;
+  renderTabs(); renderGrid();
+  showToast('🗑️ 已删除服设：' + (it.name || it.id));
+}
+
+async function saveNew() {
+  const cat_id = document.getElementById('addCat').value;
+  const name = document.getElementById('addName').value.trim();
+  const tags = document.getElementById('addTags').value.trim();
+  if (!name || !tags) { showToast('请填写名称和英文标签'); return; }
+  const isEdit = !!editingWardrobeId;
+  const url = isEdit ? '/api/wardrobe/update' : '/api/wardrobe/add';
+  const payload = isEdit
+    ? { id: editingWardrobeId, cat_id, name, tags, preview_b64: wardrobePreviewB64 }
+    : { cat_id, name, tags, preview_b64: wardrobePreviewB64 };
+  const res = await fetch(url, {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const d = await res.json();
+  if (d.error) { showToast('❌ 保存失败：' + d.error); return; }
+  wardrobeData = d.wardrobe || d;
+  resetWardrobeForm(true);
+  activeCatId = cat_id;
+  renderTabs(); renderGrid();
+  showToast((isEdit ? '✅ 已更新服设：' : '✅ 已新增服设：') + name);
+}
+
+async function scanHistory() {
+  showToast('正在扫描历史成图...');
+  const res = await fetch('/api/wardrobe/scan', { method: 'POST' });
+  const d = await res.json();
+  if (d.wardrobe) wardrobeData = d.wardrobe;
+  renderTabs(); renderGrid();
+  showToast(`扫描 ${d.scanned || 0} 张，新增 ${d.added || 0} 个部件`);
+}
+
+const DECO_TYPES = STUDIO_DECO_TYPES;
+const DECO_PARTS = STUDIO_DECO_PARTS;
+const DECO_FINISHES = STUDIO_DECO_FINISHES;
+const CUTOUT_PRESETS = STUDIO_CUTOUT_PRESETS;
+const SPECIES_PRESETS = STUDIO_SPECIES_PRESETS;
+
+const DECO_PREF_KEY = 'studio_deco_prefs_v1';
+
+function _saveDecoPrefs() {
+  try {
+    const activeTab = ['acc', 'tattoo', 'cutout', 'species'].find(k => document.getElementById('modTab_' + k)?.classList.contains('active')) || 'acc';
+    localStorage.setItem(DECO_PREF_KEY, JSON.stringify({
+      tab: activeTab,
+      type: document.getElementById('decoType')?.value || DECO_TYPES[0].id,
+      part: document.getElementById('decoPart')?.value || DECO_PARTS[0].id,
+      finish: document.getElementById('decoFinish')?.value || DECO_FINISHES[0].id,
+    }));
+  } catch (e) {}
+}
+
+function _loadDecoPrefs() {
+  try {
+    const raw = localStorage.getItem(DECO_PREF_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function switchModTab(key) {
+  ['acc', 'tattoo', 'cutout', 'species'].forEach(k => {
+    const btn = document.getElementById('modTab_' + k);
+    const pane = document.getElementById('modPane_' + k);
+    if (btn) btn.classList.toggle('active', k === key);
+    if (pane) pane.style.display = (k === key) ? 'block' : 'none';
+  });
+  _saveDecoPrefs();
+}
+
+function initDecoratorUI() {
+  const fill = (id, list) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = list.map(x => `<option value="${x.id}">${x.name}</option>`).join('');
+  };
+  fill('decoType', DECO_TYPES);
+  fill('decoPart', DECO_PARTS);
+  fill('decoFinish', DECO_FINISHES);
+  const prefs = _loadDecoPrefs();
+  if (prefs) {
+    if (prefs.type && document.getElementById('decoType')) document.getElementById('decoType').value = prefs.type;
+    if (prefs.part && document.getElementById('decoPart')) document.getElementById('decoPart').value = prefs.part;
+    if (prefs.finish && document.getElementById('decoFinish')) document.getElementById('decoFinish').value = prefs.finish;
+    if (prefs.tab) switchModTab(prefs.tab);
+  }
+  updateDecoPreview();
+}
+
+function _buildCurrentDeco() {
+  return buildStudioDecoItem(
+    document.getElementById('decoType')?.value,
+    document.getElementById('decoPart')?.value,
+    document.getElementById('decoFinish')?.value
+  );
+}
+
+function updateDecoPreview() {
+  const el = document.getElementById('decoPreviewTag');
+  if (el) el.textContent = '预览词条：' + _buildCurrentDeco().tags;
+  _saveDecoPrefs();
+}
+
+function toggleModifierItem(id, catId, name, tags) {
+  const st = StudioStore.get();
+  const sel = { ...(st.selectedWardrobe || {}) };
+  if (sel[id]) {
+    delete sel[id];
+    showToast('已取消：' + name);
+  } else {
+    sel[id] = { catId, name, tags };
+    showToast('已叠加：' + name);
+  }
+  StudioStore.set({ selectedWardrobe: sel });
+  renderModifierPanels();
+  renderSummary();
+  StudioStore.autoSyncPrompt({ swapClothes: true });
+}
+
+function addDecoratorCombo() {
+  const item = _buildCurrentDeco();
+  const st = StudioStore.get();
+  const sel = { ...(st.selectedWardrobe || {}) };
+  sel[item.id] = { catId: '__DECORATOR__', name: item.name, tags: item.tags };
+  StudioStore.set({ selectedWardrobe: sel });
+  renderModifierPanels();
+  renderSummary();
+  showToast('已叠加装饰：' + item.name);
+  StudioStore.autoSyncPrompt({ swapClothes: true });
+}
+
+function removeDecoratorCombo(id) {
+  const st = StudioStore.get();
+  const sel = { ...(st.selectedWardrobe || {}) };
+  if (sel[id]) {
+    const nm = sel[id].name;
+    delete sel[id];
+    StudioStore.set({ selectedWardrobe: sel });
+    renderModifierPanels();
+    renderSummary();
+    showToast('已移除：' + nm);
+    StudioStore.autoSyncPrompt({ swapClothes: true });
+  }
+}
+
+function clearModifiersOnly() {
+  const st = StudioStore.get();
+  const sel = { ...(st.selectedWardrobe || {}) };
+  const multiCatIds = new Set(wardrobeData.categories.filter(c => c.multi).map(c => c.id));
+  multiCatIds.add('__DECORATOR__');
+  multiCatIds.add('__CUTOUT__');
+  multiCatIds.add('__SPECIES__');
+  Object.keys(sel).forEach(k => {
+    if (multiCatIds.has(sel[k].catId)) delete sel[k];
+  });
+  StudioStore.set({ selectedWardrobe: sel });
+  renderModifierPanels();
+  renderSummary();
+  showToast('已清空全部配饰、纹身与破洞修饰（保留主服装）');
+  StudioStore.autoSyncPrompt({ swapClothes: true });
+}
+
+function renderModifierPanels() {
+  const sel = StudioStore.get().selectedWardrobe || {};
+  // 1. Render 04/05 multi categories as compact toggle pills
+  const accBox = document.getElementById('accPillGroups');
+  if (accBox) {
+    const multiCats = wardrobeData.categories
+      .filter(c => c.multi && StudioStore.matchesContentFilter(!!c.nsfw))
+      .map(c => ({
+        ...c,
+        items: (c.items || []).filter(it => StudioStore.matchesContentFilter(typeof it.nsfw === 'boolean' ? it.nsfw : !!c.nsfw)),
+      }))
+      .filter(c => c.items.length > 0);
+    accBox.innerHTML = multiCats.map(cat => {
+      const pills = cat.items.map(it => {
+        const on = !!sel[it.id];
+        return `<button class="tab ${on ? 'active' : ''}" style="font-size:12px;padding:5px 10px;" title="${(it.tags || '').replace(/"/g, '&quot;')}" onclick='toggleModifierItem(${JSON.stringify(it.id)}, ${JSON.stringify(cat.id)}, ${JSON.stringify(it.name)}, ${JSON.stringify(it.tags || "")})'>${on ? '✓ ' : ''}${it.name}</button>`;
+      }).join('');
+      const cleanName = typeof _cleanDisplayCatName === 'function' ? _cleanDisplayCatName(cat.name) : cat.name;
+      return `<div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;"><span style="font-size:11.5px;color:var(--muted);min-width:86px;padding-top:6px;">${escapeHtml(cleanName)}</span><div style="display:flex;flex-wrap:wrap;gap:6px;flex:1;">${pills}</div></div>`;
+    }).join('');
+  }
+  // 2. Render cutout/damage pills
+  const cutBox = document.getElementById('cutoutPills');
+  if (cutBox) {
+    cutBox.innerHTML = CUTOUT_PRESETS.map(it => {
+      const on = !!sel[it.id];
+      return `<button class="tab ${on ? 'active' : ''}" style="font-size:12px;padding:5px 10px;" title="${it.tag}" onclick='toggleModifierItem(${JSON.stringify(it.id)}, "__CUTOUT__", ${JSON.stringify("✂️" + it.name)}, ${JSON.stringify(it.tag)})'>${on ? '✓ ' : '✂️ '}${it.name}</button>`;
+    }).join('');
+  }
+  // 3. Render species/fantasy pills
+  const spBox = document.getElementById('speciesPills');
+  if (spBox) {
+    spBox.innerHTML = SPECIES_PRESETS.map(it => {
+      const on = !!sel[it.id];
+      return `<button class="tab ${on ? 'active' : ''}" style="font-size:12px;padding:5px 10px;" title="${it.tag}" onclick='toggleModifierItem(${JSON.stringify(it.id)}, "__SPECIES__", ${JSON.stringify(it.name)}, ${JSON.stringify(it.tag)})'>${on ? '✓ ' : ''}${it.name}</button>`;
+    }).join('');
+  }
+  renderDecoChips();
+}
+
+function renderDecoChips() {
+  const box = document.getElementById('decoChips');
+  if (!box) return;
+  const sel = StudioStore.get().selectedWardrobe || {};
+  const multiCatIds = new Set(wardrobeData.categories.filter(c => c.multi).map(c => c.id));
+  multiCatIds.add('__DECORATOR__');
+  multiCatIds.add('__CUTOUT__');
+  multiCatIds.add('__SPECIES__');
+  const mods = Object.entries(sel).filter(([, v]) => v && multiCatIds.has(v.catId) && v.catId !== '14_hand_gestures');
+  if (!mods.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  box.style.display = 'flex';
+  box.innerHTML = '<span style="font-size:11.5px;color:var(--muted);">已持久保留修饰：</span>' + mods.map(([id, v]) => `
+    <span style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:rgba(78,195,247,.14);border:1px solid rgba(78,195,247,.38);font-size:12px;color:#e6f4ff;">
+      ${v.name}
+      <button onclick="removeDecoratorCombo('${id}')" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:13px;padding:0;line-height:1;">✕</button>
+    </span>
+  `).join('');
+}
+
+initDecoratorUI();
+loadWardrobe();
+</script>
+</body>
+</html>

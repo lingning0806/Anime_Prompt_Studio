@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-09",
+  "policy": "Community extension pack index. All entries must pass scripts/validate_community_registry.py.",
+  "packs": []
+}

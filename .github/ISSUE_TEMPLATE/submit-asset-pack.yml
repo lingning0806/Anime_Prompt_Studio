@@ -1,0 +1,69 @@
+name: "📦 Community Asset Pack / 社区扩展包投稿"
+description: "Submit a custom character, wardrobe, pose, scene, or style pack (.zip) to the Community Marketplace."
+title: "[Community Pack] "
+labels: ["community-pack", "needs-review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢分享你的 DIY 扩展包！你在星映 (Konstellation Atelier) 中点击 **「✨ 脱敏打包并投稿社区」** 即可自动生成 `.zip` 并预填以下字段。
+        Thank you for sharing your custom asset pack! Please ensure submissions follow general all-ages community guidelines.
+
+  - type: input
+    id: pack_id
+    attributes:
+      label: "Pack ID / 扩展包 ID"
+      description: "Alphanumeric, underscore, or hyphen only (e.g. `vintage_watercolor_styles`)."
+      placeholder: "my_custom_pack"
+    validations:
+      required: true
+
+  - type: input
+    id: pack_name
+    attributes:
+      label: "Display Name / 显示名称"
+      placeholder: "Watercolor & Film Style Pack / 水彩胶片画风包"
+    validations:
+      required: true
+
+  - type: input
+    id: pack_version
+    attributes:
+      label: "Version / 版本号"
+      placeholder: "1.0.0"
+      value: "1.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: "Primary Category / 主分类"
+      options:
+        - "style (画风配方)"
+        - "wardrobe (服装部件)"
+        - "pose (姿势与骨架)"
+        - "character (角色预设)"
+        - "scene (场景与光影)"
+        - "bundle (综合合集)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: "Pack Summary & Upload .zip / 扩展包简介与附件"
+      description: "Drag and drop your exported `.zip` file (or preview screenshots) directly into this text box!"
+      placeholder: "Drag & drop <pack_id>_v1.0.0.zip here..."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: "Compliance Checklist / 合规确认"
+      options:
+        - label: "I confirm this pack follows general all-ages community guidelines. / 我确认本扩展包内容健康合规，适合公开社区收录。"
+          required: true
+        - label: "I confirm I have the right to share these tags/previews and agree to include them in the open-source community index with my attribution. / 我确认有权分享这些内容并同意署名收录至社区索引。"
+          required: true

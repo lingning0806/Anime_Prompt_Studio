@@ -1,0 +1,6926 @@
+import argparse
+import base64
+import csv
+import difflib
+import hashlib
+import io
+import ipaddress
+import json
+import os
+import random
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import numpy as np
+from PIL import Image
+try:
+    import studio_packs
+except Exception:
+    studio_packs = None
+
+# Bypass system HTTP/HTTPS proxy (e.g. Clash / v2rayN) for localhost ComfyUI & Ollama calls
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_JSON_WRITE_LOCK = threading.Lock()
+_COMFY_CAPS_CACHE = {"ts": 0.0, "loras": None, "nodes": {}}
+
+_FAVICON_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    b'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+    b'<stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#6366f1"/>'
+    b'</linearGradient></defs>'
+    b'<rect width="64" height="64" rx="16" fill="#0f172a"/>'
+    b'<path d="M32 10l6.2 15.8L54 32l-15.8 6.2L32 54l-6.2-15.8L10 32l15.8-6.2z" fill="url(#g)"/>'
+    b'</svg>'
+)
+
+
+def _urlopen_local(req_or_url, timeout=10):
+    """Open local ComfyUI / Ollama endpoints while bypassing system proxy."""
+    return _LOCAL_OPENER.open(req_or_url, timeout=timeout)
+
+
+def _safe_subpath(root_dir, *parts):
+    """Resolve a path strictly inside root_dir; returns '' if traversal escapes root_dir."""
+    root_abs = os.path.abspath(root_dir)
+    cleaned = []
+    for p in parts:
+        s = str(p or "").replace("\\", "/").strip("/")
+        if not s:
+            continue
+        segs = [seg for seg in s.split("/") if seg and seg != "."]
+        if any(seg == ".." for seg in segs):
+            return ""
+        cleaned.extend(segs)
+    target = os.path.abspath(os.path.join(root_abs, *cleaned)) if cleaned else root_abs
+    try:
+        if os.path.commonpath([root_abs, target]) != root_abs:
+            return ""
+    except ValueError:
+        return ""
+    return target
+
+
+def _atomic_write_json(path, data):
+    """Thread-safe atomic JSON write to prevent corruption under concurrent requests."""
+    abs_path = os.path.abspath(path)
+    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+    tmp_path = f"{abs_path}.tmp.{threading.get_ident()}.{int(time.time() * 1000)}"
+    with _JSON_WRITE_LOCK:
+        try:
+            with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(tmp_path, abs_path)
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+try:
+    import 提取服设部件库 as wardrobe_extractor
+except Exception:
+    wardrobe_extractor = None
+
+
+def _resolve_path(val, default_rel):
+    raw = (val or "").strip() if isinstance(val, str) else ""
+    if not raw:
+        return os.path.join(BASE_DIR, default_rel)
+    if os.path.isabs(raw):
+        return raw
+    return os.path.normpath(os.path.join(BASE_DIR, raw))
+
+
+def _load_studio_config():
+    cfg_path = os.path.join(BASE_DIR, "studio_config.json")
+    cfg = {}
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception as e:
+            print(f"[warn] failed to load studio_config.json: {e}", flush=True)
+    return cfg
+
+
+def _load_models_mapping():
+    m_path = os.path.join(BASE_DIR, "models.json")
+    if os.path.isfile(m_path):
+        try:
+            with open(m_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except Exception as e:
+            print(f"[warn] failed to load models.json: {e}", flush=True)
+    return {}
+
+
+def _auto_find_model_file(dirs, exts, preferred_keywords=()):
+    cands = []
+    for d in dirs:
+        if not d or not os.path.isdir(d):
+            continue
+        for r, _, fnames in os.walk(d):
+            for fn in fnames:
+                if fn.lower().endswith(exts):
+                    rel = os.path.relpath(os.path.join(r, fn), d).replace("\\", "/")
+                    cands.append(rel)
+    if not cands:
+        return ""
+    cands.sort(key=lambda s: s.lower())
+    for kw in preferred_keywords:
+        kl = kw.lower()
+        for c in cands:
+            if kl in c.lower():
+                return c
+    return cands[0]
+
+
+def _resolve_model_slot(cfg_val, map_val, dirs, exts, preferred_keywords=(), fallback=""):
+    raw = str(cfg_val if cfg_val not in (None, "") else (map_val if map_val not in (None, "") else "")).strip()
+    if raw and raw.lower() != "auto":
+        for d in dirs:
+            if d and os.path.isfile(os.path.join(d, raw)):
+                return raw
+        # Keep explicit user value if ComfyUI dirs are offline/not mounted yet, unless it's clearly placeholder
+        return raw
+    found = _auto_find_model_file(dirs, exts, preferred_keywords=preferred_keywords)
+    return found or fallback
+
+
+STUDIO_CONFIG = _load_studio_config()
+MODELS_MAP = _load_models_mapping()
+_OPT_LORAS = MODELS_MAP.get("optional_loras") if isinstance(MODELS_MAP.get("optional_loras"), dict) else {}
+_ANIMA_MAP = MODELS_MAP.get("anima_dit") if isinstance(MODELS_MAP.get("anima_dit"), dict) else {}
+
+STUDIO_TITLE = STUDIO_CONFIG.get("studio_title", "星映 · Konstellation Atelier")
+COMFY_URL = STUDIO_CONFIG.get("comfy_url", "http://127.0.0.1:8188").rstrip("/")
+OLLAMA_URL = STUDIO_CONFIG.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+COMFY_ROOT = _resolve_path(STUDIO_CONFIG.get("comfy_root"), "ComfyUI")
+COMFY_INPUT_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_input_dir"), os.path.join(COMFY_ROOT, "input"))
+COMFY_OUTPUT_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_output_dir"), os.path.join(COMFY_ROOT, "output"))
+COMFY_CONTROLNET_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_controlnet_dir"), os.path.join(COMFY_ROOT, "models", "controlnet"))
+CAMIE_ONNX_PATH = _resolve_path(STUDIO_CONFIG.get("camie_onnx_path"), os.path.join("models", "camie_tagger", "camie-tagger-v2.onnx"))
+CAMIE_META_PATH = _resolve_path(STUDIO_CONFIG.get("camie_meta_path"), os.path.join("models", "camie_tagger", "camie-tagger-v2-metadata.json"))
+CHECKPOINT_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("checkpoint_name"),
+    MODELS_MAP.get("checkpoint_name"),
+    [os.path.join(COMFY_ROOT, "models", "checkpoints"), os.path.join(COMFY_ROOT, "models", "diffusion_models")],
+    (".safetensors", ".ckpt"),
+    preferred_keywords=("noobai", "illustrious", "animagine", "pony", "sdxl", "anima"),
+    fallback="",
+)
+PREDICTION_TYPE = str(STUDIO_CONFIG.get("prediction_type") or MODELS_MAP.get("prediction_type") or "auto").strip().lower()
+DEFAULT_CHAR_LORA_NAME = str(STUDIO_CONFIG.get("char_lora_name") or _OPT_LORAS.get("char_lora_name") or "").strip()
+ANIMA_QWEN3_TE_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("anima_qwen3_te_name"),
+    _ANIMA_MAP.get("text_encoder"),
+    [os.path.join(COMFY_ROOT, "models", "text_encoders"), os.path.join(COMFY_ROOT, "models", "clip")],
+    (".safetensors", ".pt"),
+    preferred_keywords=("qwen_3_06b", "qwen3"),
+    fallback="",
+)
+ANIMA_VAE_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("anima_vae_name"),
+    _ANIMA_MAP.get("vae"),
+    [os.path.join(COMFY_ROOT, "models", "vae")],
+    (".safetensors", ".pt"),
+    preferred_keywords=("qwen_image_vae", "anima_vae"),
+    fallback="",
+)
+ANIMA_LLLITE_DEPTH_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("anima_lllite_depth_name"),
+    _ANIMA_MAP.get("lllite_depth"),
+    [os.path.join(COMFY_ROOT, "models", "model_patches"), os.path.join(COMFY_ROOT, "models", "controlnet")],
+    (".safetensors",),
+    preferred_keywords=("anima-lllite-depth", "lllite-depth"),
+    fallback="",
+)
+ANIMA_LLLITE_LINEART_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("anima_lllite_lineart_name"),
+    _ANIMA_MAP.get("lllite_lineart"),
+    [os.path.join(COMFY_ROOT, "models", "model_patches"), os.path.join(COMFY_ROOT, "models", "controlnet")],
+    (".safetensors",),
+    preferred_keywords=("anima-lllite-lineart", "lllite-lineart"),
+    fallback="",
+)
+ANIMA_UPSCALE_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("anima_upscale_name"),
+    MODELS_MAP.get("upscaler_name"),
+    [os.path.join(COMFY_ROOT, "models", "upscale_models")],
+    (".pth", ".safetensors", ".onnx"),
+    preferred_keywords=("realesrgan_x4plus_anime", "realesrgan", "ultrasharp"),
+    fallback="",
+)
+SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
+SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
+APP_VERSION = "2.1.0"
+UPDATE_REPO = str(STUDIO_CONFIG.get("update_repo", "") or "").strip()
+UPDATE_MIRROR = str(STUDIO_CONFIG.get("update_mirror", "") or "").strip()
+COMMUNITY_REGISTRY_URL = str(STUDIO_CONFIG.get("community_registry_url", "") or "").strip()
+_COMMUNITY_CACHE = {"ts": 0.0, "data": None}
+_COMMUNITY_CACHE_LOCK = threading.Lock()
+
+
+def _is_safe_remote_https_url(url: str):
+    """Validate that a remote pack/registry URL is strictly public HTTPS (blocks SSRF/local paths)."""
+    raw = str(url or "").strip()
+    if not raw:
+        return False, "下载地址不能为空"
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except Exception:
+        return False, "URL 格式无效"
+    if parsed.scheme.lower() != "https":
+        return False, "出于安全原因，仅允许 https:// 远程地址"
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith(".local") or host.endswith(".internal"):
+        return False, "不允许访问本地或内网地址"
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            return False, "不允许访问私网或回环 IP 地址"
+    except ValueError:
+        pass
+    return True, ""
+
+
+def _resolve_community_registry_urls(repo_override: str = ""):
+    urls = []
+    if COMMUNITY_REGISTRY_URL:
+        urls.append(COMMUNITY_REGISTRY_URL)
+    repo = str(repo_override or UPDATE_REPO or "").strip().strip("/")
+    if repo and "/" in repo:
+        raw_url = f"https://raw.githubusercontent.com/{repo}/main/community_registry.json"
+        if UPDATE_MIRROR:
+            urls.append(UPDATE_MIRROR.rstrip("/") + "/" + raw_url)
+        urls.append(raw_url)
+    return urls
+
+
+def _sanitize_registry_entries(raw_packs):
+    installed_map = {}
+    if studio_packs:
+        for p in studio_packs.list_all_packs():
+            installed_map[p.get("id")] = {
+                "version": str(p.get("version") or "1.0.0"),
+                "enabled": bool(p.get("enabled")),
+            }
+    clean = []
+    for item in (raw_packs or []):
+        if not isinstance(item, dict):
+            continue
+        pid = str(item.get("id") or "").strip()
+        if not pid or pid.startswith("_"):
+            continue
+        # Official community registry enforces 100% SFW
+        if item.get("sfw") is False or item.get("enables_nsfw_filter") is True:
+            continue
+        check_blob = " ".join(
+            str(item.get(k) or "") for k in ("name", "name_en", "name_ja", "description", "description_en", "description_ja")
+        ) + " " + " ".join(str(t) for t in (item.get("tags") or []))
+        if _is_nsfw_prompt_text(check_blob):
+            continue
+        dl_url = str(item.get("download_url") or "").strip()
+        if dl_url:
+            ok_url, _ = _is_safe_remote_https_url(dl_url)
+            if not ok_url:
+                continue
+        inst = installed_map.get(pid)
+        ver = str(item.get("version") or "1.0.0")
+        has_update = bool(inst and _parse_ver_tuple(ver) > _parse_ver_tuple(inst["version"]))
+        clean.append({
+            "id": pid,
+            "name": str(item.get("name") or pid),
+            "name_en": str(item.get("name_en") or ""),
+            "name_ja": str(item.get("name_ja") or ""),
+            "version": ver,
+            "author": str(item.get("author") or "Community"),
+            "author_url": str(item.get("author_url") or ""),
+            "category": str(item.get("category") or "bundle").lower(),
+            "tags": [str(t).strip() for t in (item.get("tags") or []) if str(t).strip()][:12],
+            "description": str(item.get("description") or ""),
+            "description_en": str(item.get("description_en") or ""),
+            "description_ja": str(item.get("description_ja") or ""),
+            "download_url": dl_url,
+            "homepage_url": str(item.get("homepage_url") or ""),
+            "preview_url": str(item.get("preview_url") or ""),
+            "sha256": str(item.get("sha256") or "").strip().lower(),
+            "size_kb": int(item.get("size_kb") or 0),
+            "featured": bool(item.get("featured", False)),
+            "sfw": True,
+            "installed": bool(inst),
+            "installed_version": inst["version"] if inst else "",
+            "installed_enabled": inst["enabled"] if inst else False,
+            "has_update": has_update,
+        })
+    return clean
+
+
+def load_community_registry(force_refresh: bool = False):
+    """Fetch SFW community extension pack registry (remote GitHub with local fallback)."""
+    now = time.time()
+    if not force_refresh:
+        with _COMMUNITY_CACHE_LOCK:
+            cached = _COMMUNITY_CACHE.get("data")
+            if cached is not None and (now - _COMMUNITY_CACHE.get("ts", 0.0)) < 300.0:
+                # Re-annotate installed state freshly in case user toggled/imported locally
+                out_copy = dict(cached)
+                out_copy["packs"] = _sanitize_registry_entries(cached.get("_raw_packs", []))
+                out_copy.pop("_raw_packs", None)
+                return out_copy
+
+    urls = _resolve_community_registry_urls()
+    raw_doc = None
+    source = "local"
+    used_url = ""
+    warning = ""
+
+    for u in urls:
+        ok_u, err_u = _is_safe_remote_https_url(u)
+        if not ok_u:
+            warning = err_u
+            continue
+        try:
+            req = urllib.request.Request(
+                u,
+                headers={"Accept": "application/json", "User-Agent": f"AnimePromptStudio/{APP_VERSION}"},
+            )
+            with urllib.request.urlopen(req, timeout=4.5) as resp:
+                data = json.loads(resp.read(2 * 1024 * 1024).decode("utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("packs"), list):
+                raw_doc = data
+                source = "remote"
+                used_url = u
+                break
+        except Exception as e:
+            warning = f"远程社区列表拉取失败，已回退本地缓存：{e}"
+
+    if raw_doc is None:
+        local_path = os.path.join(BASE_DIR, "community_registry.json")
+        if os.path.isfile(local_path):
+            try:
+                with open(local_path, "r", encoding="utf-8") as f:
+                    raw_doc = json.load(f)
+                source = "local"
+            except Exception as e:
+                warning = f"本地 community_registry.json 读取失败：{e}"
+                raw_doc = {"schema_version": 1, "packs": []}
+        else:
+            raw_doc = {"schema_version": 1, "packs": []}
+
+    raw_packs = raw_doc.get("packs") if isinstance(raw_doc, dict) else []
+    repo = str(UPDATE_REPO or (raw_doc.get("repo") if isinstance(raw_doc, dict) else "") or "").strip()
+    base_payload = {
+        "ok": True,
+        "source": source,
+        "repo": repo,
+        "registry_url": used_url or (urls[0] if urls else ""),
+        "updated_at": str(raw_doc.get("updated_at") or "") if isinstance(raw_doc, dict) else "",
+        "warning": warning if source == "local" and urls else "",
+        "feature_issue_url": f"https://github.com/{repo}/issues/new?template=feature-request.yml" if (repo and "/" in repo) else "",
+        "_raw_packs": raw_packs if isinstance(raw_packs, list) else [],
+    }
+    with _COMMUNITY_CACHE_LOCK:
+        _COMMUNITY_CACHE["ts"] = now
+        _COMMUNITY_CACHE["data"] = base_payload
+    out = dict(base_payload)
+    out["packs"] = _sanitize_registry_entries(base_payload["_raw_packs"])
+    out.pop("_raw_packs", None)
+    return out
+
+
+def install_remote_community_pack(download_url: str, expected_sha256: str = "", age_confirmed: bool = False):
+    """Securely download and install a remote SFW community .zip extension pack."""
+    if not studio_packs:
+        raise RuntimeError("studio_packs 未加载")
+    ok_u, err_u = _is_safe_remote_https_url(download_url)
+    if not ok_u:
+        raise ValueError(err_u)
+
+    urls_to_try = []
+    if UPDATE_MIRROR and ("github.com" in download_url or "githubusercontent.com" in download_url):
+        m_url = UPDATE_MIRROR.rstrip("/") + "/" + download_url
+        ok_m, _ = _is_safe_remote_https_url(m_url)
+        if ok_m:
+            urls_to_try.append(m_url)
+    urls_to_try.append(download_url)
+
+    max_bytes = studio_packs.MAX_PACK_ZIP_BYTES
+    zip_bytes = None
+    last_err = None
+    for u in urls_to_try:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": f"AnimePromptStudio/{APP_VERSION}"})
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                chunks = []
+                total = 0
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError("远程扩展包体积超过安全限制（最大 64 MB）")
+                    chunks.append(chunk)
+                zip_bytes = b"".join(chunks)
+            break
+        except Exception as e:
+            last_err = e
+    if zip_bytes is None:
+        raise RuntimeError(f"远程下载失败：{last_err}")
+
+    exp = str(expected_sha256 or "").strip().lower()
+    if exp:
+        actual = hashlib.sha256(zip_bytes).hexdigest().lower()
+        if actual != exp:
+            raise ValueError(f"SHA-256 校验不通过（期望 {exp[:12]}…，实际 {actual[:12]}…），已中止安装")
+
+    out = studio_packs.import_pack_zip(
+        zip_bytes,
+        overwrite=True,
+        initial_disabled_if_nsfw=(not age_confirmed),
+    )
+    try:
+        _fresh_guards = studio_packs.get_pack_guards()
+        _PACK_GUARDS.clear()
+        _PACK_GUARDS.update(_fresh_guards)
+        _HEALTH_CACHE["ts"] = 0.0
+    except Exception:
+        pass
+    return out
+
+
+def _build_github_submit_urls(repo: str, pack_id: str, name: str, version: str, summary_md: str):
+    clean_repo = str(repo or UPDATE_REPO or "").strip().strip("/")
+    if not clean_repo or "/" not in clean_repo:
+        return "", ""
+    title = f"[Community Pack] {name or pack_id} (v{version or '1.0.0'})"
+    params = urllib.parse.urlencode({
+        "template": "submit-asset-pack.yml",
+        "title": title,
+        "pack_id": pack_id,
+        "pack_name": name or pack_id,
+        "pack_version": version or "1.0.0",
+        "summary": (summary_md or "")[:2400],
+    })
+    issue_url = f"https://github.com/{clean_repo}/issues/new?{params}"
+    feature_url = f"https://github.com/{clean_repo}/issues/new?template=feature-request.yml"
+    return issue_url, feature_url
+
+_PROTECTED_USER_FILES = {"studio_config.json", "models.json", "characters.json", "studio_state.json"}
+_MERGEABLE_PRESET_JSONS = {"服装部件库.json", "角色预设库.json", "姿势与镜头库.json", "画风配方库.json", "场景库.json"}
+
+
+def _parse_ver_tuple(v: str):
+    nums = [int(x) for x in re.findall(r"\d+", str(v or ""))[:4]]
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums)
+
+
+def check_github_update():
+    """Check GitHub Releases latest version asynchronously (non-blocking, 3.5s timeout)."""
+    if not UPDATE_REPO or "/" not in UPDATE_REPO:
+        return {
+            "enabled": False,
+            "current_version": APP_VERSION,
+            "has_update": False,
+            "repo": UPDATE_REPO,
+        }
+    api_url = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+    req = urllib.request.Request(
+        api_url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"AnimePromptStudio/{APP_VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3.5) as resp:
+            rel = json.loads(resp.read().decode("utf-8"))
+    except Exception as e:
+        return {
+            "enabled": True,
+            "current_version": APP_VERSION,
+            "has_update": False,
+            "repo": UPDATE_REPO,
+            "error": str(e),
+        }
+
+    latest_tag = str(rel.get("tag_name") or "").strip()
+    latest_ver = latest_tag.lstrip("vV") or APP_VERSION
+    has_update = _parse_ver_tuple(latest_ver) > _parse_ver_tuple(APP_VERSION)
+    patch_url = ""
+    full_url = ""
+    sha256_expected = ""
+    assets = rel.get("assets") or []
+    for a in assets:
+        aname = str(a.get("name") or "").lower()
+        dl = str(a.get("browser_download_url") or "")
+        if aname.startswith("patch") and aname.endswith(".zip"):
+            patch_url = dl
+        elif aname.endswith(".zip") and not full_url:
+            full_url = dl
+    # Optional latest.json asset for SHA256 verification
+    for a in assets:
+        if str(a.get("name") or "").lower() == "latest.json":
+            try:
+                dl_j = str(a.get("browser_download_url") or "")
+                req_j = urllib.request.Request(dl_j, headers={"User-Agent": f"AnimePromptStudio/{APP_VERSION}"})
+                with urllib.request.urlopen(req_j, timeout=3.0) as rj:
+                    meta = json.loads(rj.read().decode("utf-8"))
+                    sha256_expected = str(meta.get("patch_sha256") or "")
+            except Exception:
+                pass
+            break
+    return {
+        "enabled": True,
+        "repo": UPDATE_REPO,
+        "current_version": APP_VERSION,
+        "latest_version": latest_ver,
+        "has_update": has_update,
+        "changelog": str(rel.get("body") or "").strip()[:1500],
+        "patch_url": patch_url,
+        "full_url": full_url,
+        "html_url": str(rel.get("html_url") or f"https://github.com/{UPDATE_REPO}/releases/latest"),
+        "patch_sha256": sha256_expected,
+    }
+
+
+def _merge_preset_json(local_path: str, incoming_bytes: bytes):
+    """Merge official preset JSON by ID without deleting any user-added custom items."""
+    incoming = json.loads(incoming_bytes.decode("utf-8"))
+    if not os.path.isfile(local_path):
+        with open(local_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(incoming, f, ensure_ascii=False, indent=2)
+        return "created"
+    with open(local_path, "r", encoding="utf-8") as f:
+        local = json.load(f)
+
+    # Case 1: {"categories": [{"id": ..., "items": [{"id": ...}]}]}
+    if isinstance(local.get("categories"), list) and isinstance(incoming.get("categories"), list):
+        cat_map = {c.get("id"): c for c in local["categories"] if c.get("id")}
+        added = 0
+        for inc_cat in incoming["categories"]:
+            cid = inc_cat.get("id")
+            if cid not in cat_map:
+                local["categories"].append(inc_cat)
+                cat_map[cid] = inc_cat
+                added += len(inc_cat.get("items", []))
+            else:
+                loc_items = cat_map[cid].setdefault("items", [])
+                loc_ids = {it.get("id") for it in loc_items}
+                for it in inc_cat.get("items", []):
+                    if it.get("id") not in loc_ids:
+                        loc_items.append(it)
+                        loc_ids.add(it.get("id"))
+                        added += 1
+        _atomic_write_json(local_path, local)
+        return f"merged(+{added})"
+
+    # Case 2: {"styles": [{"id": ...}]}
+    if isinstance(local.get("styles"), list) and isinstance(incoming.get("styles"), list):
+        loc_ids = {s.get("id") for s in local["styles"]}
+        added = 0
+        for s in incoming["styles"]:
+            if s.get("id") not in loc_ids:
+                local["styles"].append(s)
+                loc_ids.add(s.get("id"))
+                added += 1
+        _atomic_write_json(local_path, local)
+        return f"merged(+{added})"
+
+    return "skipped"
+
+
+def apply_incremental_patch(patch_url: str, expected_sha256: str = ""):
+    """Download and safely apply a patch ZIP: backs up old files, merges presets by ID, never touches user configs."""
+    import hashlib
+    import io
+    import zipfile
+
+    if not patch_url or not patch_url.startswith(("http://", "https://")):
+        raise ValueError("无效的补丁下载链接")
+
+    urls_to_try = [patch_url]
+    if UPDATE_MIRROR:
+        urls_to_try.append(UPDATE_MIRROR.rstrip("/") + "/" + patch_url)
+
+    raw_bytes = None
+    last_err = None
+    for u in urls_to_try:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": f"AnimePromptStudio/{APP_VERSION}"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw_bytes = resp.read()
+            break
+        except Exception as e:
+            last_err = e
+    if raw_bytes is None:
+        raise RuntimeError(f"下载补丁失败: {last_err}")
+
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest().lower()
+    if expected_sha256 and actual_sha != expected_sha256.strip().lower():
+        raise RuntimeError(f"补丁 SHA256 校验失败 (expected {expected_sha256[:12]}, got {actual_sha[:12]})")
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    backup_dir = os.path.join(BASE_DIR, "_backup", f"pre_update_{ts}")
+    updated_files = []
+    merged_presets = []
+    skipped_files = []
+
+    with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+        if zf.testzip() is not None:
+            raise RuntimeError("补丁压缩包损坏")
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            rel = info.filename.replace("\\", "/").lstrip("/")
+            # Strip optional single top-level folder prefix like Anime_Prompt_Studio/
+            if rel.startswith("Anime_Prompt_Studio/"):
+                rel = rel[len("Anime_Prompt_Studio/"):]
+            if not rel or ".." in rel.split("/") or os.path.isabs(rel):
+                continue
+            base_name = os.path.basename(rel)
+            if rel in _PROTECTED_USER_FILES or base_name in _PROTECTED_USER_FILES:
+                skipped_files.append(rel)
+                continue
+
+            dst = _safe_subpath(BASE_DIR, rel)
+            if not dst:
+                continue
+
+            data = zf.read(info)
+            if rel in _MERGEABLE_PRESET_JSONS:
+                if os.path.isfile(dst):
+                    b_dst = os.path.join(backup_dir, rel)
+                    os.makedirs(os.path.dirname(b_dst), exist_ok=True)
+                    shutil.copy2(dst, b_dst)
+                status = _merge_preset_json(dst, data)
+                merged_presets.append(f"{rel}:{status}")
+                continue
+
+            if os.path.isfile(dst):
+                b_dst = os.path.join(backup_dir, rel)
+                os.makedirs(os.path.dirname(b_dst), exist_ok=True)
+                shutil.copy2(dst, b_dst)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+            updated_files.append(rel)
+
+    return {
+        "ok": True,
+        "updated_files": updated_files,
+        "merged_presets": merged_presets,
+        "skipped_protected": skipped_files,
+        "backup_dir": backup_dir,
+        "sha256": actual_sha,
+        "need_restart": True,
+    }
+_CAMIE_SESSION = None
+_CAMIE_GENERAL_IDX = None  # list of (idx, tag_space)
+
+BG_LIGHT_RE = re.compile(
+    r"\b(indoors|outdoors|background|window|curtain|curtains|room|bedroom|classroom|library|bookshelf|bookcase|book|books|"
+    r"cafe|coffee|cup|mug|table|desk|chair|sofa|couch|bed|pillow|sheet|sheets|lamp|lantern|chandelier|candle|fireplace|"
+    r"balcony|corridor|hallway|staircase|stairs|door|arch|pillar|column|stained glass|cathedral|church|castle|mansion|"
+    r"street|city|cityscape|building|rooftop|sky|night|starry sky|moon|moonlight|crescent|sunset|sunrise|sunlight|sunbeam|"
+    r"lens flare|cloud|clouds|rain|raining|umbrella|snow|snowing|water|ocean|sea|beach|shore|forest|tree|trees|plant|potted plant|"
+    r"flower|flowers|petals|grass|reflection|wet|puddle|neon|glowing|backlighting|rim light|lighting|shadow|shadows|"
+    r"depth of field|bokeh|blurry background|from above|from below|from side|from behind|dutch angle|foreshortening|wide shot|"
+    r"cowboy shot|upper body|full body|close-up|scenery|architecture|wooden|stone|brick|glass|mirror|clock|train|car)\b",
+    re.IGNORECASE,
+)
+
+
+def _load_camie():
+    global _CAMIE_SESSION, _CAMIE_GENERAL_IDX
+    if _CAMIE_SESSION is None:
+        import onnxruntime as ort
+        _CAMIE_SESSION = ort.InferenceSession(CAMIE_ONNX_PATH, providers=["CPUExecutionProvider"])
+        with open(CAMIE_META_PATH, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        tm = meta["dataset_info"]["tag_mapping"]
+        idx_to_tag = tm["idx_to_tag"]
+        tag_to_cat = tm["tag_to_category"]
+        gen = []
+        for idx_str, tag_raw in idx_to_tag.items():
+            if tag_to_cat.get(tag_raw) == "general":
+                gen.append((int(idx_str), tag_raw.replace("_", " ")))
+        _CAMIE_GENERAL_IDX = gen
+    return _CAMIE_SESSION, _CAMIE_GENERAL_IDX
+
+
+def run_camie_from_b64(image_b64, threshold=0.48, bg_threshold=0.28, strip_appearance=True, strip_clothing=False, intent="compact", max_tags=38):
+    if "," in image_b64:
+        image_b64 = image_b64.split(",", 1)[1]
+    img_bytes = base64.b64decode(image_b64)
+    sess, gen_tags = _load_camie()
+
+    img = Image.open(io.BytesIO(img_bytes)).convert("RGBA")
+    bg = Image.new("RGBA", img.size, (124, 116, 104, 255))
+    bg.paste(img, (0, 0), img)
+    rgb = bg.convert("RGB")
+    w, h = rgb.size
+    side = max(w, h)
+    sq = Image.new("RGB", (side, side), (124, 116, 104))
+    sq.paste(rgb, ((side - w) // 2, (side - h) // 2))
+    sq = sq.resize((512, 512), Image.LANCZOS)
+
+    arr = np.array(sq, dtype=np.float32) / 255.0
+    mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+    std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+    arr = (arr - mean) / std
+    arr = np.transpose(arr, (2, 0, 1))[None, ...]  # (1, 3, 512, 512)
+
+    outs = sess.run(None, {sess.get_inputs()[0].name: arr})
+    logits = outs[1][0] if len(outs) > 1 else outs[0][0]
+    probs = 1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))
+
+    main_hits = []
+    bg_hits = []
+    tattoo_hits = []
+    framing_hits = []
+    tattoo_boost_re = re.compile(
+        r"\b(tattoo|heart tattoo|body markings|facial mark|brand|seal|mark on)\b",
+        re.IGNORECASE,
+    )
+    framing_boost_re = re.compile(
+        r"^(faceless|faceless male|faceless female|head out of frame|out of frame|feet out of frame|partially visible|disembodied|"
+        r"pov|pov hands|solo focus|male focus|female focus|1boy|2girls|2boys|couple|multiple boys|multiple girls|"
+        r"against wall|hand on wall|hands on wall|leaning forward|leaning back|bent over|arched back|"
+        r"cowboy shot|from behind|from side|from above|from below|looking back|holding hands|"
+        r"dark-skinned male|muscular male|tall male|skindentation|"
+        r"wet|wet clothes|wet hair|water drop|water droplets|dripping|wet spot|stain|puddle|shiny skin|sweat|sweatdrop)$",
+        re.IGNORECASE,
+    )
+    framing_thresh = min(float(threshold), 0.26)
+    for idx, tag_name in gen_tags:
+        p = float(probs[idx])
+        if p >= threshold:
+            main_hits.append((tag_name, p))
+        elif p >= 0.22 and tattoo_boost_re.search(tag_name):
+            tattoo_hits.append((tag_name, p))
+        elif p >= framing_thresh and framing_boost_re.search(tag_name):
+            framing_hits.append((tag_name, p))
+        elif p >= bg_threshold and BG_LIGHT_RE.search(tag_name):
+            bg_hits.append((tag_name, p))
+
+    main_hits.sort(key=lambda x: x[1], reverse=True)
+    tattoo_hits.sort(key=lambda x: x[1], reverse=True)
+    framing_hits.sort(key=lambda x: x[1], reverse=True)
+    bg_hits.sort(key=lambda x: x[1], reverse=True)
+
+    combined = []
+    seen = set()
+    for t, _ in main_hits + framing_hits + tattoo_hits + bg_hits:
+        k = t.lower()
+        if k not in seen:
+            seen.add(k)
+            combined.append(t)
+
+    if strip_appearance:
+        cleaned = [t for t in combined if not WD14_APPEARANCE_STRIP.search(t) and t.lower() not in ("1girl", "solo")]
+    else:
+        cleaned = combined
+
+    if intent == "keep_all":
+        if strip_clothing:
+            cleaned = [t for t in cleaned if not CLOTHING_STRIP_RE.search(t)]
+        return ", ".join(cleaned), ", ".join(combined), len(cleaned), len(bg_hits)
+
+    if intent == "pose_only":
+        cleaned = [t for t in cleaned if POSE_TAG_KEEP_RE.search(t) and not CLOTHING_STRIP_RE.search(t)]
+    elif intent == "scenery_only":
+        cleaned = [t for t in cleaned if BG_LIGHT_RE.search(t) and not CLOTHING_STRIP_RE.search(t) and not POSE_TAG_KEEP_RE.search(t)]
+    elif intent == "outfit_only":
+        cleaned = [t for t in combined if CLOTHING_STRIP_RE.search(t) and not WD14_APPEARANCE_STRIP.search(t)]
+    else:
+        if strip_clothing:
+            cleaned = [t for t in cleaned if not CLOTHING_STRIP_RE.search(t)]
+
+    # Always rescue tattoo/body-marking and partial-frame/faceless/interaction tags even past max_tags in compact mode
+    tattoo_re = _PERSONAL_MARK_RE
+    rescued_special = [t for t in cleaned if tattoo_re.search(t) or framing_boost_re.search(t)]
+
+    # Cap conflicting "xxx background" tags to max 2 and cap total tag count to avoid CLIP dilution
+    final_cleaned = []
+    bg_cnt = 0
+    for t in cleaned:
+        if t.lower().endswith(" background"):
+            bg_cnt += 1
+            if bg_cnt > 2:
+                continue
+        final_cleaned.append(t)
+        if max_tags and len(final_cleaned) >= int(max_tags):
+            break
+    seen_low = {x.lower() for x in final_cleaned}
+    for rt in rescued_special:
+        if rt.lower() not in seen_low:
+            seen_low.add(rt.lower())
+            final_cleaned.append(rt)
+    return ", ".join(final_cleaned), ", ".join(combined), len(final_cleaned), len(bg_hits)
+
+CLOTHING_STRIP_RE = re.compile(
+    r"\b(dress|gown|sundress|nightgown|negligee|camisole|shirt|t-shirt|blouse|top|crop top|halterneck|turtleneck|"
+    r"sweater|cardigan|hoodie|sweatshirt|vest|blazer|jacket|coat|trench coat|cloak|cape|capelet|shawl|bolero|"
+    r"skirt|miniskirt|pencil skirt|pleated skirt|hakama|pants|jeans|shorts|buruma|dolphin shorts|trousers|"
+    r"uniform|school uniform|serafuku|sailor|military uniform|gym uniform|tennis uniform|cheerleader|maid|apron|headdress|"
+    r"nurse|nun|habit|veil|wimple|miko|kimono|yukata|obi|china dress|qipao|cheongsam|playboy bunny|bodysuit|leotard|"
+    r"swimsuit|bikini|sukumizu|sarong|lingerie|underwear|panties|bra|bralette|no panties|no pants|torn clothes|shiny clothes|"
+    r"suit|skirt suit|double-breasted|necktie|bowtie|cravat|scarf|choker|collar|sailor collar|mandarin collar|ruffles|frills|lace trim|"
+    r"sleeves|long sleeves|short sleeves|puff sleeves|sleeveless|off-shoulder|off shoulder|strapless|spaghetti straps|buttons|"
+    r"pantyhose|tights|stockings|thighhighs|socks|knee-high|kneehighs|legwear|garter|thigh strap|zettai ryouiki|"
+    r"shoes|boots|ankle boots|high heels|heels|loafers|sneakers|sandals|zori|tabi|no shoes|barefoot|"
+    r"gloves|opera gloves|wrist cuffs|wristband|hat|sun hat|nurse cap|headband|ribbon|bow|belt|lanyard|stethoscope|"
+    r"glasses|eyewear|spectacles|semi-rimless|under-rim|alternate costume|costume|outfit|(?<!wet )(?<!translucent )(?<!see-through )(?<!stain on )clothes|clothing|clothed|"
+    r"embroidery|filigree|peplum|brooch|medallion|tassel|cravat|jacquard|bodice|tulle|velvet|chiffon|corset|"
+    r"beret|headwear|fur trim|beanie|scarf|muffler|ascot|underbust|"
+    r"keyhole|cutout|swallowtail|wing-like|back train|train skirt|headset|microphone|thighhigh|tailcoat|slip|robe|sandals|mules|"
+    r"mesh|upper chest|neckline|sash|ribbons?|jabot|waistcoat|piping|cuffs?|arm bands|waist chains?|hem|lining|lapel|badge|overskirt|pleats|"
+    r"bare shoulders|mock-neck|stand-collar|stand-lapel|high-slit|trench-lab|pocket watch chain|"
+    r"see-through black|see-through white|see-through lace|see-through mesh|see-through neckline|see-through sleeves|"
+    r"constellation hem|constellation lining|constellation embroidery|constellation lapel|constellation chest)\b",
+    re.IGNORECASE,
+)
+
+PORT = int(STUDIO_CONFIG.get("port", 8199))
+MANUAL_PATH = os.path.join(BASE_DIR, "NoobAI_Danbooru_提示词手册.md")
+WARDROBE_PATH = os.path.join(BASE_DIR, "服装部件库.json")
+STYLES_PATH = os.path.join(BASE_DIR, "画风配方库.json")
+STYLE_PREVIEW_DIR = os.path.join(BASE_DIR, "style_previews")
+WARDROBE_PREVIEW_DIR = os.path.join(BASE_DIR, "wardrobe_previews")
+CHAR_PREVIEW_DIR = os.path.join(BASE_DIR, "char_previews")
+POSE_LIB_PATH = os.path.join(BASE_DIR, "姿势与镜头库.json")
+SCENE_LIB_PATH = os.path.join(BASE_DIR, "场景库.json")
+CHAR_LIB_PATH = os.path.join(BASE_DIR, "角色预设库.json")
+POSE_PREVIEW_DIR = os.path.join(BASE_DIR, "pose_previews")
+SCENE_PREVIEW_DIR = os.path.join(BASE_DIR, "scene_previews")
+POSE_SKELETON_DIR = os.path.join(BASE_DIR, "pose_skeletons")
+STUDIO_WEB_DIR = os.path.join(BASE_DIR, "studio_web")
+STUDIO_STATE_PATH = os.path.join(BASE_DIR, "studio_state.json")
+STUDIO_LAST_REF_PATH = os.path.join(BASE_DIR, "studio_last_ref.jpg")
+CONTROLNET_UNION_NAME = _resolve_model_slot(
+    STUDIO_CONFIG.get("controlnet_union_name"),
+    MODELS_MAP.get("controlnet_union_name"),
+    [COMFY_CONTROLNET_DIR],
+    (".safetensors", ".pt"),
+    preferred_keywords=("controlnet-union", "union", "promax"),
+    fallback="",
+)
+
+_PACK_GUARDS = studio_packs.get_pack_guards() if studio_packs else {
+    "entangled_keywords": [], "personal_mark_keywords": [], "anti_smile_keywords": [],
+    "hand_action_keywords": [], "futa_detect_keywords": [], "futa_dual_keywords": [],
+    "futa_strip_keywords": [], "futa_duo_inject": {}, "futa_neg_guards": {},
+    "duo_fm_extra_bleed_rules": [], "trigger_aliases": {},
+    "solo_override_names": [], "replace_char_names": [], "vision_char_hints": {}, "outfit_bleed_guards": [],
+}
+
+
+def _load_characters_config():
+    core_default = "general"
+    core_chars = [
+        {
+            "id": "general",
+            "label": "🌐 通用 Danbooru 模式（开箱即用）",
+            "short_label": "🌐 通用",
+            "header": "",
+            "multi_header": "",
+            "lora_name": "",
+            "extra_neg": "",
+            "is_char_mode": False,
+        },
+        {
+            "id": "my_oc",
+            "label": "🌙 示例 OC（可在 characters.json 或 packs/ 自定义）",
+            "short_label": "🌙 示例OC",
+            "header": "masterpiece, best quality, newest, absurdres, highres, 1girl, solo, silver hair, long hair, blue eyes",
+            "multi_header": "masterpiece, best quality, newest, absurdres, highres, silver hair, long hair, blue eyes",
+            "lora_name": DEFAULT_CHAR_LORA_NAME,
+            "extra_neg": "",
+            "is_char_mode": True,
+        },
+        {
+            "id": "scenery",
+            "label": "🌄 纯背景与光影",
+            "short_label": "🌄 纯背景",
+            "header": "",
+            "multi_header": "",
+            "lora_name": "",
+            "extra_neg": "",
+            "is_char_mode": False,
+        },
+    ]
+    char_path = os.path.join(BASE_DIR, "characters.json")
+    if os.path.isfile(char_path):
+        try:
+            with open(char_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            chars = data.get("characters") or []
+            if chars:
+                core_default = data.get("default_mode", chars[0]["id"])
+                core_chars = chars
+        except Exception as e:
+            print(f"[warn] failed to load characters.json: {e}", flush=True)
+    if studio_packs:
+        return studio_packs.merge_characters_config(core_default, core_chars)
+    return core_default, core_chars
+
+
+DEFAULT_CHAR_MODE, CHARACTERS_LIST = _load_characters_config()
+CHARACTERS_MAP = {c["id"]: c for c in CHARACTERS_LIST}
+
+PERSON_MODE_COUNT_TAGS = {
+    "solo": "",
+    "duo_ff": "2girls",
+    "duo_fm": "1girl, 1boy",
+    "multi": "3girls, multiple girls",
+}
+_QUALITY_PREFIX_LOW = {"masterpiece", "best quality", "newest", "absurdres", "highres"}
+_COUNT_STRIP_LOW = {"1girl", "solo", "2girls", "3girls", "4girls", "1boy", "2boys", "multiple girls", "multiple boys", "multiple people"}
+
+_MALE_TAG_RE = re.compile(
+    r"\b(1boy|2boys|multiple boys|faceless male|muscular male|dark-skinned male|tall male|slender male|mature male|fat man|older man|bishounen)\b",
+    re.IGNORECASE,
+)
+_DUO_TAG_RE = re.compile(r"\b(2girls|3girls|4girls|multiple girls|2boys|multiple boys)\b", re.IGNORECASE)
+
+
+def _strip_count_tokens(hdr):
+    toks = [t.strip() for t in str(hdr or "").split(",") if t.strip()]
+    return ", ".join(t for t in toks if t.lower() not in _COUNT_STRIP_LOW)
+
+
+def _infer_char_gender(item, cat_gender=""):
+    g = str((item or {}).get("gender") or cat_gender or "").strip().lower()
+    if g in ("male", "female", "duo", "neutral"):
+        return g
+    if item and item.get("is_char_mode") is False:
+        return "neutral"
+    cid = str((item or {}).get("id") or "").strip().lower()
+    if cid in ("scenery", "general"):
+        return "neutral"
+    tags_blob = f"{(item or {}).get('tags') or ''} {(item or {}).get('header') or ''}"
+    if _DUO_TAG_RE.search(tags_blob):
+        return "duo"
+    if _MALE_TAG_RE.search(tags_blob) and not re.search(r"\b1girl\b", tags_blob, re.IGNORECASE):
+        return "male"
+    return "female"
+
+
+for _c_item in CHARACTERS_LIST:
+    _c_item["gender"] = _infer_char_gender(_c_item)
+
+
+def _load_core_char_lib():
+    if os.path.isfile(CHAR_LIB_PATH):
+        try:
+            with open(CHAR_LIB_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"version": "1.0", "categories": []}
+
+
+def load_char_lib():
+    core = _load_core_char_lib()
+    return studio_packs.merge_category_library(core, "char_presets") if studio_packs else core
+
+
+def _get_char_preset_map():
+    out = {}
+    for cat in load_char_lib().get("categories", []):
+        cat_gender = cat.get("gender", "")
+        cat_nsfw = bool(cat.get("nsfw", False))
+        for it in cat.get("items", []):
+            cid = (it.get("id") or "").strip()
+            if cid:
+                raw_tags = (it.get("tags") or "").strip()
+                hdr = f"masterpiece, best quality, newest, absurdres, highres, {raw_tags}" if raw_tags else ""
+                prev = (it.get("preview") or "").strip()
+                if not prev and os.path.isfile(os.path.join(CHAR_PREVIEW_DIR, f"{cid}.jpg")):
+                    prev = f"/char_preview/{cid}.jpg"
+                out[cid] = {
+                    "id": cid,
+                    "label": it.get("name", cid),
+                    "short_label": it.get("name", cid).split(" (")[0],
+                    "header": hdr,
+                    "multi_header": _strip_count_tokens(hdr),
+                    "lora_name": (it.get("lora_name") or "").strip(),
+                    "extra_neg": (it.get("extra_neg") or "").strip(),
+                    "preview": prev,
+                    "gender": _infer_char_gender(it, cat_gender),
+                    "nsfw": bool(it.get("nsfw", cat_nsfw)),
+                    "is_char_mode": True,
+                    "is_preset_lib": True,
+                    "cat_id": cat.get("id", ""),
+                    "cat_name": cat.get("name", ""),
+                }
+    return out
+
+
+def _save_preview_jpg(preview_b64, dst_dir, item_id, url_prefix, max_size=(512, 720)):
+    raw = _decode_b64_img(preview_b64) if preview_b64 else None
+    if not raw:
+        return ""
+    os.makedirs(dst_dir, exist_ok=True)
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    im.thumbnail(max_size, Image.LANCZOS)
+    dst = os.path.join(dst_dir, f"{item_id}.jpg")
+    im.save(dst + ".tmp", "JPEG", quality=88, optimize=True)
+    os.replace(dst + ".tmp", dst)
+    return f"{url_prefix}/{item_id}.jpg"
+
+
+def list_local_loras():
+    """List local LoRA model files under ComfyUI/models/loras/ (recursive, sorted)."""
+    found = set()
+    lora_root = os.path.join(COMFY_ROOT, "models", "loras")
+    if os.path.isdir(lora_root):
+        for r, _, fnames in os.walk(lora_root):
+            for fn in fnames:
+                if fn.lower().endswith((".safetensors", ".pt", ".ckpt")):
+                    rel = os.path.relpath(os.path.join(r, fn), lora_root).replace("\\", "/")
+                    found.add(rel)
+    if not found:
+        try:
+            caps = _refresh_comfy_caps()
+            for x in (caps.get("loras") or []):
+                sx = str(x or "").replace("\\", "/")
+                if sx.lower().endswith((".safetensors", ".pt", ".ckpt")):
+                    found.add(sx)
+        except Exception:
+            pass
+    return sorted(found, key=lambda s: s.lower())
+
+
+_CHAR_APPEARANCE_KEEP_RE = re.compile(
+    r"^(1girl|1boy|solo|2girls|2boys)$|"
+    r"\b(hair|bangs|ahoge|twintails|ponytail|braid|braids|bun|hair bun|bob cut|hime cut|sidelocks|drill hair|ringlets|"
+    r"eyes|pupils|heterochromia|eyelashes|eyebrows|mole|freckles|scar|glasses|eyewear|"
+    r"ears|elf ears|pointy ears|animal ears|cat ears|fox ears|wolf ears|rabbit ears|dog ears|horns|demon horns|dragon horns|"
+    r"halo|wings|angel wings|demon wings|tail|cat tail|fox tail|dragon tail|"
+    r"skin|pale skin|dark skin|tan|tanned|breasts|flat chest|small breasts|medium breasts|large breasts|"
+    r"petite|tall|muscular|slender|mature female|mature male|bishounen|fang|fangs|sharp teeth|pointed ears|facial mark)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_char_appearance_only(image_b64, threshold=0.42):
+    """Extract clean character appearance/identity tags from a portrait image via Camie v2."""
+    raw_tags = run_camie_from_b64(
+        image_b64,
+        threshold=float(threshold or 0.42),
+        bg_threshold=0.99,
+        strip_appearance=False,
+        strip_clothing=True,
+        intent="keep_all",
+        max_tags=64,
+    )
+    toks = [t.strip() for t in str(raw_tags or "").replace("\n", ",").split(",") if t.strip()]
+    kept, seen = [], set()
+    has_boy = any(t.lower() in ("1boy", "male focus", "2boys") for t in toks)
+    gender = "male" if (has_boy and not any(t.lower() == "1girl" for t in toks)) else "female"
+    for t in toks:
+        tl = t.lower()
+        if tl in seen:
+            continue
+        if CLOTHING_STRIP_RE.search(t) or BG_LIGHT_RE.search(t):
+            continue
+        if _CHAR_APPEARANCE_KEEP_RE.search(t):
+            seen.add(tl)
+            kept.append(t)
+    head = "1boy, solo" if gender == "male" else "1girl, solo"
+    body = [t for t in kept if t.lower() not in ("1girl", "1boy", "solo", "2girls", "2boys")]
+    tags_out = ", ".join([head] + body[:24]) if body else head
+    return {"tags": tags_out, "raw_tags": raw_tags, "gender": gender}
+
+
+def extract_wardrobe_from_image(image_b64, threshold=0.42):
+    """Extract pure clothing/outfit tags from a reference image via Camie v2."""
+    raw_tags = run_camie_from_b64(
+        image_b64,
+        threshold=float(threshold or 0.42),
+        bg_threshold=0.99,
+        strip_appearance=True,
+        strip_clothing=False,
+        intent="outfit_only",
+        max_tags=36,
+    )
+    cleaned = _clean_wardrobe_tags(raw_tags)
+    return {"tags": cleaned, "raw_tags": raw_tags}
+
+
+def add_char_preset(cat_id, name, tags, lora_name="", extra_neg="", gender="", preview_b64=""):
+    name = (name or "").strip()
+    tags = (tags or "").strip()
+    if not name or not tags:
+        raise ValueError("角色名称和提示词不能为空")
+    data = _load_core_char_lib()
+    cats = data.setdefault("categories", [])
+    target = next((c for c in cats if c.get("id") == cat_id), None)
+    if target is None:
+        target = {"id": cat_id or "07_自定义收藏角色", "name": "⭐ 我的自定义角色", "items": []}
+        cats.append(target)
+    slug = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_") or f"custom_{int(time.time())}"
+    cid = f"char_{slug}"
+    existing_ids = {it.get("id") for c in cats for it in c.get("items", [])}
+    if cid in existing_ids:
+        cid = f"{cid}_{int(time.time()) % 10000}"
+    eff_gender = _infer_char_gender({"id": cid, "tags": tags, "gender": gender}, target.get("gender", ""))
+    prev_url = _save_preview_jpg(preview_b64, CHAR_PREVIEW_DIR, cid, "/char_preview") if preview_b64 else ""
+    item = {
+        "id": cid,
+        "name": name,
+        "gender": eff_gender,
+        "tags": tags,
+        "lora_name": (lora_name or "").strip(),
+        "extra_neg": (extra_neg or "").strip(),
+        "source": "custom",
+    }
+    if prev_url:
+        item["preview"] = prev_url
+    target.setdefault("items", []).append(item)
+    _atomic_write_json(CHAR_LIB_PATH, data)
+    return {"ok": True, "item": item, "lib": load_char_lib()}
+
+
+def update_char_preset(item_id, name=None, tags=None, lora_name=None, extra_neg=None, gender=None, cat_id=None, preview_b64=""):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少角色 ID")
+    data = _load_core_char_lib()
+    found_cat, found_item = None, None
+    for c in data.get("categories", []):
+        for it in c.get("items", []):
+            if it.get("id") == iid:
+                found_cat, found_item = c, it
+                break
+        if found_item:
+            break
+    if not found_item:
+        raise FileNotFoundError(f"未找到可编辑的核心库角色：{iid}")
+    if name is not None and str(name).strip():
+        found_item["name"] = str(name).strip()
+    if tags is not None and str(tags).strip():
+        found_item["tags"] = str(tags).strip()
+    if lora_name is not None:
+        found_item["lora_name"] = str(lora_name).strip()
+    if extra_neg is not None:
+        found_item["extra_neg"] = str(extra_neg).strip()
+    if gender is not None and str(gender).strip():
+        found_item["gender"] = _infer_char_gender({"id": iid, "tags": found_item.get("tags", ""), "gender": gender})
+    if preview_b64:
+        pv = _save_preview_jpg(preview_b64, CHAR_PREVIEW_DIR, iid, "/char_preview")
+        if pv:
+            found_item["preview"] = pv
+    if cat_id and cat_id != found_cat.get("id"):
+        dst_cat = next((c for c in data.get("categories", []) if c.get("id") == cat_id), None)
+        if dst_cat is not None:
+            found_cat["items"] = [x for x in found_cat.get("items", []) if x.get("id") != iid]
+            dst_cat.setdefault("items", []).append(found_item)
+    _atomic_write_json(CHAR_LIB_PATH, data)
+    return {"ok": True, "item": found_item, "lib": load_char_lib()}
+
+
+def delete_char_preset(item_id):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少角色 ID")
+    data = _load_core_char_lib()
+    removed = False
+    for c in data.get("categories", []):
+        before = len(c.get("items", []))
+        c["items"] = [it for it in c.get("items", []) if it.get("id") != iid]
+        if len(c["items"]) < before:
+            removed = True
+    if not removed:
+        raise FileNotFoundError(f"未找到可删除的核心库角色：{iid}")
+    _atomic_write_json(CHAR_LIB_PATH, data)
+    return {"ok": True, "deleted_id": iid, "lib": load_char_lib()}
+
+
+def is_custom_char_mode(mode):
+    c = CHARACTERS_MAP.get(mode) or _get_char_preset_map().get(mode)
+    if c is not None:
+        return bool(c.get("is_char_mode", bool((c.get("header") or "").strip())))
+    return False
+
+
+def get_character_header(mode, is_multi=False):
+    c = CHARACTERS_MAP.get(mode) or _get_char_preset_map().get(mode)
+    if c is not None:
+        hdr = (c.get("header") or "").strip()
+        if not hdr:
+            return ""
+        if is_multi:
+            return (c.get("multi_header") or _strip_count_tokens(hdr)).strip()
+        return hdr
+    return ""
+
+
+def _get_char_gender(cid):
+    c = CHARACTERS_MAP.get(cid) or _get_char_preset_map().get(cid) or {}
+    return _infer_char_gender(c) if c else ""
+
+
+def _resolve_person_count_tags(pm, prim_mode="", sec_mode=""):
+    mode = str(pm or "solo").strip().lower()
+    if mode == "multi":
+        pg = _get_char_gender(prim_mode) if prim_mode else ""
+        sg = _get_char_gender(sec_mode) if sec_mode else ""
+        if pg == "male" and sg == "male":
+            return "multiple boys, multiple people"
+        if pg == "male" or sg == "male":
+            return "multiple people, 1boy"
+        return "3girls, multiple girls"
+    return PERSON_MODE_COUNT_TAGS.get(mode, "")
+
+
+def get_composed_character_header(mode, is_multi=False, person_mode="solo", second_char_mode=""):
+    pm = str(person_mode or "solo").strip().lower()
+    if pm not in PERSON_MODE_COUNT_TAGS:
+        pm = "solo"
+    eff_multi = bool(is_multi) or (pm != "solo")
+    sec_mode = str(second_char_mode or "").strip() if eff_multi else ""
+    if not eff_multi and not sec_mode:
+        return get_character_header(mode, is_multi=False)
+
+    if mode == "scenery" and not sec_mode:
+        return get_character_header(mode, is_multi=True)
+
+    prim_hdr = get_character_header(mode, is_multi=True)
+    sec_hdr = get_character_header(sec_mode, is_multi=True) if (sec_mode and sec_mode not in ("scenery", "general")) else ""
+
+    out = []
+    seen = set()
+
+    def _add(tok):
+        s = tok.strip()
+        if not s:
+            return
+        k = s.lower()
+        if k not in seen:
+            seen.add(k)
+            out.append(s)
+
+    # 1. Quality prefix (preserve primary's quality tags or default standard)
+    prim_tokens = [t.strip() for t in prim_hdr.split(",") if t.strip()]
+    qual_tokens = [t for t in prim_tokens if t.lower() in _QUALITY_PREFIX_LOW]
+    if not qual_tokens:
+        qual_tokens = ["masterpiece", "best quality", "newest", "absurdres", "highres"]
+    for qt in qual_tokens:
+        _add(qt)
+
+    # 2. Explicit person count tag (gender-aware in multi mode)
+    cnt_str = _resolve_person_count_tags(pm, mode, sec_mode)
+    if cnt_str:
+        for ct in cnt_str.split(","):
+            _add(ct)
+
+    # 3. Primary character traits (without quality / count tokens)
+    for t in prim_tokens:
+        if t.lower() in _QUALITY_PREFIX_LOW or t.lower() in _COUNT_STRIP_LOW:
+            continue
+        _add(t)
+
+    # 4. Optional second character traits (without quality / count tokens)
+    if sec_hdr:
+        for t in sec_hdr.split(","):
+            s = t.strip()
+            if not s or s.lower() in _QUALITY_PREFIX_LOW or s.lower() in _COUNT_STRIP_LOW:
+                continue
+            _add(s)
+
+    return ", ".join(out)
+
+
+MULTI_PERSON_RE = re.compile(
+    r"(双人|两人|两个人|三人|多人|闺蜜|合影|合照|情侣|和男生|和女生|和男主|和女主|和朋友|和另一个|和她|和他|"
+    r"\b2girls\b|\b3girls\b|\b2boys\b|\bmultiple girls\b|\bmultiple boys\b|\bmultiple people\b|\bcouple\b|\byuri\b)",
+    re.IGNORECASE,
+)
+
+_SOLO_EXTRA_NAMES = "|".join(re.escape(x) for x in _PACK_GUARDS.get("solo_override_names", []) if x)
+SOLO_OVERRIDE_RE = re.compile(
+    r"(改成单人|只要单人|变成单人|单人构图|只要一个人|只有一个人|"
+    + (_SOLO_EXTRA_NAMES + "|" if _SOLO_EXTRA_NAMES else "")
+    + r"去掉另一个|删掉另一个|去掉男生|去掉女生|不要双人|不要多人|\bsolo\b)",
+    re.IGNORECASE,
+)
+
+MULTI_CONFLICT_TAGS = {"2girls", "3girls", "4girls", "1boy", "2boys", "multiple girls", "multiple boys", "multiple people", "couple", "yuri"}
+
+
+def _load_core_styles():
+    if os.path.exists(STYLES_PATH):
+        with open(STYLES_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"styles": [{"id": "none", "name": "纯净无画师词", "tags": "", "tip": ""}]}
+
+
+def load_styles():
+    core = _load_core_styles()
+    return studio_packs.merge_styles_library(core) if studio_packs else core
+
+
+def add_style_item(name, tags, use_case="", tip="", preview_b64="", nsfw=False):
+    name = (name or "").strip()
+    tags = (tags or "").strip()
+    if not name or not tags:
+        raise ValueError("画风名称和画风/画师词条不能为空")
+    data = _load_core_styles()
+    styles = data.setdefault("styles", [])
+    slug = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_")
+    sid = f"style_custom_{slug}_{int(time.time()) % 10000}" if slug else f"style_custom_{int(time.time() * 1000)}"
+    existing = {s.get("id") for s in styles}
+    if sid in existing:
+        sid = f"style_custom_{int(time.time() * 1000)}"
+    prev_url = _save_preview_jpg(preview_b64, STYLE_PREVIEW_DIR, sid, "/style_preview") if preview_b64 else ""
+    new_style = {
+        "id": sid,
+        "name": name,
+        "tags": tags,
+        "use_case": (use_case or "自定义画风配方").strip(),
+        "tip": (tip or "").strip(),
+        "source": "custom_style",
+        "nsfw": bool(nsfw),
+    }
+    if prev_url:
+        new_style["preview"] = prev_url
+    styles.append(new_style)
+    _atomic_write_json(STYLES_PATH, data)
+    return {"ok": True, "item": new_style, "styles": load_styles().get("styles", [])}
+
+
+def update_style_item(style_id, name=None, tags=None, use_case=None, tip=None, preview_b64="", nsfw=None):
+    sid = str(style_id or "").strip()
+    if not sid or sid == "none":
+        raise ValueError("无效的画风 ID")
+    data = _load_core_styles()
+    target = next((s for s in data.get("styles", []) if s.get("id") == sid), None)
+    if not target:
+        raise FileNotFoundError(f"未找到可编辑的核心画风：{sid}")
+    if name is not None and str(name).strip():
+        target["name"] = str(name).strip()
+    if tags is not None:
+        target["tags"] = str(tags).strip()
+    if use_case is not None:
+        target["use_case"] = str(use_case).strip()
+    if tip is not None:
+        target["tip"] = str(tip).strip()
+    if nsfw is not None:
+        target["nsfw"] = bool(nsfw)
+    if preview_b64:
+        pv = _save_preview_jpg(preview_b64, STYLE_PREVIEW_DIR, sid, "/style_preview")
+        if pv:
+            target["preview"] = pv
+    _atomic_write_json(STYLES_PATH, data)
+    return {"ok": True, "item": target, "styles": load_styles().get("styles", [])}
+
+
+def delete_style_item(style_id):
+    sid = str(style_id or "").strip()
+    if not sid or sid == "none":
+        raise ValueError("无法删除内置默认画风")
+    data = _load_core_styles()
+    before = len(data.get("styles", []))
+    data["styles"] = [s for s in data.get("styles", []) if s.get("id") != sid]
+    if len(data["styles"]) == before:
+        raise FileNotFoundError(f"未找到可删除的核心画风：{sid}")
+    _atomic_write_json(STYLES_PATH, data)
+    return {"ok": True, "deleted_id": sid, "styles": load_styles().get("styles", [])}
+
+
+def get_style_tags(style_id):
+    for s in load_styles().get("styles", []):
+        if s["id"] == style_id:
+            return s.get("tags", "")
+    return ""
+
+
+def is_multi_person_request(*texts):
+    # Check latest explicit user instruction first for solo override
+    for t in reversed(texts):
+        if t and SOLO_OVERRIDE_RE.search(t):
+            return False
+    joined = " ".join(t or "" for t in texts)
+    if re.search(r"\b1girl\b", joined, re.IGNORECASE) and re.search(r"\b1boy\b", joined, re.IGNORECASE):
+        return True
+    return bool(MULTI_PERSON_RE.search(joined))
+
+CONFLICT_PATTERNS = re.compile(
+    r"\b(black|brown|blonde|yellow|red|pink|purple|green|blue|orange|grey|gray|white)\s+(hair|eyes)\b"
+    r"|\b(short hair|medium hair|twintails|ponytail|braid|bob cut)\b",
+    re.IGNORECASE,
+)
+
+
+def load_manual_text():
+    if os.path.exists(MANUAL_PATH):
+        try:
+            with open(MANUAL_PATH, "r", encoding="utf-8") as f:
+                return f.read().strip()
+        except Exception:
+            pass
+    return "Output ONLY standard English Danbooru tags separated by commas on ONE single line."
+
+
+def _load_core_wardrobe():
+    if os.path.exists(WARDROBE_PATH):
+        with open(WARDROBE_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"categories": []}
+
+
+def load_wardrobe():
+    core = _load_core_wardrobe()
+    return studio_packs.merge_category_library(core, "wardrobe") if studio_packs else core
+
+
+def _load_core_scene_lib():
+    if os.path.exists(SCENE_LIB_PATH):
+        with open(SCENE_LIB_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"categories": []}
+
+
+def load_scene_lib():
+    core = _load_core_scene_lib()
+    return studio_packs.merge_category_library(core, "scenes") if studio_packs else core
+
+
+_SCENE_TAG_KEEP_RE = re.compile(
+    r"\b(indoors|outdoors|scenery|background|bedroom|bed|sheets|pillow|hotel|bathroom|bath|onsen|hot spring|"
+    r"dungeon|chains|classroom|school|desk|blackboard|chalkboard|library|bookshelf|book|infirmary|curtain|"
+    r"castle|gothic|pillar|arch|balcony|throne|cathedral|stained glass|church|opera|chandelier|carpet|"
+    r"nightclub|club|bar|cocktail|neon|laser|spotlight|street|city|skyline|rooftop|alley|puddle|rain|snow|"
+    r"planetarium|dome|observatory|telescope|armillary|starry sky|milky way|constellation|night sky|moon|moonlight|"
+    r"sunset|sunrise|golden hour|dusk|twilight|blue hour|night|day|sunlight|sunbeams|god rays|window|blinds|"
+    r"light|lighting|lamp|candle|candelabra|lantern|torch|rim light|backlighting|shadows|bokeh|depth of field|"
+    r"fog|mist|steam|haze|clouds|sky|water|ocean|sea|forest|trees|garden|flowers|petals|cherry blossoms|"
+    r"sparkle|dust motes|stardust|lens flare|vignette|reflection|mirror|studio|architecture|room|hall|corridor|stairs|wall|floor)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_scene_tags_only(raw_tags):
+    """Extract environment, lighting, weather, props, and atmosphere tags from a reference tag list."""
+    toks = [t.strip() for t in str(raw_tags or "").replace("\n", ",").split(",") if t.strip()]
+    out, seen = [], set()
+    for t in toks:
+        tl = t.lower()
+        if tl in seen:
+            continue
+        if WD14_APPEARANCE_STRIP.search(t) or CLOTHING_STRIP_RE.search(t):
+            continue
+        if _SCENE_TAG_KEEP_RE.search(t) or tl.endswith(" background") or tl.endswith(" lighting") or tl.endswith(" light"):
+            seen.add(tl)
+            out.append(t)
+    return ", ".join(out)
+
+
+def add_scene_item(cat_id, name, tags, preview_b64="", nsfw=False):
+    data = _load_core_scene_lib()
+    name = (name or "").strip()
+    tags = (tags or "").strip()
+    if not name or not tags:
+        raise ValueError("场景名称和词条不能为空")
+    item_id = f"scene_custom_{int(time.time() * 1000)}"
+    preview_url = ""
+    raw_bytes = _decode_b64_img(preview_b64) if preview_b64 else None
+    if raw_bytes:
+        os.makedirs(SCENE_PREVIEW_DIR, exist_ok=True)
+        im = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        im.thumbnail((480, 672), Image.LANCZOS)
+        dst = os.path.join(SCENE_PREVIEW_DIR, f"{item_id}.jpg")
+        im.save(dst + ".tmp", "JPEG", quality=88, optimize=True)
+        os.replace(dst + ".tmp", dst)
+        preview_url = f"/scene_preview/{item_id}.jpg"
+    target_cat = None
+    for c in data.get("categories", []):
+        if c.get("id") == cat_id or c.get("name") == cat_id:
+            target_cat = c
+            break
+    if target_cat is None:
+        target_cat = {"id": "06_my_scenes", "name": "06_我的收藏场景", "nsfw": False, "items": []}
+        data.setdefault("categories", []).append(target_cat)
+    new_item = {
+        "id": item_id,
+        "name": name,
+        "tags": tags,
+        "source": "custom_scene",
+        "preview": preview_url,
+        "nsfw": bool(nsfw),
+    }
+    target_cat.setdefault("items", []).append(new_item)
+    _atomic_write_json(SCENE_LIB_PATH, data)
+    return {"ok": True, "item": new_item, "scenes": load_scene_lib()}
+
+
+def update_scene_item(item_id, name=None, tags=None, cat_id=None, preview_b64="", nsfw=None):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少场景 ID")
+    data = _load_core_scene_lib()
+    found_cat, found_item = None, None
+    for c in data.get("categories", []):
+        for it in c.get("items", []):
+            if it.get("id") == iid:
+                found_cat, found_item = c, it
+                break
+        if found_item:
+            break
+    if not found_item:
+        raise FileNotFoundError(f"未找到可编辑的核心场景：{iid}")
+    if name is not None and str(name).strip():
+        found_item["name"] = str(name).strip()
+    if tags is not None and str(tags).strip():
+        found_item["tags"] = str(tags).strip()
+    if nsfw is not None:
+        found_item["nsfw"] = bool(nsfw)
+    if preview_b64:
+        pv = _save_preview_jpg(preview_b64, SCENE_PREVIEW_DIR, iid, "/scene_preview")
+        if pv:
+            found_item["preview"] = pv
+    if cat_id and cat_id != found_cat.get("id"):
+        dst_cat = next((c for c in data.get("categories", []) if c.get("id") == cat_id), None)
+        if dst_cat is not None:
+            found_cat["items"] = [x for x in found_cat.get("items", []) if x.get("id") != iid]
+            dst_cat.setdefault("items", []).append(found_item)
+    _atomic_write_json(SCENE_LIB_PATH, data)
+    return {"ok": True, "item": found_item, "scenes": load_scene_lib()}
+
+
+def delete_scene_item(item_id):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少场景 ID")
+    data = _load_core_scene_lib()
+    removed = False
+    for c in data.get("categories", []):
+        before = len(c.get("items", []))
+        c["items"] = [it for it in c.get("items", []) if it.get("id") != iid]
+        if len(c["items"]) < before:
+            removed = True
+    if not removed:
+        raise FileNotFoundError(f"未找到可删除的核心场景：{iid}")
+    _atomic_write_json(SCENE_LIB_PATH, data)
+    return {"ok": True, "deleted_id": iid, "scenes": load_scene_lib()}
+
+
+_WARDROBE_POSE_STRIP_RE = re.compile(
+    r"\b(1girl|solo|1boy|2girls|3girls|2boys|hetero|sex|solo focus|multiple girls|multiple boys|"
+    r"standing|sitting|lying|kneeling|crouching|squatting|leaning|bent over|all fours|on back|on stomach|"
+    r"from behind|from above|from below|from side|high angle|low angle|dutch angle|cowboy shot|upper body|full body|close-up|portrait|"
+    r"looking at viewer|looking away|looking back|looking up|looking down|open mouth|closed eyes|wink|blush|smile|smiling|"
+    r"holding|arms up|hands up|legs up|crossed legs|spread legs|clothes lift|shirt lift|hoodie lift|lifting own clothes)\b"
+    r"|\b\w+\s+background\b",
+    re.IGNORECASE,
+)
+
+
+def _clean_wardrobe_tags(raw_tags):
+    toks = [t.strip() for t in str(raw_tags or "").replace("\n", ",").split(",") if t.strip()]
+    kept = [t for t in toks if not _WARDROBE_POSE_STRIP_RE.search(t)]
+    return ", ".join(kept) if kept else ", ".join(toks)
+
+
+def add_wardrobe_item(cat_id, name, tags, preview_b64=""):
+    name = (name or "").strip()
+    tags = (tags or "").strip()
+    if not name or not tags:
+        raise ValueError("服设名称和标签不能为空")
+    data = _load_core_wardrobe()
+    cats = data.get("categories", [])
+    target = None
+    for c in cats:
+        if c["id"] == cat_id or c["name"] == cat_id:
+            target = c
+            break
+    if target is None:
+        target = {"id": cat_id, "name": cat_id, "multi": ("外搭" in cat_id or "袜" in cat_id or "配饰" in cat_id), "items": []}
+        cats.append(target)
+    item_id = f"custom_{int(time.time()*1000)}"
+    cleaned_tags = _clean_wardrobe_tags(tags)
+    new_item = {"id": item_id, "name": name, "tags": cleaned_tags, "source": "manual"}
+    if preview_b64:
+        pv = _save_preview_jpg(preview_b64, WARDROBE_PREVIEW_DIR, item_id, "/wardrobe_preview")
+        if pv:
+            new_item["preview"] = pv
+    target["items"].append(new_item)
+    _atomic_write_json(WARDROBE_PATH, data)
+    wb = load_wardrobe()
+    return {"ok": True, "item": new_item, "categories": wb.get("categories", []), "wardrobe": wb}
+
+
+def update_wardrobe_item(item_id, name=None, tags=None, cat_id=None, preview_b64=""):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少服设 ID")
+    data = _load_core_wardrobe()
+    found_cat, found_item = None, None
+    for c in data.get("categories", []):
+        for it in c.get("items", []):
+            if it.get("id") == iid:
+                found_cat, found_item = c, it
+                break
+        if found_item:
+            break
+    if not found_item:
+        raise FileNotFoundError(f"未找到可编辑的核心服设：{iid}")
+    if name is not None and str(name).strip():
+        found_item["name"] = str(name).strip()
+    if tags is not None and str(tags).strip():
+        found_item["tags"] = _clean_wardrobe_tags(tags)
+    if preview_b64:
+        pv = _save_preview_jpg(preview_b64, WARDROBE_PREVIEW_DIR, iid, "/wardrobe_preview")
+        if pv:
+            found_item["preview"] = pv
+    if cat_id and cat_id != found_cat.get("id"):
+        dst_cat = next((c for c in data.get("categories", []) if c.get("id") == cat_id), None)
+        if dst_cat is not None:
+            found_cat["items"] = [x for x in found_cat.get("items", []) if x.get("id") != iid]
+            dst_cat.setdefault("items", []).append(found_item)
+    _atomic_write_json(WARDROBE_PATH, data)
+    wb = load_wardrobe()
+    return {"ok": True, "item": found_item, "categories": wb.get("categories", []), "wardrobe": wb}
+
+
+def delete_wardrobe_item(item_id):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少服设 ID")
+    data = _load_core_wardrobe()
+    removed = False
+    for c in data.get("categories", []):
+        before = len(c.get("items", []))
+        c["items"] = [it for it in c.get("items", []) if it.get("id") != iid]
+        if len(c["items"]) < before:
+            removed = True
+    if not removed:
+        raise FileNotFoundError(f"未找到可删除的核心服设：{iid}")
+    _atomic_write_json(WARDROBE_PATH, data)
+    wb = load_wardrobe()
+    return {"ok": True, "deleted_id": iid, "categories": wb.get("categories", []), "wardrobe": wb}
+
+
+POSE_TAG_KEEP_RE = re.compile(
+    r"\b(full body|cowboy shot|upper body|portrait|close-up|wide shot|dutch angle|foreshortening|perspective|"
+    r"from above|from below|from behind|from side|high angle|low angle|profile|back|"
+    r"standing|sitting|lying|kneeling|crouching|squatting|leaning|leaning forward|leaning back|arched back|"
+    r"on back|on stomach|on side|wariza|seiza|indian style|crossed legs|legs together|legs apart|legs up|"
+    r"knees up|knees to chest|hugging own legs|bent knees|all fours|contrapposto|tiptoes|floating|jumping|walking|running|"
+    r"looking at viewer|looking away|looking back|looking up|looking down|looking to the side|glancing|eye contact|"
+    r"head tilt|head rest|chin rest|finger to chin|finger to mouth|finger to cheek|finger to lips|shushing|index finger raised|"
+    r"hand on hip|hands on hips|arms behind back|arms behind head|hand to own mouth|hand to own cheek|hand on own chest|hand on own face|"
+    r"arms up|hand up|reaching|outstretched|peace sign|v|v over eye|double v|pointing|thumbs up|heart hands|salute|"
+    r"wink|one eye closed|closed eyes|half-closed eyes|jitome|narrowed eyes|"
+    r"hair tucking|tucking hair|hand in own hair|holding skirt|lifting skirt|holding|arms on table|crossed arms|clasped hands|hand to own chin|"
+    r"smile|gentle smile|grin|smug|smirk|blush|shy|parted lips|open mouth|closed mouth|pout|frown|expressionless|serious|sleepy|seductive smile|"
+    r"tongue|tongue out|sticking tongue out|heart-shaped pupils|"
+    r"1boy|2girls|2boys|couple|solo focus|male focus|faceless|faceless male|faceless female|head out of frame|out of frame|"
+    r"pov|pov hands|against wall|hand on wall|hands on wall|bent over|grabbing|trembling|sweat)\b",
+    re.IGNORECASE,
+)
+
+
+
+# ── RuiC-PoseAtlas 3D Multi-Angle Index & Thumbnails ──
+POSE_ATLAS_DIR = os.path.join(BASE_DIR, "pose_atlas")
+POSE_ATLAS_THUMBS_DIR = os.path.join(POSE_ATLAS_DIR, "thumbs")
+POSE_ATLAS_INDEX_FILE = os.path.join(POSE_ATLAS_DIR, "poses.json")
+_POSE_ATLAS_CACHE = None
+
+def load_pose_atlas_index():
+    global _POSE_ATLAS_CACHE
+    if _POSE_ATLAS_CACHE is not None:
+        return _POSE_ATLAS_CACHE
+    if not os.path.isfile(POSE_ATLAS_INDEX_FILE):
+        return {"groups": [], "poses": [], "total_views": 0}
+    try:
+        with open(POSE_ATLAS_INDEX_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        for p in data.get("poses", []):
+            for v in (p.get("variants") or p.get("views") or []):
+                th = v.get("thumb") or ""
+                if th:
+                    v["thumb_url"] = f"/api/pose_atlas/thumb/{os.path.basename(th)}"
+        _POSE_ATLAS_CACHE = data
+        return data
+    except Exception as e:
+        return {"groups": [], "poses": [], "error": str(e)}
+
+def get_pose_atlas_thumb_path(name):
+    safe = os.path.basename(urllib.parse.unquote(name or ""))
+    p = os.path.join(POSE_ATLAS_THUMBS_DIR, safe)
+    return p if os.path.isfile(p) else ""
+
+def _refresh_comfy_caps(force=False):
+    now = time.time()
+    if not force and (now - _COMFY_CAPS_CACHE["ts"]) < 30.0:
+        return _COMFY_CAPS_CACHE
+    loras = None
+    ckpts = None
+    nodes = dict(_COMFY_CAPS_CACHE.get("nodes") or {})
+    try:
+        with _urlopen_local(f"{COMFY_URL}/object_info/CheckpointLoaderSimple", timeout=2.5) as r:
+            cinfo = json.loads(r.read().decode("utf-8"))
+        creq = cinfo.get("CheckpointLoaderSimple", {}).get("input", {}).get("required", {})
+        cn = creq.get("ckpt_name", [])
+        if isinstance(cn, list) and cn and isinstance(cn[0], list):
+            ckpts = [str(x) for x in cn[0]]
+    except Exception:
+        pass
+    try:
+        with _urlopen_local(f"{COMFY_URL}/object_info/LoraLoader", timeout=2.5) as r:
+            info = json.loads(r.read().decode("utf-8"))
+        req_in = info.get("LoraLoader", {}).get("input", {}).get("required", {})
+        ln = req_in.get("lora_name", [])
+        if isinstance(ln, list) and ln and isinstance(ln[0], list):
+            loras = set(str(x) for x in ln[0]) | {os.path.basename(str(x)) for x in ln[0]}
+    except Exception:
+        pass
+    for node_cls in (
+        "FaceDetailer", "UltralyticsDetectorProvider", "DWPreprocessor", "DepthAnythingPreprocessor",
+        "AnimaLLLiteApply", "ModelPatchLoader",
+        "CreateHookLora", "CreateHookLoraModelOnly", "SetClipHooks",
+        "PairConditioningSetProperties", "PairConditioningSetPropertiesAndCombine",
+    ):
+        try:
+            with _urlopen_local(f"{COMFY_URL}/object_info/{node_cls}", timeout=2.0) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            nodes[node_cls] = node_cls in d
+        except Exception:
+            nodes.setdefault(node_cls, False)
+    unets = None
+    try:
+        with _urlopen_local(f"{COMFY_URL}/object_info/UNETLoader", timeout=2.5) as r:
+            uinfo = json.loads(r.read().decode("utf-8"))
+        ureq = uinfo.get("UNETLoader", {}).get("input", {}).get("required", {})
+        un = ureq.get("unet_name", [])
+        if isinstance(un, list) and un and isinstance(un[0], list):
+            unets = [str(x) for x in un[0]]
+    except Exception:
+        pass
+    _COMFY_CAPS_CACHE["ts"] = now
+    if loras is not None:
+        _COMFY_CAPS_CACHE["loras"] = loras
+    if ckpts is not None:
+        _COMFY_CAPS_CACHE["checkpoints"] = ckpts
+    if unets is not None:
+        _COMFY_CAPS_CACHE["unets"] = unets
+    _COMFY_CAPS_CACHE["nodes"] = nodes
+    return _COMFY_CAPS_CACHE
+
+
+def _is_anima_checkpoint(ckpt_name):
+    low = str(ckpt_name or "").lower()
+    return "anima" in low
+
+
+def _anima_aux_ready():
+    te_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "text_encoders", ANIMA_QWEN3_TE_NAME)) or os.path.isfile(os.path.join(COMFY_ROOT, "models", "clip", ANIMA_QWEN3_TE_NAME))
+    vae_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "vae", ANIMA_VAE_NAME))
+    return te_ok and vae_ok
+
+
+def _get_available_checkpoints():
+    caps = _refresh_comfy_caps()
+    out = []
+    ckpts = caps.get("checkpoints")
+    if ckpts:
+        out.extend(list(ckpts))
+    else:
+        ckpt_dir = os.path.join(COMFY_ROOT, "models", "checkpoints")
+        if os.path.isdir(ckpt_dir):
+            out.extend(sorted(
+                f for f in os.listdir(ckpt_dir)
+                if f.lower().endswith((".safetensors", ".ckpt"))
+            ))
+    # Also surface locally installed Anima 2.9B DiT models from diffusion_models/ when TE+VAE are ready
+    if _anima_aux_ready():
+        unets = caps.get("unets")
+        if unets is None:
+            dm_dir = os.path.join(COMFY_ROOT, "models", "diffusion_models")
+            unets = sorted(
+                f for f in os.listdir(dm_dir)
+                if f.lower().endswith(".safetensors")
+            ) if os.path.isdir(dm_dir) else []
+        for u in unets:
+            if _is_anima_checkpoint(u) and u not in out:
+                out.append(u)
+    if not out and CHECKPOINT_NAME:
+        out.append(CHECKPOINT_NAME)
+    return out
+
+def _lora_file_exists_local(lora_name):
+    if not lora_name:
+        return False
+    ln = str(lora_name).strip()
+    if not ln:
+        return False
+    base = os.path.join(COMFY_ROOT, "models", "loras")
+    if os.path.isfile(os.path.join(base, ln)) or os.path.isfile(os.path.join(base, os.path.basename(ln))):
+        return True
+    caps = _refresh_comfy_caps()
+    comfy_loras = caps.get("loras")
+    if comfy_loras is not None:
+        return (ln in comfy_loras) or (os.path.basename(ln) in comfy_loras)
+    return False
+
+def _is_vpred_checkpoint(ckpt_name):
+    if PREDICTION_TYPE in ("v_prediction", "vpred", "v-pred"):
+        return True
+    if PREDICTION_TYPE in ("eps", "epsilon"):
+        return False
+    low = str(ckpt_name or "").lower()
+    return any(tok in low for tok in ("vpred", "v-pred", "v_pred"))
+
+def _pick_ollama_model(requested, avail):
+    if not avail:
+        return requested
+    if any(m == requested or m.startswith(requested) for m in avail):
+        return requested
+    for pref in ("gemma3:12b", "qwen2.5vl:7b", "qwen2.5:7b", "qwen2.5:3b"):
+        if any(m == pref or m.startswith(pref) for m in avail):
+            return pref
+    return avail[0]
+
+
+def _load_core_pose_lib():
+    if os.path.exists(POSE_LIB_PATH):
+        with open(POSE_LIB_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {"categories": []}
+
+
+def load_pose_lib():
+    core = _load_core_pose_lib()
+    return studio_packs.merge_category_library(core, "poses") if studio_packs else core
+
+
+def extract_pose_tags_only(raw_tags):
+    parts = [p.strip() for p in (raw_tags or "").split(",") if p.strip()]
+    kept = []
+    seen = set()
+    for p in parts:
+        pl = p.lower()
+        if pl in seen:
+            continue
+        if POSE_TAG_KEEP_RE.search(pl):
+            seen.add(pl)
+            kept.append(p)
+    return ", ".join(kept)
+
+
+def extract_dwpose_skeleton_bytes(img_bytes):
+    """Run ComfyUI DWPreprocessor on raw image bytes and return DWPose skeleton PNG bytes.
+    Automatically falls back to bbox_detector='None' if yolox_l.onnx returns a blank black image
+    (common on stylized anime portraits or framed illustrations).
+    """
+    os.makedirs(COMFY_INPUT_DIR, exist_ok=True)
+    tmp_name = f"web8199_dwpose_in_{int(time.time()*1000)}.png"
+    tmp_path = os.path.join(COMFY_INPUT_DIR, tmp_name)
+    im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    im.save(tmp_path, "PNG")
+    last_bytes = None
+    for bbox_det in ("yolox_l.onnx", "None"):
+        wf = {
+            "1": {"class_type": "LoadImage", "inputs": {"image": tmp_name}},
+            "2": {
+                "class_type": "DWPreprocessor",
+                "inputs": {
+                    "image": ["1", 0],
+                    "detect_hand": "enable",
+                    "detect_body": "enable",
+                    "detect_face": "enable",
+                    "resolution": 768,
+                    "bbox_detector": bbox_det,
+                    "pose_estimator": "dw-ll_ucoco_384.onnx",
+                },
+            },
+            "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0], "filename_prefix": "web8199_dwpose_tmp"}},
+        }
+        req = urllib.request.Request(
+            f"{COMFY_URL}/prompt",
+            data=json.dumps({"prompt": wf}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with _urlopen_local(req, timeout=20) as r:
+            pid = json.loads(r.read().decode("utf-8"))["prompt_id"]
+        deadline = time.time() + 45
+        got_bytes = None
+        while time.time() < deadline:
+            time.sleep(0.4)
+            with _urlopen_local(f"{COMFY_URL}/history/{pid}", timeout=10) as r:
+                hist = json.loads(r.read().decode("utf-8"))
+            if pid in hist:
+                outs = hist[pid].get("outputs", {})
+                for node_out in outs.values():
+                    if node_out.get("images"):
+                        ii = node_out["images"][0]
+                        qs = urllib.parse.urlencode({
+                            "filename": ii["filename"],
+                            "subfolder": ii.get("subfolder", ""),
+                            "type": ii.get("type", "output"),
+                        })
+                        with _urlopen_local(f"{COMFY_URL}/view?{qs}", timeout=20) as ir:
+                            got_bytes = ir.read()
+                        break
+                break
+        if got_bytes:
+            last_bytes = got_bytes
+            try:
+                arr = np.array(Image.open(io.BytesIO(got_bytes)).convert("RGB"))
+                if int(arr.max()) >= 20:
+                    return got_bytes
+            except Exception:
+                return got_bytes
+    if last_bytes is not None:
+        return last_bytes
+    raise RuntimeError("DWPose 未返回骨架图")
+
+
+def add_pose_item(cat_id, name, tags, preview_b64="", extract_skeleton=True):
+    data = _load_core_pose_lib()
+    cats = data.get("categories", [])
+    target = None
+    for c in cats:
+        if c["id"] == cat_id or c["name"] == cat_id:
+            target = c
+            break
+    if target is None:
+        target = {"id": cat_id, "name": cat_id, "multi": ("镜头" in cat_id or "叠层" in cat_id), "items": []}
+        cats.append(target)
+    item_id = f"pose_custom_{int(time.time()*1000)}"
+    item = {"id": item_id, "name": name.strip(), "tags": tags.strip(), "source": "custom_pose"}
+    skel_ok = False
+    if preview_b64:
+        img_bytes = _decode_b64_img(preview_b64)
+        if img_bytes:
+            os.makedirs(POSE_PREVIEW_DIR, exist_ok=True)
+            im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+            im.thumbnail((480, 640), Image.LANCZOS)
+            prev_fname = f"{item_id}.jpg"
+            im.save(os.path.join(POSE_PREVIEW_DIR, prev_fname), "JPEG", quality=90)
+            item["preview"] = f"/pose_preview/{prev_fname}"
+            if extract_skeleton:
+                try:
+                    os.makedirs(POSE_SKELETON_DIR, exist_ok=True)
+                    skel_bytes = extract_dwpose_skeleton_bytes(img_bytes)
+                    skel_fname = f"{item_id}_dwpose.png"
+                    with open(os.path.join(POSE_SKELETON_DIR, skel_fname), "wb") as sf:
+                        sf.write(skel_bytes)
+                    item["skeleton"] = f"/pose_skeleton/{skel_fname}"
+                    item["skeleton_file"] = skel_fname
+                    skel_ok = True
+                except Exception:
+                    pass
+    target["items"].append(item)
+    _atomic_write_json(POSE_LIB_PATH, data)
+    return {"pose_lib": load_pose_lib(), "item": item, "skeleton_extracted": skel_ok}
+
+
+def update_pose_item(item_id, name=None, tags=None, cat_id=None, preview_b64=""):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少姿势 ID")
+    data = _load_core_pose_lib()
+    found_cat, found_item = None, None
+    for c in data.get("categories", []):
+        for it in c.get("items", []):
+            if it.get("id") == iid:
+                found_cat, found_item = c, it
+                break
+        if found_item:
+            break
+    if not found_item:
+        raise FileNotFoundError(f"未找到可编辑的核心姿势：{iid}")
+    if name is not None and str(name).strip():
+        found_item["name"] = str(name).strip()
+    if tags is not None and str(tags).strip():
+        found_item["tags"] = str(tags).strip()
+    if preview_b64:
+        pv = _save_preview_jpg(preview_b64, POSE_PREVIEW_DIR, iid, "/pose_preview", max_size=(480, 640))
+        if pv:
+            found_item["preview"] = pv
+    if cat_id and cat_id != found_cat.get("id"):
+        dst_cat = next((c for c in data.get("categories", []) if c.get("id") == cat_id), None)
+        if dst_cat is not None:
+            found_cat["items"] = [x for x in found_cat.get("items", []) if x.get("id") != iid]
+            dst_cat.setdefault("items", []).append(found_item)
+    _atomic_write_json(POSE_LIB_PATH, data)
+    return {"ok": True, "item": found_item, "pose_lib": load_pose_lib()}
+
+
+def delete_pose_item(item_id):
+    iid = str(item_id or "").strip()
+    if not iid:
+        raise ValueError("缺少姿势 ID")
+    data = _load_core_pose_lib()
+    removed = False
+    for c in data.get("categories", []):
+        before = len(c.get("items", []))
+        c["items"] = [it for it in c.get("items", []) if it.get("id") != iid]
+        if len(c["items"]) < before:
+            removed = True
+    if not removed:
+        raise FileNotFoundError(f"未找到可删除的核心姿势：{iid}")
+    _atomic_write_json(POSE_LIB_PATH, data)
+    return {"ok": True, "deleted_id": iid, "pose_lib": load_pose_lib()}
+
+
+def build_studio_api_schema():
+    """Self-describing REST API & Pack schema for scripts and external AI Agents."""
+    return {
+        "name": "Anime Prompt Studio API",
+        "version": APP_VERSION,
+        "base_url": f"http://127.0.0.1:{PORT}",
+        "mcp_server": "studio_mcp.py",
+        "diy_guide": "AI_DIY_GUIDE.md",
+        "endpoints": [
+            {"method": "GET", "path": "/api/health", "desc": "Check ComfyUI / Ollama / Camie / library counts"},
+            {"method": "GET", "path": "/api/schema", "desc": "Return this self-describing API & pack specification"},
+            {"method": "GET", "path": "/api/loras", "desc": "List local LoRA files under ComfyUI/models/loras/"},
+            {"method": "GET", "path": "/api/char_presets", "desc": "List core characters and character preset library"},
+            {"method": "POST", "path": "/api/char_presets/extract_appearance", "body": {"image_b64": "data:image/..."}, "desc": "Extract pure appearance tags + gender from portrait"},
+            {"method": "POST", "path": "/api/char_presets/add", "body": {"cat_id": "07_自定义收藏角色", "name": "...", "tags": "1girl, solo, ...", "lora_name": "", "extra_neg": "", "gender": "female", "preview_b64": ""}, "desc": "Add custom character preset"},
+            {"method": "POST", "path": "/api/char_presets/update", "body": {"id": "char_...", "name": "...", "tags": "...", "lora_name": "", "extra_neg": "", "gender": "", "preview_b64": ""}, "desc": "Update custom character preset"},
+            {"method": "POST", "path": "/api/char_presets/delete", "body": {"id": "char_..."}, "desc": "Delete custom character preset"},
+            {"method": "GET", "path": "/api/wardrobe", "desc": "List wardrobe & accessory categories"},
+            {"method": "POST", "path": "/api/wardrobe/extract_tags", "body": {"image_b64": "data:image/..."}, "desc": "Extract pure outfit tags from reference image"},
+            {"method": "POST", "path": "/api/wardrobe/add", "body": {"cat_id": "01_泳装", "name": "...", "tags": "...", "preview_b64": ""}, "desc": "Add custom wardrobe item"},
+            {"method": "POST", "path": "/api/wardrobe/update", "body": {"id": "custom_...", "name": "...", "tags": "...", "cat_id": "", "preview_b64": ""}, "desc": "Update custom wardrobe item"},
+            {"method": "POST", "path": "/api/wardrobe/delete", "body": {"id": "custom_..."}, "desc": "Delete custom wardrobe item"},
+            {"method": "GET", "path": "/api/poses", "desc": "List poses & DWPose skeleton library"},
+            {"method": "POST", "path": "/api/poses/add", "body": {"cat_id": "06_我的收藏姿势", "name": "...", "tags": "...", "preview_b64": "", "extract_skeleton": True}, "desc": "Add pose + optional DWPose skeleton"},
+            {"method": "POST", "path": "/api/poses/update", "body": {"id": "pose_custom_...", "name": "...", "tags": "...", "preview_b64": ""}, "desc": "Update custom pose"},
+            {"method": "POST", "path": "/api/poses/delete", "body": {"id": "pose_custom_..."}, "desc": "Delete custom pose"},
+            {"method": "GET", "path": "/api/scenes", "desc": "List scene & lighting library"},
+            {"method": "POST", "path": "/api/scenes/add", "body": {"cat_id": "06_my_scenes", "name": "...", "tags": "...", "preview_b64": ""}, "desc": "Add custom scene"},
+            {"method": "POST", "path": "/api/scenes/update", "body": {"id": "scene_custom_...", "name": "...", "tags": "...", "preview_b64": ""}, "desc": "Update custom scene"},
+            {"method": "POST", "path": "/api/scenes/delete", "body": {"id": "scene_custom_..."}, "desc": "Delete custom scene"},
+            {"method": "GET", "path": "/api/styles", "desc": "List style / artist recipes"},
+            {"method": "POST", "path": "/api/styles/add", "body": {"name": "...", "tags": "...", "use_case": "...", "tip": "...", "preview_b64": ""}, "desc": "Add custom style recipe"},
+            {"method": "POST", "path": "/api/styles/update", "body": {"id": "style_custom_...", "name": "...", "tags": "...", "use_case": "...", "tip": "...", "preview_b64": ""}, "desc": "Update custom style recipe"},
+            {"method": "POST", "path": "/api/styles/delete", "body": {"id": "style_custom_..."}, "desc": "Delete custom style recipe"},
+            {"method": "POST", "path": "/api/sync_prompt", "body": {"mode": "general", "wardrobe_tags": "", "style_preset": "none", "scene_tags": "", "person_mode": "solo"}, "desc": "Zero-AI instant prompt assembly"},
+            {"method": "POST", "path": "/api/comfy/generate", "body": {"positive": "...", "negative": "", "width": 832, "height": 1216, "quality": "draft", "mode": "general"}, "desc": "Render image via local ComfyUI"},
+            {"method": "POST", "path": "/api/preview/bind", "body": {"kind": "char|wardrobe|style|modifier", "item_id": "...", "filename": "..."}, "desc": "Bind rendered image as asset preview thumbnail"},
+            {"method": "GET", "path": "/api/packs/list", "desc": "List installed extension packs / DLCs"},
+            {"method": "GET", "path": "/api/packs/community", "desc": "Browse SFW community extension pack registry (local + remote GitHub)"},
+            {"method": "POST", "path": "/api/packs/import", "desc": "Install .zip extension pack into packs/<pack_id>/"},
+            {"method": "POST", "path": "/api/packs/install_remote", "body": {"download_url": "https://...", "sha256": ""}, "desc": "Securely download, SHA-256 verify, and install a community pack"},
+            {"method": "POST", "path": "/api/packs/export", "body": {"pack_id": "my_pack", "name": "...", "version": "1.0.0", "preview_only": False, "sfw_only": False, "strip_local_paths": False}, "desc": "Export custom assets (+ previews/skeletons) as portable .zip"},
+            {"method": "POST", "path": "/api/packs/prepare_submit", "body": {"pack_id": "my_pack", "name": "...", "version": "1.0.0", "author": "", "repo": ""}, "desc": "Prepare SFW-sanitized community submission summary & pre-filled GitHub Issue URL"},
+            {"method": "POST", "path": "/api/packs/toggle", "body": {"pack_id": "...", "enabled": True}, "desc": "Enable or disable a pack with hot-reload"},
+        ],
+        "pack_manifest_example": {
+            "id": "my_custom_pack",
+            "name": "My Custom Pack",
+            "version": "1.0.0",
+            "author": "Creator",
+            "description": "Custom characters, outfits, poses and style recipes",
+            "official_dlc": False,
+            "enabled": True,
+            "priority": 120,
+            "enables_nsfw_filter": False,
+            "libraries": {
+                "char_presets": "char_presets_ext.json",
+                "wardrobe": "wardrobe_ext.json",
+                "poses": "poses_ext.json",
+                "scenes": "scenes_ext.json",
+                "styles": "styles_ext.json",
+            },
+        },
+    }
+
+
+def _check_ollama_alive():
+    try:
+        with _urlopen_local(f"{OLLAMA_URL}/api/tags", timeout=2) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def get_available_models():
+    try:
+        with _urlopen_local(f"{OLLAMA_URL}/api/tags", timeout=3) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        return [m["name"] for m in data.get("models", [])]
+    except Exception:
+        return []
+
+
+def get_all_style_tags_lower():
+    out = set()
+    for s in load_styles().get("styles", []):
+        for t in s.get("tags", "").split(","):
+            t = t.strip().lower()
+            if t:
+                out.add(t)
+    return out
+
+
+_STRIP_PROTECT_GENERIC_LOW = {
+    "pov", "pov hands", "head out of frame", "out of frame",
+    "faceless", "faceless male", "dark-skinned male", "muscular male",
+    "tall male", "slender male", "mature male", "broad shoulders",
+    "fat man", "older man", "handsome", "bishounen", "glasses",
+    "tanned", "hood", "mask", "earring", "earrings", "stubble",
+    "facial hair", "pale skin", "sharp eyes", "messy hair",
+    "narrow eyes", "mole under eye", "undercut",
+}
+
+
+_SPATIAL_ANCHOR_LOW = {
+    "girl on left", "girl on right",
+    "boy on left", "boy on right",
+    "girl in foreground", "girl in background",
+    "boy in foreground", "boy in background",
+    "closer to viewer", "standing behind", "behind her",
+    "foreground and background depth",
+    "second character on left", "second character on right",
+    "second character in front", "second character behind",
+}
+
+
+def _extract_side_and_notes(second_char_extra="", second_char_side=""):
+    """Extract normalized spatial mode ('left'|'right'|'front'|'back'|'') and clean extra note tokens."""
+    side = str(second_char_side or "").strip().lower()
+    if side not in ("left", "right", "front", "back"):
+        side = ""
+    notes = []
+    seen_n = set()
+    for raw_tok in str(second_char_extra or "").split(","):
+        tok = raw_tok.strip(" `\"'.")
+        if not tok:
+            continue
+        low = tok.lower()
+        if low == "second character on left":
+            if not side:
+                side = "left"
+            continue
+        if low == "second character on right":
+            if not side:
+                side = "right"
+            continue
+        if low == "second character behind":
+            if not side:
+                side = "front"
+            continue
+        if low == "second character in front":
+            if not side:
+                side = "back"
+            continue
+        if low in _SPATIAL_ANCHOR_LOW:
+            continue
+        if low not in seen_n:
+            seen_n.add(low)
+            notes.append(tok)
+    return side, notes
+
+
+def strip_fixed_parts(full_prompt, style_preset, strip_counts=False, prev_modes=None):
+    preset_map = _get_char_preset_map()
+    prev_set = {str(m or "").strip() for m in (prev_modes or []) if str(m or "").strip()}
+    header_low = set()
+    for c in list(CHARACTERS_LIST) + list(preset_map.values()):
+        cid = str(c.get("id") or "").strip()
+        is_prev = cid in prev_set
+        for h in (c.get("header") or "", c.get("multi_header") or ""):
+            for t in h.split(","):
+                tl = t.strip().lower()
+                if not tl:
+                    continue
+                if (not is_prev) and (tl in _STRIP_PROTECT_GENERIC_LOW):
+                    continue
+                header_low.add(tl)
+    if strip_counts:
+        header_low.update(_COUNT_STRIP_LOW)
+        header_low.update(_SPATIAL_ANCHOR_LOW)
+    all_style_low = get_all_style_tags_lower()
+    body = []
+    for t in full_prompt.split(","):
+        s = t.strip()
+        if not s:
+            continue
+        if s.lower() in header_low or s.lower() in all_style_low:
+            continue
+        body.append(s)
+    return ", ".join(body)
+
+
+def _char_traits_tokens(char_id):
+    cid = str(char_id or "").strip()
+    if not cid or cid in ("scenery", "general"):
+        return []
+    raw_hdr = get_character_header(cid, is_multi=True)
+    return [
+        t.strip() for t in raw_hdr.split(",")
+        if t.strip() and t.strip().lower() not in _QUALITY_PREFIX_LOW and t.strip().lower() not in _COUNT_STRIP_LOW
+    ]
+
+
+def _clean_wardrobe_list(w_str, char_id="", style_low=None):
+    style_low = style_low or set()
+    out = []
+    local_seen = set()
+    w_s = str(w_str or "").strip()
+    if not w_s:
+        return out
+    if char_id and char_id in _get_char_preset_map() and "alternate costume" not in w_s.lower():
+        out.append("alternate costume")
+        local_seen.add("alternate costume")
+    for wt in w_s.split(","):
+        wt = wt.strip(" `\"'.")
+        if not wt:
+            continue
+        k = wt.lower()
+        if k not in local_seen and k not in style_low:
+            local_seen.add(k)
+            out.append(wt)
+    return out
+
+
+def clean_and_assemble(
+    raw, mode, style_preset, wardrobe_tags="", is_multi=False,
+    person_mode="solo", second_char_mode="", second_wardrobe_tags="", second_char_extra="",
+    second_char_side="", strip_raw_clothing=True,
+):
+    raw = raw.replace("\n", ", ").strip(" ,`\"'")
+    tags = []
+    seen = set()
+    pm = str(person_mode or "solo").strip().lower()
+    if pm not in PERSON_MODE_COUNT_TAGS:
+        pm = "solo"
+    eff_multi = bool(is_multi) or (pm != "solo")
+    sec_mode = str(second_char_mode or "").strip() if eff_multi else ""
+    if sec_mode == mode or sec_mode in ("scenery", "general"):
+        sec_mode = ""
+    sec_w_str = str(second_wardrobe_tags or "").strip() if eff_multi else ""
+    eff_side, sec_notes = _extract_side_and_notes(second_char_extra if eff_multi else "", second_char_side if eff_multi else "")
+    active_hdr = get_composed_character_header(mode, is_multi=eff_multi, person_mode=pm, second_char_mode=sec_mode)
+    header_low = {t.strip().lower() for t in active_hdr.split(",") if t.strip()}
+    style_str = get_style_tags(style_preset)
+    style_low = {t.strip().lower() for t in style_str.split(",") if t.strip()}
+    is_char_mode = is_custom_char_mode(mode) or bool(sec_mode)
+
+    has_wardrobe = bool(wardrobe_tags.strip()) and mode != "scenery"
+    wardrobe_out = _clean_wardrobe_list(wardrobe_tags, mode, style_low) if has_wardrobe else []
+
+    sec_w_out = _clean_wardrobe_list(sec_w_str, sec_mode, style_low) if (eff_multi and sec_w_str) else []
+    sec_notes_out = []
+    _sn_seen = {x.lower() for x in sec_w_out}
+    for st_tok in sec_notes:
+        k = st_tok.lower()
+        if k not in _sn_seen and k not in style_low:
+            _sn_seen.add(k)
+            sec_notes_out.append(st_tok)
+    sec_block_out = sec_w_out + sec_notes_out
+
+    use_dual_spatial = (
+        eff_multi
+        and pm in ("duo_ff", "duo_fm")
+        and (bool(wardrobe_out) or bool(sec_block_out) or bool(eff_side) or bool(sec_mode))
+    )
+
+    if not use_dual_spatial:
+        for t in wardrobe_out:
+            seen.add(t.lower())
+        for t in sec_block_out:
+            seen.add(t.lower())
+    else:
+        for t in wardrobe_out + sec_block_out:
+            seen.add(t.lower())
+
+    bg_count = 0
+    for t in raw.split(","):
+        t = t.strip(" `\"'.")
+        if not t or re.search(r"[\u4e00-\u9fff]", t):
+            continue
+        if eff_multi and t.lower() in ("solo", "1girl", "1boy"):
+            continue
+        if pm != "solo" and t.lower() in _COUNT_STRIP_LOW:
+            continue
+        if use_dual_spatial and t.lower() in _SPATIAL_ANCHOR_LOW:
+            continue
+        if (not eff_multi) and is_char_mode:
+            _tl_c = t.lower()
+            if _get_char_gender(mode) == "male":
+                if _tl_c in (MULTI_CONFLICT_TAGS - {"1boy"}) or _tl_c == "1girl":
+                    continue
+            elif _tl_c in MULTI_CONFLICT_TAGS:
+                continue
+        if is_char_mode and (t.lower() in header_low or (not sec_mode and not sec_notes_out and CONFLICT_PATTERNS.search(t))):
+            continue
+        if strip_raw_clothing and (has_wardrobe or bool(sec_w_str)) and CLOTHING_STRIP_RE.search(t):
+            continue
+        key = t.lower()
+        if key.endswith(" background"):
+            bg_count += 1
+            if bg_count > 2:
+                continue
+        if key not in seen and key not in style_low:
+            seen.add(key)
+            tags.append(t)
+
+    # Strip conflicting mild-smile / direct-gaze tags from base poses when explicit negative/dark/tongue/averted expression is active
+    _all_active_low = ", ".join(wardrobe_out + sec_block_out + tags).lower()
+    _anti_smile_list = [
+        "tongue out", "sticking tongue out",
+        "disgusted", "contempt", "shaded face", "gloom (expression)",
+        "frown", "grimace", "scowl", "pout", "puffed cheeks",
+        "annoyed", "tearing up", "expressionless", "calm cool expression",
+        "yandere", "straight mouth", "biting lip",
+    ] + list(_PACK_GUARDS.get("anti_smile_keywords", []))
+    if any(k in _all_active_low for k in _anti_smile_list):
+        _TONGUE_CONFLICT_RE = re.compile(
+            r"^\(?\s*(?:closed mouth|parted lips|gentle smile|soft smile|subtle gentle smile|"
+            r"playful smile|gentle playful smile|shy smile|slight shy smile|relaxed smile|"
+            r"cheerful smile|thoughtful gentle smile|seductive smile|smile|biting lip|pout|"
+            r"serene expression|calm expression|calm cool expression|soft expression)"
+            r"(?::[\d.]+)?\s*\)?$",
+            re.IGNORECASE,
+        )
+        tags = [t for t in tags if not _TONGUE_CONFLICT_RE.match(t.strip())]
+    if any(k in _all_active_low for k in ("looking away", "averted gaze", "closed eyes")):
+        tags = [t for t in tags if not re.match(r"^\(?\s*looking at viewer(?::[\d.]+)?\s*\)?$", t.strip(), re.IGNORECASE)]
+
+    # Strip passive/resting hand tags from whole-body poses when an explicit high-weight hand gesture is stacked
+    _hand_extra = "|".join(re.escape(x) for x in _PACK_GUARDS.get("hand_action_keywords", []) if x)
+    _HAND_ACTION_ACTIVE_RE = re.compile(
+        r"\b(finger to chin|hair tucking|tucking hair|head rest|resting chin on both hands|chin rest|peace sign|double v|horizontal v|"
+        r"finger to mouth|shushing|biting own finger|finger on lower lip|heart hands|finger heart|reaching towards viewer|outstretched hand|skirt hold|"
+        r"holding own skirt|lifting own skirt|skirt lift|hand on hip|akimbo|arms behind back|hands behind back|adjusting eyewear|"
+        r"hand on glasses|waving|hands clasped|beckoning|covering breasts|one hand covering|hands in own hair|twirling hair|cupping own face|"
+        r"hand up|holding " + ("|" + _hand_extra if _hand_extra else "") + r")\b",
+        re.IGNORECASE,
+    )
+    if _HAND_ACTION_ACTIVE_RE.search(", ".join(wardrobe_out + sec_block_out)):
+        _PASSIVE_HAND_CONFLICT_RE = re.compile(
+            r"^\(?\s*(?:relaxed hands|arms relaxed|hands at sides|arms at sides|"
+            r"hands resting on lap|hands on thighs|propping head on hand|chin resting on hands|"
+            r"one hand supporting body behind)"
+            r"(?::[\d.]+)?\s*\)?$",
+            re.IGNORECASE,
+        )
+        tags = [t for t in tags if not _PASSIVE_HAND_CONFLICT_RE.match(t.strip())]
+
+    # Pack-driven duo trait adaptation (only active when an installed pack declares futa_detect_keywords)
+    _fd_kw = _PACK_GUARDS.get("futa_detect_keywords") or []
+    if _fd_kw and pm in ("solo", "duo_ff"):
+        _fd_re = re.compile(r"\b(" + "|".join(re.escape(x) for x in _fd_kw) + r")\b", re.IGNORECASE)
+        _prim_fd = bool(_fd_re.search(", ".join(wardrobe_out)))
+        _sec_fd = bool(_fd_re.search(", ".join(sec_block_out)))
+        if _prim_fd or _sec_fd or bool(_fd_re.search(", ".join(tags))):
+            _fs_kw = _PACK_GUARDS.get("futa_strip_keywords") or []
+            if _fs_kw:
+                _fs_re = re.compile(r"^\(?\s*(?:" + "|".join(re.escape(x) for x in _fs_kw) + r")(?::[\d.]+)?\s*\)?$", re.IGNORECASE)
+                tags = [t for t in tags if not _fs_re.match(t.strip())]
+            if pm == "duo_ff":
+                _inj = _PACK_GUARDS.get("futa_duo_inject") or {}
+                _s_tok = _inj.get("single", "")
+                _d_tok = _inj.get("dual", "")
+                _joined_fd = ", ".join(wardrobe_out + sec_block_out + tags).lower()
+                _s_base = re.sub(r"^\((.+?):[\d.]+\)$", r"\1", _s_tok).lower()
+                _d_base = re.sub(r"^\((.+?):[\d.]+\)$", r"\1", _d_tok).lower()
+                if (_s_base and _s_base not in _joined_fd) and (_d_base and _d_base not in _joined_fd):
+                    tags.insert(0, _d_tok if (_prim_fd and _sec_fd) else _s_tok)
+
+    # Dual-char spatial ordering (duo_ff / duo_fm): order strictly LEFT -> RIGHT with per-character dedup
+    # so outfits stay bound to their character and never invert when secondCharSide === 'left'!
+    if use_dual_spatial:
+        prim_raw_hdr = get_character_header(mode, is_multi=True)
+        qual_toks = [t.strip() for t in prim_raw_hdr.split(",") if t.strip().lower() in _QUALITY_PREFIX_LOW]
+        if not qual_toks:
+            qual_toks = ["masterpiece", "best quality", "newest", "absurdres", "highres"]
+        count_toks = [t.strip() for t in PERSON_MODE_COUNT_TAGS.get(pm, "").split(",") if t.strip()]
+
+        prim_traits = _char_traits_tokens(mode)
+        sec_traits = _char_traits_tokens(sec_mode)
+
+        def _dedup_local(tok_list):
+            res, loc = [], set()
+            for x in tok_list:
+                s = str(x or "").strip()
+                if not s:
+                    continue
+                k = s.lower()
+                if k not in loc and k not in style_low:
+                    loc.add(k)
+                    res.append(s)
+            return res
+
+        prim_unit = _dedup_local(prim_traits + wardrobe_out)
+        sec_unit = _dedup_local(sec_traits + sec_block_out)
+        is_depth_mode = eff_side in ("front", "back")
+        sec_on_left = (eff_side == "left")
+        _entangled_blob = ", ".join(tags + sec_block_out + wardrobe_out)
+        _is_entangled_duo = False if is_depth_mode else bool(_ENTANGLED_DUO_RE.search(_entangled_blob))
+        use_anchors = (not _is_entangled_duo) and (
+            bool(eff_side) or bool(wardrobe_out and sec_w_out) or (pm == "duo_ff" and bool(wardrobe_out or sec_w_out) and bool(sec_mode))
+        )
+
+        if pm == "duo_fm":
+            if _get_char_gender(mode) == "male" and _get_char_gender(sec_mode) != "male":
+                prim_role, sec_role = "boy", "girl"
+            else:
+                prim_role, sec_role = "girl", "boy"
+        else:
+            prim_role = "girl"
+            sec_role = "girl"
+
+        if eff_side == "front":
+            # Primary in foreground, Secondary behind
+            first_anchors = [f"{prim_role} in foreground", "closer to viewer"] if use_anchors else []
+            second_anchors = [f"{sec_role} in background", "standing behind"] if use_anchors else []
+            first_unit, second_unit = prim_unit, sec_unit
+        elif eff_side == "back":
+            # Secondary in foreground, Primary behind
+            first_anchors = [f"{sec_role} in foreground", "closer to viewer"] if use_anchors else []
+            second_anchors = [f"{prim_role} in background", "standing behind"] if use_anchors else []
+            first_unit, second_unit = sec_unit, prim_unit
+        elif sec_on_left:
+            first_anchors = [f"{sec_role} on left"] if use_anchors else []
+            second_anchors = [f"{prim_role} on right"] if use_anchors else []
+            first_unit, second_unit = sec_unit, prim_unit
+        else:
+            first_anchors = [f"{prim_role} on left"] if use_anchors else []
+            second_anchors = [f"{sec_role} on right"] if use_anchors else []
+            first_unit, second_unit = prim_unit, sec_unit
+
+        out_parts = [", ".join(qual_toks + count_toks)]
+        first_seg = first_anchors + first_unit
+        second_seg = second_anchors + second_unit
+        if first_seg:
+            out_parts.append(", ".join(first_seg))
+        if second_seg:
+            out_parts.append(", ".join(second_seg))
+        if is_depth_mode and use_anchors:
+            out_parts.append("foreground and background depth")
+        if tags:
+            out_parts.append(", ".join(tags))
+        if style_str:
+            out_parts.append(style_str)
+        ordered_tags = wardrobe_out + sec_block_out + tags
+        return ", ".join(out_parts), ordered_tags
+
+    # Multi-char fallback (e.g. 3+ girls) when secondary outfit/notes exist
+    if eff_multi and sec_block_out:
+        prim_hdr_only = get_composed_character_header(mode, is_multi=True, person_mode=pm, second_char_mode="")
+        sec_hdr_toks = _char_traits_tokens(sec_mode)
+        ordered_tags = wardrobe_out + sec_block_out + tags
+        out_parts = []
+        if prim_hdr_only:
+            out_parts.append(prim_hdr_only)
+        if wardrobe_out:
+            out_parts.append(", ".join(wardrobe_out))
+        if sec_hdr_toks:
+            out_parts.append(", ".join(sec_hdr_toks))
+        if sec_block_out:
+            out_parts.append(", ".join(sec_block_out))
+        if tags:
+            out_parts.append(", ".join(tags))
+        if style_str:
+            out_parts.append(style_str)
+        return ", ".join(out_parts), ordered_tags
+
+    # Put locked wardrobe FIRST (inside high-weight first 75 CLIP tokens) before pose/scene tags!
+    ordered_tags = wardrobe_out + tags
+    body_str = ", ".join(ordered_tags)
+    out_parts = []
+    if (is_char_mode or pm != "solo") and active_hdr:
+        out_parts.append(active_hdr)
+    if body_str:
+        out_parts.append(body_str)
+    if style_str:
+        out_parts.append(style_str)
+    return ", ".join(out_parts), ordered_tags
+
+
+def build_system_prompt(mode, is_refine=False):
+    manual_text = load_manual_text()
+    if is_refine:
+        extra = (
+            "\n\nREFINEMENT MODE RULES:\n"
+            "- You are given the CURRENT Danbooru prompt and the user's Chinese FEEDBACK about what went wrong or what to tweak.\n"
+            "- KEEP all good tags from the current prompt that are NOT contradicted by the feedback.\n"
+            "- ONLY add, replace, remove, or adjust weights (e.g. `(tag:1.15)`) to fix the exact issues mentioned.\n"
+            "- Output the complete updated body tags on ONE single line (no Chinese, no explanations).\n"
+        )
+        if is_custom_char_mode(mode):
+            extra += "- NEVER output hair color, hair length, or eye color tags.\n"
+        elif mode == "scenery":
+            extra += "- Output ONLY scenery/lighting/camera depth tags, NO character tags.\n"
+        return "You are an expert NoobAI-XL Danbooru prompt debugger and refiner.\nFollow this reference manual strictly:\n" + manual_text + extra
+
+    if mode == "scenery":
+        return (
+            "You are an expert NoobAI-XL Danbooru background and lighting prompt engineer.\n"
+            "Follow this reference manual strictly:\n" + manual_text
+            + "\n\nMODE RULE: Output ONLY scenery, architecture, props, weather, time-of-day, lighting, and camera depth tags. NEVER output character tags.\n"
+        )
+    elif is_custom_char_mode(mode):
+        return (
+            "You are an expert NoobAI-XL Danbooru prompt engineer for an anime character.\n"
+            "Follow this reference manual strictly:\n" + manual_text
+            + "\n\nMODE RULE: NEVER output hair color, hair length, or eye color tags. If LOCKED OUTFIT TAGS are provided, keep them intact and do NOT invent conflicting outfits.\n"
+        )
+    else:
+        return (
+            "You are an expert NoobAI-XL Danbooru prompt engineer.\n"
+            "Follow this reference manual strictly:\n" + manual_text
+        )
+
+
+def comfy_get_queue():
+    """Return (running_prompt_ids, pending_prompt_ids) from ComfyUI /queue."""
+    try:
+        with _urlopen_local(f"{COMFY_URL}/queue", timeout=3) as r:
+            q = json.loads(r.read().decode("utf-8"))
+        running = [str(item[1]) for item in (q.get("queue_running") or []) if isinstance(item, list) and len(item) > 1]
+        pending = [str(item[1]) for item in (q.get("queue_pending") or []) if isinstance(item, list) and len(item) > 1]
+        return running, pending
+    except Exception:
+        return [], []
+
+
+def free_comfy_vram():
+    """Ask idle ComfyUI to release GPU VRAM before Ollama runs on GPU (never disrupts active renders)."""
+    try:
+        running, pending = comfy_get_queue()
+        if running or pending:
+            return
+        req = urllib.request.Request(
+            f"{COMFY_URL}/free",
+            data=json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with _urlopen_local(req, timeout=3) as r:
+            r.read()
+    except Exception:
+        pass
+
+
+def _read_comfy_mem_stats():
+    """Read free/total VRAM and RAM (in GB) from ComfyUI /system_stats."""
+    out = {"vram_free_gb": None, "vram_total_gb": None, "ram_free_gb": None, "ram_total_gb": None}
+    try:
+        with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=3) as r:
+            d = json.loads(r.read().decode("utf-8"))
+        sys_info = d.get("system") or {}
+        if sys_info.get("ram_free") is not None:
+            out["ram_free_gb"] = round(float(sys_info["ram_free"]) / (1024 ** 3), 2)
+        if sys_info.get("ram_total") is not None:
+            out["ram_total_gb"] = round(float(sys_info["ram_total"]) / (1024 ** 3), 2)
+        devs = d.get("devices") or []
+        if devs and isinstance(devs[0], dict):
+            if devs[0].get("vram_free") is not None:
+                out["vram_free_gb"] = round(float(devs[0]["vram_free"]) / (1024 ** 3), 2)
+            if devs[0].get("vram_total") is not None:
+                out["vram_total_gb"] = round(float(devs[0]["vram_total"]) / (1024 ** 3), 2)
+    except Exception:
+        pass
+    return out
+
+
+def unload_ollama_vram():
+    """Immediately unload all loaded Ollama models from VRAM before ComfyUI renders."""
+    unloaded = []
+    try:
+        with _urlopen_local(f"{OLLAMA_URL}/api/ps", timeout=3) as r:
+            ps = json.loads(r.read().decode("utf-8"))
+        for m in ps.get("models", []):
+            name = m.get("name") or m.get("model")
+            if not name:
+                continue
+            req = urllib.request.Request(
+                f"{OLLAMA_URL}/api/generate",
+                data=json.dumps({"model": name, "keep_alive": 0}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with _urlopen_local(req, timeout=5) as ur:
+                ur.read()
+            unloaded.append(name)
+    except Exception:
+        pass
+    return unloaded
+
+
+def free_loaded_models(target="all"):
+    """Quickly unload ComfyUI and/or Ollama models from VRAM & RAM and return before/after stats."""
+    tgt = str(target or "all").strip().lower()
+    if tgt not in ("all", "comfy", "ollama"):
+        tgt = "all"
+    before = _read_comfy_mem_stats()
+    comfy_freed = False
+    ollama_unloaded = []
+    if tgt in ("all", "comfy"):
+        try:
+            req = urllib.request.Request(
+                f"{COMFY_URL}/free",
+                data=json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with _urlopen_local(req, timeout=5) as r:
+                r.read()
+            comfy_freed = True
+        except Exception:
+            pass
+    if tgt in ("all", "ollama"):
+        ollama_unloaded = unload_ollama_vram()
+    time.sleep(0.35)
+    after = _read_comfy_mem_stats()
+    return {
+        "ok": True,
+        "target": tgt,
+        "comfy_freed": comfy_freed,
+        "ollama_unloaded": ollama_unloaded,
+        "before": before,
+        "after": after,
+    }
+
+
+def call_ollama(model_name, sys_prompt, user_prompt, cpu_only):
+    if not cpu_only:
+        free_comfy_vram()
+    avail = get_available_models()
+    if not avail:
+        raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama，或直接点击「0秒直拼装配」")
+    chosen = _pick_ollama_model(model_name, avail)
+
+    payload = {
+        "model": chosen,
+        "system": sys_prompt,
+        "prompt": user_prompt,
+        "stream": False,
+        "keep_alive": "10m",
+        "options": {
+            "temperature": 0.25,
+            "num_predict": 260,
+            "num_ctx": 2048,
+            "num_gpu": 0 if cpu_only else -1,
+        },
+    }
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with _urlopen_local(req, timeout=180) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data.get("response", ""), chosen
+
+
+_DANBOORU_VOCAB = None
+_DANBOORU_VOCAB_LIST = None
+
+BARE_JUNK_TAGS = {
+    "hair", "face", "body", "clothes", "clothing", "outfit", "pose", "posture",
+    "detail", "details", "lighting", "light", "background", "image", "picture",
+    "character", "girl", "woman", "person", "style", "quality", "color", "colors",
+    "hand", "leg", "eye", "head", "arm", "skin", "art", "drawing", "illustration",
+    "tag", "tags", "scene", "setting", "atmosphere", "effect", "effects",
+}
+
+SYNONYM_MAP = {
+    "backlight": "backlighting",
+    "backlit": "backlighting",
+    "moonlight backlit": "moonlight, backlighting",
+    "backlight contour light": "backlighting, rim light",
+    "contour light": "rim light",
+    "rim lighting": "rim light",
+    "cold blue moonlight": "moonlight, blue theme",
+    "rainy night": "rain, night",
+    "shy expression": "shy, blush",
+    "gentle expression": "gentle smile",
+    "soft lighting": "soft light",
+    "warm lighting": "warm lighting",
+    "dramatic lighting": "dramatic lighting",
+    "cinematic lighting": "cinematic lighting",
+}
+
+KNOWN_GOOD_EXTRAS = {
+    "scnr", "rim light", "soft light", "warm sunlight", "soft shadows",
+    "cinematic lighting", "dramatic lighting", "natural lighting", "warm lighting",
+    "high contrast", "muted palette", "cel shading", "flat color", "clean lineart",
+    "sharp ink lineart", "hatching", "cross-hatching shadows", "depth of field",
+    "foreshortening", "cowboy shot", "upper body", "close-up", "full body",
+    "from above", "from below", "from side", "from behind", "hand on chin",
+    "hand on thigh", "looking back", "looking at viewer", "gentle smile",
+    "light blush", "star-shaped pupils", "pale lavender tint", "blue theme",
+    "golden hour", "sunset", "moonlight", "backlighting", "opera balcony",
+} | {c.get("trigger_token", "").strip().lower() for c in CHARACTERS_LIST if c.get("trigger_token")}
+
+
+def load_danbooru_vocab():
+    global _DANBOORU_VOCAB, _DANBOORU_VOCAB_LIST
+    if _DANBOORU_VOCAB is None:
+        vocab = set(KNOWN_GOOD_EXTRAS)
+        candidates = [os.path.join(BASE_DIR, "selected_tags.csv")]
+        if wardrobe_extractor is not None and getattr(wardrobe_extractor, "WD14_CSV", ""):
+            candidates.append(wardrobe_extractor.WD14_CSV)
+        loaded_csv = False
+        for csv_path in candidates:
+            if csv_path and os.path.isfile(csv_path):
+                with open(csv_path, "r", encoding="utf-8") as f:
+                    reader = csv.reader(f)
+                    next(reader, None)
+                    for row in reader:
+                        if len(row) >= 3:
+                            vocab.add(row[1].replace("_", " ").strip().lower())
+                loaded_csv = True
+                break
+        if not loaded_csv and os.path.isfile(CAMIE_META_PATH):
+            try:
+                with open(CAMIE_META_PATH, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                tm = meta.get("dataset_info", {}).get("tag_mapping", {})
+                for tag_raw in tm.get("idx_to_tag", {}).values():
+                    vocab.add(tag_raw.replace("_", " ").strip().lower())
+            except Exception:
+                pass
+        _DANBOORU_VOCAB = vocab
+        _DANBOORU_VOCAB_LIST = sorted(vocab)
+    return _DANBOORU_VOCAB, _DANBOORU_VOCAB_LIST
+
+
+def ground_danbooru_tags(tag_list):
+    """Validate & calibrate tags against the 10,861 official WD14 Danbooru vocabulary."""
+    vocab, vocab_list = load_danbooru_vocab()
+    grounded = []
+    calibrated = []
+    dropped = []
+    seen = set()
+
+    def _emit(t_str):
+        k = t_str.lower()
+        if k not in seen:
+            seen.add(k)
+            grounded.append(t_str)
+
+    for raw_t in tag_list:
+        t = re.sub(r"\(\s*tag\s*:\s*", "(", str(raw_t), flags=re.IGNORECASE).strip(" `\"'.")
+        if not _is_clean_tag(t):
+            continue
+        weight = None
+        base = t
+        m_w = re.match(r"^\((.+?):([\d.]+)\)$", t)
+        if m_w:
+            base = m_w.group(1).strip()
+            weight = m_w.group(2).strip()
+        low = base.lower()
+
+        if low in BARE_JUNK_TAGS:
+            dropped.append(base)
+            continue
+
+        # 1. Exact synonym expansion
+        if low in SYNONYM_MAP:
+            repls = [x.strip() for x in SYNONYM_MAP[low].split(",") if x.strip()]
+            for r in repls:
+                _emit(f"({r}:{weight})" if weight and len(repls) == 1 else r)
+            if low != SYNONYM_MAP[low]:
+                calibrated.append(f"{base} → {SYNONYM_MAP[low]}")
+            continue
+
+        # 2. Exact match in 10,861 official Danbooru vocab
+        if low in vocab:
+            _emit(f"({base}:{weight})" if weight else base)
+            continue
+
+        # 3. Fuzzy match for minor spelling/form differences (e.g. close Danbooru canonical form)
+        close = difflib.get_close_matches(low, vocab_list, n=1, cutoff=0.86)
+        if close and close[0] not in BARE_JUNK_TAGS:
+            _emit(f"({close[0]}:{weight})" if weight else close[0])
+            calibrated.append(f"{base} → {close[0]}")
+            continue
+
+        # 4. Long non-canonical phrase (>=4 words): extract canonical 2-grams/1-grams inside it
+        words = low.split()
+        if len(words) >= 4:
+            found_subs = []
+            i = 0
+            while i < len(words):
+                if i + 1 < len(words):
+                    bg = f"{words[i]} {words[i+1]}"
+                    if bg in vocab and bg not in BARE_JUNK_TAGS:
+                        found_subs.append(bg)
+                        i += 2
+                        continue
+                if words[i] in vocab and words[i] not in BARE_JUNK_TAGS and len(words[i]) >= 3:
+                    found_subs.append(words[i])
+                i += 1
+            if found_subs:
+                for fs in found_subs:
+                    _emit(fs)
+                calibrated.append(f"{base} → {', '.join(found_subs)}")
+                continue
+
+        # 5. Short valid descriptive phrase (<=3 words, not junk): keep as-is
+        _emit(f"({base}:{weight})" if weight else base)
+
+    return grounded, calibrated, dropped
+
+
+def parse_patch_json(raw):
+    """Safely parse {"reason":"...", "remove":[...], "add":[...]} without EVER leaking JSON syntax."""
+    reason, remove_list, add_list = "", [], []
+    m_json = re.search(r"\{[\s\S]*\}", raw)
+    if m_json:
+        try:
+            obj = json.loads(m_json.group(0))
+            if isinstance(obj.get("reason"), str):
+                reason = obj["reason"].strip()
+            if isinstance(obj.get("remove"), list):
+                remove_list = [str(x).strip() for x in obj["remove"] if str(x).strip()]
+            if isinstance(obj.get("add"), list):
+                add_list = [str(x).strip() for x in obj["add"] if str(x).strip()]
+            return reason, remove_list, add_list
+        except Exception:
+            pass
+    m_rsn = re.search(r'"reason"\s*:\s*"([^"]+)"', raw)
+    if m_rsn:
+        reason = m_rsn.group(1).strip()
+    m_rem = re.search(r'"remove"\s*:\s*\[([^\]]*)', raw)
+    if m_rem:
+        remove_list = [s.strip() for s in re.findall(r'"([^"]+)"', m_rem.group(1)) if s.strip()]
+    m_add = re.search(r'"add"\s*:\s*\[([^\]]*)', raw)
+    if m_add:
+        add_list = [s.strip() for s in re.findall(r'"([^"]+)"', m_add.group(1)) if s.strip()]
+    return reason, remove_list, add_list
+
+
+def _is_clean_tag(t):
+    if not t:
+        return False
+    if any(ch in t for ch in ("{", "}", "[", "]", '"')):
+        return False
+    if re.search(r"[\u4e00-\u9fff]", t):
+        return False
+    return True
+
+
+def load_learned_rules():
+    txt = load_manual_text()
+    hdr = "## 5. 实战反馈沉淀 (User Learned Rules)"
+    if hdr in txt:
+        return txt.split(hdr, 1)[1].strip()
+    return ""
+
+
+def rewrite_prompt(
+    base_tags, zh_inst, wardrobe_tags, mode, model_name, style_preset, cpu_only,
+    person_mode="solo", second_char_mode="", second_wardrobe_tags="", second_char_extra="",
+    second_char_side="",
+):
+    pm = str(person_mode or "solo").strip().lower()
+    multi = (pm != "solo") or is_multi_person_request(base_tags, zh_inst)
+    has_wardrobe = bool(wardrobe_tags.strip()) and mode != "scenery"
+    has_base = bool(base_tags.strip()) and mode != "scenery"
+    learned = load_learned_rules()
+
+    # 0.01s Fast-Path: when reference tags already exist and user only wants a pure character swap / keep pose
+    inst_clean = (zh_inst or "").strip()
+    _swap_names = "|".join(re.escape(x) for x in (_PACK_GUARDS.get("replace_char_names") or ["主角", "角色"]))
+    if has_base and (
+        not inst_clean
+        or re.match(
+            r"^(把)?(人|角色|人物)?(换成|改为|替换为)?(" + _swap_names + r")[，,、\s]*((动作|姿势|构图|背景|其余|其他|衣服)?(不动|不变|保持不变|照旧|保留)[，,、\s]*)*[。！!]?$",
+            inst_clean,
+        )
+    ):
+        final_str, _ = clean_and_assemble(
+            base_tags, mode, style_preset, wardrobe_tags=wardrobe_tags,
+            is_multi=multi, person_mode=pm, second_char_mode=second_char_mode,
+            second_wardrobe_tags=second_wardrobe_tags, second_char_extra=second_char_extra,
+            second_char_side=second_char_side,
+        )
+        return final_str, "0秒极速直拼(免调大模型)", multi
+
+    avail = get_available_models()
+    if not avail:
+        raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama，或直接点击「0秒直拼装配」")
+    chosen = _pick_ollama_model(model_name, avail)
+
+    def _call_fast(sys_p, usr_p, max_tok=280, json_mode=False):
+        if not cpu_only:
+            free_comfy_vram()
+        payload = {
+            "model": chosen,
+            "system": sys_p,
+            "prompt": usr_p,
+            "stream": False,
+            "keep_alive": "10m",
+            "options": {
+                "temperature": 0.2,
+                "num_predict": max_tok,
+                "num_ctx": 2048,
+                "num_gpu": 0 if cpu_only else -1,
+            },
+        }
+        if json_mode:
+            payload["format"] = "json"
+        req = urllib.request.Request(
+            f"{OLLAMA_URL}/api/generate",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with _urlopen_local(req, timeout=180) as resp:
+            return json.loads(resp.read().decode("utf-8")).get("response", "").strip()
+
+    # FAST PATH 1: Has reference base_tags -> Patch Mode (no echoing 50+ WD14 tags!)
+    if has_base:
+        old_tags = [t.strip() for t in base_tags.replace("\n", ",").split(",") if t.strip()]
+        sys_p = (
+            "You are an expert NoobAI-XL Danbooru prompt engineer.\n"
+            "Given REFERENCE TAGS and user's Chinese INSTRUCTION, output ONLY a compact JSON object on ONE line:\n"
+            '{"remove": ["reference tag(s) that conflict with the instruction or outfit"], "add": ["new canonical English Danbooru tag(s) from the instruction"]}\n'
+            "STRICT RULES:\n"
+            "- Output ONLY valid JSON on ONE line. NO markdown, NO Chinese, NO explanations.\n"
+            "- NEVER add `tag:` prefix or generic placeholders.\n"
+        )
+        if is_custom_char_mode(mode):
+            sys_p += "- NEVER add hair color, hair length, or eye color tags.\n"
+        if has_wardrobe:
+            sys_p += "- OUTFIT IS LOCKED EXTERNALLY: remove any conflicting clothing/dress/swimsuit tags from REFERENCE TAGS, and do NOT add new clothing tags in 'add'.\n"
+        if multi:
+            sys_p += "- Multi-character scene: add accurate count tags (`2girls`, `1girl, 1boy`) and remove `solo`.\n"
+        if learned:
+            sys_p += f"- User learned rules:\n{learned}\n"
+
+        usr_p = f"REFERENCE TAGS:\n{', '.join(old_tags)}\n\nCHINESE INSTRUCTION:\n{zh_inst.strip() or 'Keep the good pose/framing tags and remove any unwanted noise.'}"
+        raw = _call_fast(sys_p, usr_p, max_tok=280, json_mode=True)
+
+        _, remove_list, add_list = parse_patch_json(raw)
+        rem_set = {r.lower() for r in remove_list}
+        kept = [t for t in old_tags if t.lower() not in rem_set]
+        grounded_adds, _, _ = ground_danbooru_tags(add_list)
+        merged = ", ".join(grounded_adds + kept)
+        final_str, _ = clean_and_assemble(
+            merged, mode, style_preset, wardrobe_tags=wardrobe_tags,
+            is_multi=multi, person_mode=pm, second_char_mode=second_char_mode,
+            second_wardrobe_tags=second_wardrobe_tags, second_char_extra=second_char_extra,
+            second_char_side=second_char_side,
+        )
+        return final_str, chosen, multi
+
+    # FAST PATH 2: Pure Chinese -> compact direct translation (never echo locked wardrobe!)
+    sys_p = (
+        "You are an expert NoobAI-XL Danbooru prompt engineer.\n"
+        "Translate the user's Chinese scene/pose/expression request into concise canonical English Danbooru tags on ONE single line.\n"
+        "Order: framing/angle -> pose/action -> expression -> background -> lighting.\n"
+        "STRICT RULES: Output ONLY comma-separated English Danbooru tags. NO Chinese, NO explanations, NO `tag:` prefix.\n"
+    )
+    if mode == "scenery":
+        sys_p += "- Output ONLY scenery, architecture, weather, lighting, and camera depth tags. NO character tags.\n"
+    elif is_custom_char_mode(mode):
+        sys_p += "- NEVER output hair color, hair length, or eye color tags.\n"
+    if has_wardrobe:
+        sys_p += "- OUTFIT IS LOCKED EXTERNALLY: Do NOT output any clothing, dress, swimsuit, shoes, or accessory tags. Focus ONLY on framing, pose, expression, background, and lighting.\n"
+    if multi:
+        sys_p += "- Multi-character scene: include accurate count tags (`2girls`, `1girl, 1boy`) and NEVER output `solo`.\n"
+    if learned:
+        sys_p += f"- User learned rules:\n{learned}\n"
+
+    usr_p = f"Chinese instruction:\n{zh_inst.strip() or 'upper body, looking at viewer, gentle smile, soft daylight'}"
+    raw = _call_fast(sys_p, usr_p, max_tok=130)
+    final_str, _ = clean_and_assemble(
+        raw, mode, style_preset, wardrobe_tags=wardrobe_tags,
+        is_multi=multi, person_mode=pm, second_char_mode=second_char_mode,
+        second_wardrobe_tags=second_wardrobe_tags, second_char_extra=second_char_extra,
+        second_char_side=second_char_side,
+    )
+    return final_str, chosen, multi
+
+
+def refine_prompt(
+    current_prompt, feedback, prev_feedbacks, mode, model_name, style_preset, cpu_only,
+    protected_tags=None, wardrobe_tags="", person_mode="solo", second_char_mode="",
+    second_wardrobe_tags="", second_char_extra="", second_char_side="",
+):
+    pm = str(person_mode or "solo").strip().lower()
+    multi = (pm != "solo") or is_multi_person_request(current_prompt, feedback, " ".join(prev_feedbacks or []))
+    old_body = strip_fixed_parts(current_prompt, style_preset, strip_counts=(pm != "solo"))
+    old_tags = [t.strip() for t in old_body.split(",") if t.strip()]
+    protected_list = [str(x).strip() for x in (protected_tags or []) if str(x).strip()]
+    wants_wardrobe_swap = bool(wardrobe_tags.strip()) and bool(
+        re.search(r"(服设|服装|衣服|换装|套装|穿搭|衣橱|当前选择|选的|礼服|泳装|女仆|常服)", feedback or "")
+    )
+
+    # Structured CoT Patch Mode: output "reason" FIRST, then conservative "remove" and grounded "add"
+    sys_prompt = (
+        "You are an expert NoobAI-XL Danbooru prompt surgeon.\n"
+        "Given CURRENT TAGS and user's Chinese FEEDBACK, output ONLY a compact JSON object with THREE fields in this exact order:\n"
+        '{"reason": "一句简短中文推理：说明用户真正想改什么，哪些词需要删，要加哪些具体英文标签", '
+        '"remove": ["exact tag(s) from CURRENT TAGS that DIRECTLY contradict NEW FEEDBACK"], '
+        '"add": ["1 to 4 concrete canonical English Danbooru tag(s) to add; ONLY leave [] if the user ONLY asked to delete something"]}\n'
+        "STRICT RULES:\n"
+        "- Think briefly in 'reason' (in Chinese, 1 sentence) BEFORE filling 'remove' and 'add'.\n"
+        "- CRITICAL: Whenever NEW FEEDBACK asks to change, replace, enhance, or make something 'more X' (e.g. more smug/arrogant/playful/dramatic, change pose/angle/lighting), 'add' MUST contain 1-4 concrete new English Danbooru tags (NEVER leave 'add' as [] when replacing or enhancing!).\n"
+        "- Only leave 'add' empty `[]` if the user PURELY asks to delete/remove an unwanted element with no replacement.\n"
+        "- NEVER add bare generic nouns like `hair`, `face`, `body`, `pose`, `detail`, `lighting`, `clothes`.\n"
+        "- BE CONSERVATIVE WITH 'remove': ONLY remove tags that DIRECTLY conflict with NEW FEEDBACK. NEVER remove unrelated tags or PROTECTED TAGS unless explicitly asked.\n"
+        "- NEVER remove pose, body action, camera angle, expression, or background tags (like `legs up`, `lying`, `sitting`, `from above`, `looking back`, `thighs`) when the user ONLY asks to change clothes!\n"
+        "- NEVER remove the character's main dress, corset, skirt, brooch, sleeves, or outfit tags when the user only asks to add legwear/stockings/gloves/accessories or adjust pose/action/expression!\n"
+        "- Use ONLY canonical Danbooru tags in 'add' (e.g. `cowboy shot`, `backlighting`, `rim light`, `(hand on chin:1.15)`). NEVER write `tag:` prefix.\n"
+    )
+    if wants_wardrobe_swap:
+        sys_prompt += (
+            "- WARDROBE SWAP ACTIVE: The system will automatically inject the user's SELECTED WARDROBE TAGS after your edit. "
+            "So ONLY put old conflicting clothing/legwear/outfit tags into 'remove', keep all pose/camera/background tags untouched, and DO NOT repeat wardrobe tags in 'add' (leave 'add' empty `[]` unless user also asked for non-clothing edits).\n"
+        )
+    if is_custom_char_mode(mode):
+        sys_prompt += "- NEVER add hair color, hair length, or eye color tags.\n"
+    elif mode == "scenery":
+        sys_prompt += "- Output ONLY scenery/lighting/camera tags, NO character tags.\n"
+    if multi:
+        sys_prompt += "- Multi-character scene: add accurate count tags (`2girls`, `1girl, 1boy`) and remove `solo`.\n"
+
+    prompt_parts = [f"CURRENT TAGS:\n{old_body}"]
+    if wants_wardrobe_swap:
+        prompt_parts.append(f"SELECTED WARDROBE TAGS (system will auto-inject these):\n{wardrobe_tags.strip()}")
+    if protected_list:
+        prompt_parts.append(f"PROTECTED TAGS (from previous user rounds — KEEP unless explicitly contradicted):\n{', '.join(protected_list)}")
+    if prev_feedbacks:
+        hist = "\n".join(f"- Round {i+1}: {fb}" for i, fb in enumerate(prev_feedbacks[-3:]))
+        prompt_parts.append(f"PREVIOUS ROUNDS (already applied — DO NOT undo these):\n{hist}")
+    prompt_parts.append(f"NEW FEEDBACK TO APPLY NOW:\n{feedback.strip()}")
+
+    # Use smaller num_predict since JSON patch is tiny (20-50 tokens)
+    if not cpu_only:
+        free_comfy_vram()
+    avail = get_available_models()
+    if not avail:
+        raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama，或直接点击「0秒直拼装配」")
+    chosen = _pick_ollama_model(model_name, avail)
+    payload = {
+        "model": chosen,
+        "system": sys_prompt,
+        "prompt": "\n\n".join(prompt_parts),
+        "format": "json",
+        "stream": False,
+        "keep_alive": "10m",
+        "options": {
+            "temperature": 0.2,
+            "num_predict": 280,
+            "num_ctx": 2048,
+            "num_gpu": 0 if cpu_only else -1,
+        },
+    }
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with _urlopen_local(req, timeout=180) as resp:
+        raw = json.loads(resp.read().decode("utf-8")).get("response", "").strip()
+
+    def _norm_key(s):
+        s = s.strip().lower()
+        m = re.match(r"^\((.+?):[\d.]+\)$", s)
+        return m.group(1).strip() if m else s
+
+    reason, remove_list, add_list = parse_patch_json(raw)
+
+    # Hard guard: unless user explicitly asked to swap/remove the main outfit, NEVER let LLM wipe out the main dress/outfit!
+    explicit_outfit_edit = wants_wardrobe_swap or bool(
+        re.search(r"(换衣|换装|换套|换服|替换服|去掉衣|删掉衣|脱掉|脱衣|全裸|换裙|换礼服|换制服)", feedback or "")
+    )
+    main_outfit_guard_re = re.compile(
+        r"\b(dress|gown|corset|bodice|shirt|blouse|skirt|miniskirt|uniform|serafuku|blazer|jacket|coat|"
+        r"kimono|yukata|qipao|china dress|swimsuit|sukumizu|maid|apron|brooch|medallion|cravat|sleeves|boots)\b",
+        re.IGNORECASE,
+    )
+    if not explicit_outfit_edit:
+        remove_list = [r for r in remove_list if not main_outfit_guard_re.search(r)]
+
+    rem_keys = {_norm_key(r) for r in remove_list} | {r.lower() for r in remove_list}
+    kept_tags = []
+    for t in old_tags:
+        if t.lower() not in rem_keys and _norm_key(t) not in rem_keys:
+            kept_tags.append(t)
+
+    # Hard vocabulary grounding against 10,861 official Danbooru tags
+    grounded_adds, calibrated, dropped_junk = ground_danbooru_tags(add_list)
+
+    # Safety net: if model forgot to fill "add" on a non-delete-only request (e.g. "表情更傲慢戏谑"),
+    # run a tiny 60-token fallback call to extract concrete Danbooru tags so edits NEVER silently drop!
+    fb_str = (feedback or "").strip()
+    is_pure_delete = bool(re.match(r"^(只|仅)?(删掉?|去掉|移除|不要|去除|取消)", fb_str)) and not bool(
+        re.search(r"(换成|改为|改成|替换成|添加|加上|增加|更|变成)", fb_str)
+    )
+    reason_wants_add = bool(re.search(r"(添加|加入|增加|换成|改为|替换|更|加一个)", reason or ""))
+    if not grounded_adds and not wants_wardrobe_swap and (reason_wants_add or not is_pure_delete):
+        fb_payload = {
+            "model": chosen,
+            "system": (
+                "Translate the user's Chinese modification request into 2 to 4 concrete canonical English Danbooru tags "
+                "(e.g. smug, smirk, half-closed eyes, teasing, looking down). Output ONLY comma-separated English tags on ONE line. NO Chinese, NO JSON, NO explanation."
+            ),
+            "prompt": f"Chinese request: {fb_str}\nExisting tags to avoid repeating: {', '.join(kept_tags[:25])}",
+            "stream": False,
+            "keep_alive": "10m",
+            "options": {"temperature": 0.25, "num_predict": 60, "num_ctx": 1024, "num_gpu": 0 if cpu_only else -1},
+        }
+        try:
+            fb_req = urllib.request.Request(
+                f"{OLLAMA_URL}/api/generate",
+                data=json.dumps(fb_payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with _urlopen_local(fb_req, timeout=30) as fb_resp:
+                fb_raw = json.loads(fb_resp.read().decode("utf-8")).get("response", "").strip()
+            fb_raw = fb_raw.split("\n")[0].strip(" `\"'.")
+            fb_cands = [x.strip() for x in fb_raw.split(",") if x.strip()]
+            g2, c2, d2 = ground_danbooru_tags(fb_cands)
+            if g2:
+                grounded_adds = g2
+                calibrated.extend(c2)
+                dropped_junk.extend(d2)
+        except Exception:
+            pass
+
+    merged_body = ", ".join(kept_tags + grounded_adds)
+    # Re-evaluate multi-person state AFTER applying removals/additions so switching multi->solo unlocks immediately!
+    if SOLO_OVERRIDE_RE.search(feedback or ""):
+        multi = False
+    else:
+        multi = bool(MULTI_PERSON_RE.search(merged_body)) or bool(MULTI_PERSON_RE.search(feedback or ""))
+    inject_w = wardrobe_tags if wants_wardrobe_swap else ""
+    inject_sec_w = second_wardrobe_tags if wants_wardrobe_swap else ""
+    final_str, new_tags = clean_and_assemble(
+        merged_body, mode, style_preset, wardrobe_tags=inject_w,
+        is_multi=multi, person_mode=pm, second_char_mode=second_char_mode,
+        second_wardrobe_tags=inject_sec_w, second_char_extra=second_char_extra if wants_wardrobe_swap else "",
+        second_char_side=second_char_side if wants_wardrobe_swap else "",
+    )
+
+    old_set = {t.lower() for t in old_tags}
+    new_set = {t.lower() for t in new_tags}
+    added = [t for t in new_tags if t.lower() not in old_set]
+    removed = [t for t in old_tags if t.lower() not in new_set]
+    return final_str, chosen, added, removed, multi, reason, calibrated, dropped_junk
+
+
+def append_manual_rule(rule_text):
+    rule_text = rule_text.strip()
+    if not rule_text:
+        return False
+    with open(MANUAL_PATH, "r", encoding="utf-8") as f:
+        content = f.read()
+    section_hdr = "## 5. 实战反馈沉淀 (User Learned Rules)"
+    if section_hdr not in content:
+        content = content.rstrip() + f"\n\n{section_hdr}\n"
+    content = content.rstrip() + f"\n- {rule_text}\n"
+    with open(MANUAL_PATH, "w", encoding="utf-8") as f:
+        f.write(content)
+    return True
+
+
+WD14_APPEARANCE_STRIP = re.compile(
+    r"\b(black|brown|blonde|yellow|red|pink|purple|green|blue|orange|grey|gray|white|aqua|cyan|multicolored|two-tone|gradient)\s+(hair|eyes)\b"
+    r"|\b(short hair|medium hair|long hair|very long hair|twintails|ponytail|braid|bob cut|hime cut|drill hair|bun|hair bun|double bun|ahoge)\b"
+    r"|\b(dark skin|tanned|tanlines|tan|elf ears|pointy ears|animal ears|cat ears|fox ears|rabbit ears|horns|wings|tail|halo)\b"
+    r"|\b(signature|watermark|username|artist name|dated|english text|japanese text|chinese text|web address|patreon username|twitter username|virtual youtuber|original)\b",
+    re.IGNORECASE,
+)
+
+
+def run_wd14_from_b64(image_b64, threshold=0.40, strip_appearance=True):
+    if "," in image_b64:
+        image_b64 = image_b64.split(",", 1)[1]
+    img_bytes = base64.b64decode(image_b64)
+    sess, tags = wardrobe_extractor._load_wd14()
+    img = Image.open(io.BytesIO(img_bytes)).convert("RGBA")
+    bg = Image.new("RGBA", img.size, (255, 255, 255, 255))
+    bg.paste(img, (0, 0), img)
+    rgb = bg.convert("RGB")
+    w, h = rgb.size
+    side = max(w, h)
+    sq = Image.new("RGB", (side, side), (255, 255, 255))
+    sq.paste(rgb, ((side - w) // 2, (side - h) // 2))
+    sq = sq.resize((448, 448), Image.BICUBIC)
+    arr = np.expand_dims(np.array(sq, dtype=np.float32)[:, :, ::-1], axis=0)
+    probs = sess.run(None, {sess.get_inputs()[0].name: arr})[0][0]
+
+    raw_list = []
+    for (tag_name, cat_id), prob in zip(tags, probs):
+        if cat_id == 0 and prob >= threshold:
+            raw_list.append((tag_name, float(prob)))
+    raw_list.sort(key=lambda x: x[1], reverse=True)
+    raw_tags = [t for t, _ in raw_list]
+
+    if strip_appearance:
+        cleaned = [t for t in raw_tags if not WD14_APPEARANCE_STRIP.search(t) and t.lower() not in ("1girl", "solo")]
+    else:
+        cleaned = raw_tags
+    return ", ".join(cleaned), ", ".join(raw_tags), len(cleaned)
+
+
+# Style -> optimal LoRA strengths (ep08, smooth_lighting, scenery)
+STYLE_LORA_MAP = {
+    "twitter_cel_crisp": (0.76, 0.0, 0.0),
+    "hatching_sharp_manga": (0.76, 0.0, 0.0),
+    "pop_vibrant_cover": (0.74, 0.0, 0.0),
+    "wuwa_luminous": (0.74, 0.45, 0.0),
+    "cinematic_dusk": (0.68, 0.50, 0.45),
+    "gothic_oil_painterly": (0.66, 0.50, 0.35),
+    "watercolor_lightnovel": (0.72, 0.35, 0.0),
+    "dreamy_lightnovel_sunbeam": (0.72, 0.45, 0.35),
+    "retro_90s_film": (0.72, 0.35, 0.40),
+    "none": (0.75, 0.0, 0.0),
+}
+
+DEFAULT_NEG_PROMPT = (
+    "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, "
+    "cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, "
+    "username, blurry, artist name, monochrome yellow tint, sepia, muddy colors, "
+    "extra hair ornaments, crown, tiara, butterfly hair ornament, veil"
+)
+
+
+def _get_style_lora_weights(style_id):
+    for s in load_styles().get("styles", []):
+        if s.get("id") == style_id:
+            lw = s.get("lora_weights")
+            if isinstance(lw, (list, tuple)) and len(lw) >= 3:
+                return float(lw[0]), float(lw[1]), float(lw[2])
+            break
+    return STYLE_LORA_MAP.get(style_id, (0.74, 0.40, 0.0))
+
+
+_ENTANGLED_DUO_BASE = [
+    "faceless", "head out of frame", "torso out of frame", "pov", "male pov",
+    "solo focus", "headless", "disembodied", "from behind",
+    "sitting on lap", "on lap", "squatting on lap", "bodies overlapping", "back-to-chest",
+    "hug from behind", "grabbing from behind", "spooning", "wall slam", "kabedon",
+    "pinned", "against wall", "princess carry", "carrying", "bridal carry",
+    "grabbing waist", "grabbing hips", "intimate embrace", "embracing", "cuddling", "kissing",
+    "lap pillow", "chin grab", "intertwined fingers", "arms around neck", "arms around waist",
+]
+_ENTANGLED_DUO_RE = re.compile(
+    r"\b(" + "|".join(re.escape(x) for x in (_ENTANGLED_DUO_BASE + list(_PACK_GUARDS.get("entangled_keywords", []))) if x) + r")\b",
+    re.IGNORECASE,
+)
+# For duo_ff (2girls), ONLY truly stacked/overlapping front-back poses disable L/R regional isolation;
+# never let Camie tagger artifacts like "feet out of frame" / "solo focus" / "cowboy shot" silently kill L/R isolation!
+_NO_LR_SPLIT_DUO_FF_BASE = [
+    "sitting on lap", "on lap", "squatting on lap", "bodies overlapping", "back-to-chest",
+    "hug from behind", "spooning", "princess carry", "bridal carry", "lap pillow",
+]
+_NO_LR_SPLIT_DUO_FF_RE = re.compile(
+    r"\b(" + "|".join(re.escape(x) for x in (_NO_LR_SPLIT_DUO_FF_BASE + list(_PACK_GUARDS.get("entangled_keywords", []))) if x) + r")\b",
+    re.IGNORECASE,
+)
+
+_NEG_CONFLICT_PROTECTED_LOW = {
+    "lowres", "worst quality", "low quality", "normal quality", "bad anatomy", "bad hands",
+    "bad feet", "extra fingers", "missing fingers", "extra digit", "fewer digits", "cropped",
+    "jpeg artifacts", "signature", "watermark", "username", "blurry", "artist name", "text",
+    "error", "ugly", "3d", "photorealistic", "realistic", "monochrome", "greyscale", "sepia",
+    "muddy colors", "monochrome yellow tint", "solo", "single person", "1girl solo", "1boy", "male focus",
+}
+
+
+def _scrub_neg_conflicts(neg_prompt, pos_prompt):
+    """Remove clothing/accessory/appearance tokens from negative prompt if explicitly requested in positive prompt."""
+    pos_low = str(pos_prompt or "").lower()
+    if not neg_prompt or not pos_low:
+        return str(neg_prompt or "").strip()
+    kept = []
+    for raw_t in str(neg_prompt).split(","):
+        t = raw_t.strip()
+        if not t:
+            continue
+        bare = _bare_danbooru_tok(t).lower()
+        if not bare or bare in _NEG_CONFLICT_PROTECTED_LOW:
+            kept.append(t)
+            continue
+        # Match whole word/stem (e.g. neg "collar" conflicts with pos "collared button-up shirt"; neg "shirt" with "tucked-in shirt")
+        pat = re.escape(bare)
+        if bare in ("collar", "shirt", "skirt", "dress", "jacket", "blazer", "coat", "glasses", "eyewear", "necktie", "bow tie", "hair bow", "ribbon", "veil", "crown", "tiara", "hat"):
+            conflict = bool(re.search(r"\b" + pat + r"(?:ed|s|es)?\b", pos_low))
+        else:
+            conflict = bool(re.search(r"\b" + pat + r"\b", pos_low))
+        if conflict:
+            continue
+        kept.append(t)
+    return ", ".join(kept)
+# Appearance / clothing tokens that must NEVER leak into global shared_toks during duo L/R isolation
+_DUO_PERSONAL_TRAIT_RE = re.compile(
+    r"\b("
+    r"(?:white|silver|grey|gray|black|blonde|golden|brown|red|pink|blue|purple|violet|green|orange|aqua|teal|multicolored|two-tone|gradient|streaked)\s+(?:hair|eyes|braid|twintails|ponytail)|"
+    r"long hair|short hair|medium hair|very long hair|twin braids|twintails|ponytail|high ponytail|side ponytail|bob cut|hime cut|ahoge|hair over one eye|bangs|drill hair|hair bun|double bun|braid|"
+    r"heterochromia|gradient eyes|empty eyes|heart-shaped pupils|slit pupils|glowing eyes|glasses|eyewear|bespectacled|"
+    r"dress|gown|uniform|school uniform|serafuku|sailor|blazer|vest|cardigan|sweater|hoodie|jacket|coat|kimono|yukata|cheongsam|china dress|qipao|maid|bikini|swimsuit|sukumizu|leotard|bodysuit|"
+    r"shirt|blouse|camisole|tank top|crop top|skirt|pleated skirt|miniskirt|shorts|pants|jeans|trousers|"
+    r"lingerie|bra|panties|underwear|corset|bustier|nightgown|pajamas|apron|cape|cloak|robe|armor|suit|"
+    r"pantyhose|stockings|thighhighs|kneehighs|socks|garter|leggings|gloves|fingerless gloves|choker|collar|necktie|bowtie|ribbon|hair ribbon|hairpin|hair ornament|headband|hat|beret|cap|veil|crown|tiara|earrings|necklace|bracelet|anklet|"
+    r"shoes|boots|high heels|loafers|mary janes|sandals|barefoot|no shoes"
+    r")\b",
+    re.IGNORECASE,
+)
+_CROSS_NEG_SKIP_LOW = {
+    "1girl", "2girls", "1boy", "solo", "girl", "boy", "female", "male",
+    "alternate costume", "unblemished skin", "masterpiece", "best quality",
+    "newest", "absurdres", "highres", "looking at viewer", "smile", "blush",
+    "girl on left", "girl on right", "boy on left", "boy on right",
+    "two girls together", "standing", "sitting", "full body", "upper body",
+    "cowboy shot", "medium shot", "close-up",
+}
+
+_PERSONAL_MARK_BASE = [
+    "tattoo", "body markings", "facial mark", "chest tattoo", "stomach tattoo",
+    "arm tattoo", "shoulder tattoo", "thigh tattoo", "back tattoo", "neck tattoo",
+    "flower tattoo", "butterfly tattoo", "cheek tattoo", "lower stomach tattoo",
+    "hip tattoo", "lower back tattoo", "ankle jewelry", "anklet",
+    "glowing tattoo", "glowing through clothes", "light shining through clothes",
+    "tattoo visible through clothes", "tattoo visible through pantyhose",
+    "navel piercing", "lip piercing", "ear piercing", "piercing",
+    "demon horns", "dragon horns", "horns", "demon wings", "angel wings",
+    "black wings", "feathered wings", "wings", "cat ears", "fox ears",
+    "wolf ears", "rabbit ears", "bunny ears", "animal ears", "pointy ears",
+    "elf ears", "demon tail", "fox tail", "cat tail", "wolf tail",
+    "dragon tail", "tail", "halo",
+]
+_PERSONAL_MARK_RE = re.compile(
+    r"\b(" + "|".join(re.escape(x) for x in (_PERSONAL_MARK_BASE + list(_PACK_GUARDS.get("personal_mark_keywords", []))) if x) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _apply_duo_feature_anti_bleed(
+    pos_prompt, neg_prompt, person_mode="solo",
+    wardrobe_tags="", second_wardrobe_tags="", second_char_extra="",
+):
+    """Prevent primary character's tattoos/piercings/species/pack-extended traits from bleeding onto secondary partner."""
+    pm = str(person_mode or "solo").strip().lower()
+    if pm not in ("solo", "duo_fm", "duo_ff"):
+        return neg_prompt, []
+    prim_blob = str(wardrobe_tags or "").strip()
+    sec_blob = f"{second_wardrobe_tags or ''}, {second_char_extra or ''}".lower()
+    pos_low = str(pos_prompt or "").lower()
+    inspect_blob = (prim_blob or pos_low).lower()
+
+    guards = []
+    labels = []
+
+    # Pack-driven solo/duo_ff specialized trait guards (only active when installed pack provides rules)
+    _fd_kw = _PACK_GUARDS.get("futa_detect_keywords") or []
+    if _fd_kw:
+        _fd_re = re.compile(r"\b(" + "|".join(re.escape(x) for x in _fd_kw) + r")\b", re.IGNORECASE)
+        has_prim_fd = bool(_fd_re.search(prim_blob.lower()))
+        has_sec_fd = bool(_fd_re.search(sec_blob))
+        has_any_fd = has_prim_fd or has_sec_fd or bool(_fd_re.search(pos_low))
+        _fneg = _PACK_GUARDS.get("futa_neg_guards") or {}
+        if has_any_fd and pm == "solo" and _fneg.get("solo"):
+            guards.extend(_fneg["solo"])
+            labels.append("单人主体护栏")
+        elif has_any_fd and pm == "duo_ff":
+            _dual_kw = _PACK_GUARDS.get("futa_dual_keywords") or []
+            _dual_re = re.compile(r"\b(" + "|".join(re.escape(x) for x in _dual_kw) + r")\b", re.IGNORECASE) if _dual_kw else None
+            wants_dual = bool(_dual_re and _dual_re.search(f"{prim_blob}, {sec_blob}, {pos_low}".lower())) or (has_prim_fd and has_sec_fd)
+            if wants_dual and _fneg.get("duo_dual"):
+                guards.extend(_fneg["duo_dual"])
+                labels.append("双人护栏")
+            elif (not wants_dual) and _fneg.get("duo_single"):
+                guards.extend(_fneg["duo_single"])
+                labels.append("单侧特性避让")
+
+    if pm == "duo_fm":
+        has_prim_tattoo = bool(re.search(r"\b(tattoo|body markings|facial mark)\b", inspect_blob))
+        has_sec_tattoo = bool(re.search(r"\b(tattoo|body markings|facial mark)\b", sec_blob))
+        if has_prim_tattoo and not has_sec_tattoo:
+            guards.extend(["male tattoo", "tattooed male", "boy tattoo", "tattoo on boy"])
+            labels.append("纹身/印记")
+
+        has_prim_piercing = bool(re.search(r"\b(piercing|piercings)\b", inspect_blob))
+        has_sec_piercing = bool(re.search(r"\b(piercing|piercings)\b", sec_blob))
+        if has_prim_piercing and not has_sec_piercing:
+            guards.extend(["male piercing", "pierced male"])
+            labels.append("穿环")
+
+        has_prim_horns = bool(re.search(r"\b(horns|demon horns|dragon horns)\b", inspect_blob))
+        has_sec_horns = bool(re.search(r"\b(horns|demon|dragon)\b", sec_blob))
+        if has_prim_horns and not has_sec_horns:
+            guards.extend(["male horns", "boy with horns", "demon boy"])
+            labels.append("角")
+
+        has_prim_wings = bool(re.search(r"\b(wings|demon wings|angel wings)\b", inspect_blob))
+        has_sec_wings = bool(re.search(r"\b(wings|angel|demon)\b", sec_blob))
+        if has_prim_wings and not has_sec_wings:
+            guards.extend(["male wings", "winged boy"])
+            labels.append("翼")
+
+        has_prim_ears = bool(re.search(r"\b(cat ears|fox ears|wolf ears|rabbit ears|bunny ears|animal ears|kemonomimi)\b", inspect_blob))
+        has_sec_ears = bool(re.search(r"\b(animal ears|cat ears|fox ears|wolf ears|rabbit ears|bunny ears|kemonomimi)\b", sec_blob))
+        if has_prim_ears and not has_sec_ears:
+            guards.extend(["male animal ears", "kemonomimi boy", "male tail"])
+            labels.append("兽耳")
+
+        has_prim_elf = bool(re.search(r"\b(pointy ears|elf ears)\b", inspect_blob))
+        has_sec_elf = bool(re.search(r"\b(pointy ears|elf ears|elf)\b", sec_blob))
+        if has_prim_elf and not has_sec_elf:
+            guards.extend(["male pointy ears", "elf boy"])
+            labels.append("尖耳")
+
+        for rule in (_PACK_GUARDS.get("duo_fm_extra_bleed_rules") or []):
+            p_kw = rule.get("prim_any") or []
+            s_kw = rule.get("sec_any") or []
+            if not p_kw:
+                continue
+            p_re = re.compile(r"\b(" + "|".join(re.escape(x) for x in p_kw) + r")\b", re.IGNORECASE)
+            s_re = re.compile(r"\b(" + "|".join(re.escape(x) for x in s_kw) + r")\b", re.IGNORECASE) if s_kw else None
+            if p_re.search(inspect_blob) and not (s_re and s_re.search(sec_blob)):
+                guards.extend(rule.get("add_neg") or [])
+                lbl = rule.get("label") or ""
+                if lbl and lbl not in labels:
+                    labels.append(lbl)
+
+    if not guards:
+        return neg_prompt, []
+    existing = {t.strip().lower() for t in str(neg_prompt or "").split(",") if t.strip()}
+    add_toks = [g for g in guards if g.lower() not in existing]
+    if not add_toks:
+        return neg_prompt, labels
+    new_neg = (str(neg_prompt or "").strip().rstrip(", ") + ", " + ", ".join(add_toks)).lstrip(", ")
+    return new_neg, labels
+
+
+def _bare_danbooru_tok(tok):
+    return re.sub(r"^\(\s*|\s*(?::[\d.]+)?\s*\)$", "", str(tok or "").strip()).strip()
+
+
+def _build_cross_side_neg(base_neg, other_unit, my_unit, other_trigger="", my_trigger=""):
+    """Build per-region negative prompt that repels the OTHER character's hair/eyes/outfit/trigger."""
+    my_low = {_bare_danbooru_tok(t).lower() for t in (my_unit or []) if _bare_danbooru_tok(t)}
+    if my_trigger:
+        my_low.add(str(my_trigger).strip().lower())
+    existing = {_bare_danbooru_tok(t).lower() for t in str(base_neg or "").split(",") if t.strip()}
+    add_toks = []
+    seen = set()
+
+    def _try_add(raw):
+        bare = _bare_danbooru_tok(raw)
+        if not bare:
+            return
+        low = bare.lower()
+        if low in _CROSS_NEG_SKIP_LOW or low in my_low or low in existing or low in seen:
+            return
+        if len(low) < 3:
+            return
+        seen.add(low)
+        add_toks.append(bare)
+
+    if other_trigger and str(other_trigger).strip().lower() not in my_low:
+        _try_add(other_trigger)
+    for t in (other_unit or []):
+        bare = _bare_danbooru_tok(t)
+        if not bare:
+            continue
+        _try_add(bare)
+        if len(add_toks) >= 22:
+            break
+    if not add_toks:
+        return str(base_neg or "").strip()
+    return (str(base_neg or "").strip().rstrip(", ") + ", " + ", ".join(add_toks)).lstrip(", ")
+
+
+def _build_dual_regional_prompts(
+    pos_prompt, neg_prompt, char_mode, second_char_mode="", person_mode="solo",
+    wardrobe_tags="", second_wardrobe_tags="", second_char_extra="", second_char_side="",
+    regional_split=True,
+):
+    """Build isolated 3-layer (Global Base + Left + Right) regional prompts & cross-side anti-bleed negatives."""
+    if not regional_split:
+        return None
+    pm = str(person_mode or "solo").strip().lower()
+    if pm not in ("duo_ff", "duo_fm"):
+        return None
+    eff_side, sec_notes = _extract_side_and_notes(second_char_extra, second_char_side)
+    is_depth_mode = eff_side in ("front", "back")
+    check_blob = " , ".join(
+        str(x or "") for x in (pos_prompt, wardrobe_tags, second_wardrobe_tags, second_char_extra)
+    )
+    if not is_depth_mode:
+        block_re = _NO_LR_SPLIT_DUO_FF_RE if pm == "duo_ff" else _ENTANGLED_DUO_RE
+        if block_re.search(check_blob):
+            return None
+
+    sec_mode = str(second_char_mode or "").strip()
+    if sec_mode == char_mode or sec_mode in ("general", "scenery"):
+        sec_mode = ""
+
+    prim_cfg = CHARACTERS_MAP.get(char_mode) or _get_char_preset_map().get(char_mode) or {}
+    sec_cfg = (CHARACTERS_MAP.get(sec_mode) or _get_char_preset_map().get(sec_mode) or {}) if sec_mode else {}
+    prim_traits = _char_traits_tokens(char_mode)
+    sec_traits = _char_traits_tokens(sec_mode)
+    prim_w = _clean_wardrobe_list(wardrobe_tags, char_mode)
+    sec_w = _clean_wardrobe_list(second_wardrobe_tags, sec_mode)
+
+    # Require at least some character/outfit differentiation between the two sides
+    if not (prim_w or sec_w or sec_mode or sec_notes):
+        return None
+
+    prim_unit = []
+    _ps = set()
+    for t in prim_traits + prim_w:
+        k = _bare_danbooru_tok(t).lower()
+        if k and k not in _ps:
+            _ps.add(k)
+            prim_unit.append(t)
+
+    sec_unit = []
+    _ss = set()
+    for t in sec_traits + sec_w + sec_notes:
+        k = _bare_danbooru_tok(t).lower()
+        if k and k not in _ss:
+            _ss.add(k)
+            sec_unit.append(t)
+
+    if prim_unit == sec_unit or (not prim_unit and not sec_unit):
+        return None
+
+    # Extract shared scene/pose/lighting/style tokens from the user's actual positive prompt
+    strip_low = set(_QUALITY_PREFIX_LOW) | set(_COUNT_STRIP_LOW) | set(_SPATIAL_ANCHOR_LOW) | {"alternate costume"}
+    for _ch in CHARACTERS_LIST:
+        for _k in ("trigger_token", "id"):
+            _tr = (_ch.get(_k) or "").strip().lower()
+            if _tr:
+                strip_low.add(_tr)
+    for t in prim_unit + sec_unit:
+        tl_u = t.lower()
+        strip_low.add(tl_u)
+        strip_low.add(_bare_danbooru_tok(tl_u))
+    prim_has_mark = any(_PERSONAL_MARK_RE.search(t) for t in prim_unit)
+    sec_has_mark = any(_PERSONAL_MARK_RE.search(t) for t in sec_unit)
+
+    qual_toks = []
+    count_toks = []
+    shared_toks = []
+    _q_seen, _c_seen, _sh_seen = set(), set(), set()
+    for raw_t in str(pos_prompt or "").split(","):
+        t = raw_t.strip()
+        if not t:
+            continue
+        tl = t.lower()
+        bare_tl = _bare_danbooru_tok(tl)
+        if bare_tl in _QUALITY_PREFIX_LOW:
+            if bare_tl not in _q_seen:
+                _q_seen.add(bare_tl)
+                qual_toks.append(t)
+            continue
+        if bare_tl in _COUNT_STRIP_LOW or bare_tl in ("1girl, 1boy", "2girls", "two girls together"):
+            if bare_tl not in _c_seen:
+                _c_seen.add(bare_tl)
+                count_toks.append(t)
+            continue
+        if tl in strip_low or bare_tl in strip_low:
+            continue
+        # Never let personal marks/tattoos/species OR unowned hair/eyes/clothing leak into shared_toks!
+        if prim_has_mark and (not sec_has_mark) and _PERSONAL_MARK_RE.search(bare_tl):
+            continue
+        if _DUO_PERSONAL_TRAIT_RE.search(bare_tl):
+            continue
+        if tl not in _sh_seen:
+            _sh_seen.add(tl)
+            shared_toks.append(t)
+    if prim_has_mark and not sec_has_mark:
+        if "unblemished skin" not in {x.lower() for x in sec_unit}:
+            sec_unit.append("unblemished skin")
+
+    if not qual_toks:
+        qual_toks = ["masterpiece", "best quality", "newest", "absurdres", "highres"]
+    if not count_toks:
+        count_toks = ["(2girls:1.25)"] if pm == "duo_ff" else ["(1girl, 1boy:1.25)"]
+
+    if pm == "duo_fm":
+        if _get_char_gender(char_mode) == "male" and _get_char_gender(sec_mode) != "male":
+            prim_role, sec_role = "boy", "girl"
+            prim_one, sec_one = "1boy", "1girl"
+        else:
+            prim_role, sec_role = "girl", "boy"
+            prim_one, sec_one = "1girl", "1boy"
+    else:
+        prim_role, sec_role = "girl", "girl"
+        prim_one, sec_one = "1girl", "1girl"
+
+    prim_trig = (prim_cfg.get("trigger_token") or "").strip()
+    sec_trig = (sec_cfg.get("trigger_token") or "").strip()
+
+    # Both L/R and Front/Back modes use a FULL-HEIGHT vertical split mask (so each girl gets her own head + hair + eyes + full outfit!).
+    # A horizontal Top/Bottom mask puts BOTH heads in Top and BOTH bodies in Bottom, causing head/outfit fusion!
+    # In Front/Back mode, Left-Foreground vs Right-Background naturally matches over-the-shoulder / hug-from-behind anime framing.
+    if eff_side == "front":
+        axis = "lr"
+        sec_in_region_a = False  # Region A (Left-Front) = Primary, Region B (Right-Back) = Secondary
+        reg_a_anchors = [f"{prim_role} on left", f"{prim_role} in foreground", "closer to viewer"]
+        reg_b_anchors = [f"{sec_role} on right", f"{sec_role} in background", "standing behind"]
+        reg_a_one, reg_b_one = prim_one, sec_one
+        reg_a_unit, reg_b_unit = prim_unit, sec_unit
+        reg_a_trig, reg_b_trig = prim_trig, sec_trig
+        side_label = "主前/副后"
+    elif eff_side == "back":
+        axis = "lr"
+        sec_in_region_a = True  # Region A (Left-Front) = Secondary, Region B (Right-Back) = Primary
+        reg_a_anchors = [f"{sec_role} on left", f"{sec_role} in foreground", "closer to viewer"]
+        reg_b_anchors = [f"{prim_role} on right", f"{prim_role} in background", "standing behind"]
+        reg_a_one, reg_b_one = sec_one, prim_one
+        reg_a_unit, reg_b_unit = sec_unit, prim_unit
+        reg_a_trig, reg_b_trig = sec_trig, prim_trig
+        side_label = "副前/主后"
+    elif eff_side == "left":
+        axis = "lr"
+        sec_in_region_a = True
+        reg_a_anchors = [f"{sec_role} on left"]
+        reg_b_anchors = [f"{prim_role} on right"]
+        reg_a_one, reg_b_one = sec_one, prim_one
+        reg_a_unit, reg_b_unit = sec_unit, prim_unit
+        reg_a_trig, reg_b_trig = sec_trig, prim_trig
+        side_label = "副左/主右"
+    else:
+        axis = "lr"
+        sec_in_region_a = False
+        reg_a_anchors = [f"{prim_role} on left"]
+        reg_b_anchors = [f"{sec_role} on right"]
+        reg_a_one, reg_b_one = prim_one, sec_one
+        reg_a_unit, reg_b_unit = prim_unit, sec_unit
+        reg_a_trig, reg_b_trig = prim_trig, sec_trig
+        side_label = "主左/副右"
+
+    def _assemble_toks(tok_list):
+        out, seen_r = [], set()
+        for tok in tok_list:
+            s = str(tok or "").strip()
+            if not s:
+                continue
+            k = _bare_danbooru_tok(s).lower()
+            if k and k not in seen_r:
+                seen_r.add(k)
+                out.append(s)
+        return ", ".join(out)
+
+    # Region prompts use 1girl/1boy (NOT 2girls!) so each region focuses strictly on its own single character;
+    # Global unmasked base_pos carries (2girls:1.25) + shared scene/pose/lighting/style to unify the frame.
+    left_pos = _assemble_toks(qual_toks + [reg_a_one] + reg_a_anchors + reg_a_unit + shared_toks)
+    right_pos = _assemble_toks(qual_toks + [reg_b_one] + reg_b_anchors + reg_b_unit + shared_toks)
+    base_extra = ["foreground and background depth"] if is_depth_mode else []
+    base_pos = _assemble_toks(qual_toks + count_toks + base_extra + shared_toks)
+    face_pos = _assemble_toks(qual_toks + ["detailed face", "detailed eyes", "beautiful eyes", "clean lineart"])
+    left_neg = _build_cross_side_neg(_scrub_neg_conflicts(neg_prompt, left_pos), reg_b_unit, reg_a_unit, other_trigger=reg_b_trig, my_trigger=reg_a_trig)
+    right_neg = _build_cross_side_neg(_scrub_neg_conflicts(neg_prompt, right_pos), reg_a_unit, reg_b_unit, other_trigger=reg_a_trig, my_trigger=reg_b_trig)
+
+    return {
+        "axis": axis,
+        "left_pos": left_pos,
+        "right_pos": right_pos,
+        "left_neg": left_neg,
+        "right_neg": right_neg,
+        "base_pos": base_pos,
+        "base_neg": _scrub_neg_conflicts(neg_prompt, pos_prompt),
+        "face_pos": face_pos,
+        "sec_on_left": sec_in_region_a,
+        "side_label": side_label,
+    }
+
+
+def _attach_regional_lr_conditioning(
+    prompt, clip_ref, width, height, regional_cfg,
+    left_lora="", left_lora_w=0.0, right_lora="", right_lora_w=0.0,
+    model_only_lora=False, use_hooks=False,
+):
+    """Attach native ComfyUI 3-layer (Region A + Region B + Unmasked Base) regional conditioning (L/R or Front/Back T/B) with Hook LoRAs."""
+    mw = max(64, int(width))
+    mh = max(64, int(height))
+    axis = regional_cfg.get("axis", "lr")
+    if axis == "tb":
+        # Top (Behind) / Bottom (Foreground) layered depth mask with smooth 11% feather
+        feather_px = min(mh // 4, max(32, int(round(mh * 0.11))))
+        top_h = min(mh, mh // 2 + feather_px // 2)
+        prompt["40"] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": mw, "height": top_h}}
+        prompt["41"] = {"class_type": "FeatherMask", "inputs": {"mask": ["40", 0], "left": 0, "top": 0, "right": 0, "bottom": feather_px}}
+    else:
+        # Tight 7% L/R seam feather (~58px on 832w) avoids the wide muddy mixing strip across two adjacent girls
+        feather_px = min(mw // 4, max(24, int(round(mw * 0.07))))
+        left_w = min(mw, mw // 2 + feather_px // 2)
+        prompt["40"] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": left_w, "height": mh}}
+        prompt["41"] = {"class_type": "FeatherMask", "inputs": {"mask": ["40", 0], "left": 0, "top": 0, "right": feather_px, "bottom": 0}}
+    prompt["42"] = {"class_type": "SolidMask", "inputs": {"value": 0.0, "width": mw, "height": mh}}
+    prompt["43"] = {"class_type": "MaskComposite", "inputs": {"destination": ["42", 0], "source": ["41", 0], "x": 0, "y": 0, "operation": "add"}}
+    prompt["44"] = {"class_type": "InvertMask", "inputs": {"mask": ["43", 0]}}
+
+    if use_hooks:
+        left_clip = clip_ref
+        right_clip = clip_ref
+        left_hook_ref = None
+        right_hook_ref = None
+        if left_lora and left_lora_w > 0:
+            if model_only_lora:
+                prompt["40Lh"] = {"class_type": "CreateHookLoraModelOnly", "inputs": {"lora_name": left_lora, "strength_model": float(left_lora_w)}}
+                left_hook_ref = ["40Lh", 0]
+            else:
+                prompt["40Lh"] = {"class_type": "CreateHookLora", "inputs": {"lora_name": left_lora, "strength_model": float(left_lora_w), "strength_clip": float(left_lora_w)}}
+                prompt["40Lc"] = {"class_type": "SetClipHooks", "inputs": {"clip": clip_ref, "apply_to_conds": True, "schedule_clip": False, "hooks": ["40Lh", 0]}}
+                left_hook_ref = ["40Lh", 0]
+                left_clip = ["40Lc", 0]
+        if right_lora and right_lora_w > 0:
+            if model_only_lora:
+                prompt["40Rh"] = {"class_type": "CreateHookLoraModelOnly", "inputs": {"lora_name": right_lora, "strength_model": float(right_lora_w)}}
+                right_hook_ref = ["40Rh", 0]
+            else:
+                prompt["40Rh"] = {"class_type": "CreateHookLora", "inputs": {"lora_name": right_lora, "strength_model": float(right_lora_w), "strength_clip": float(right_lora_w)}}
+                prompt["40Rc"] = {"class_type": "SetClipHooks", "inputs": {"clip": clip_ref, "apply_to_conds": True, "schedule_clip": False, "hooks": ["40Rh", 0]}}
+                right_hook_ref = ["40Rh", 0]
+                right_clip = ["40Rc", 0]
+
+        prompt["45"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["left_pos"], "clip": left_clip}}
+        prompt["45n"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["left_neg"], "clip": left_clip}}
+        prompt["46"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["right_pos"], "clip": right_clip}}
+        prompt["46n"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["right_neg"], "clip": right_clip}}
+        prompt["49bp"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["base_pos"], "clip": clip_ref}}
+        prompt["49bn"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["base_neg"], "clip": clip_ref}}
+
+        in_47 = {
+            "positive_NEW": ["45", 0], "negative_NEW": ["45n", 0],
+            "strength": 1.0, "set_cond_area": "default", "mask": ["43", 0],
+        }
+        if left_hook_ref:
+            in_47["hooks"] = left_hook_ref
+        prompt["47"] = {"class_type": "PairConditioningSetProperties", "inputs": in_47}
+
+        in_48 = {
+            "positive": ["47", 0], "negative": ["47", 1],
+            "positive_NEW": ["46", 0], "negative_NEW": ["46n", 0],
+            "strength": 1.0, "set_cond_area": "default", "mask": ["44", 0],
+        }
+        if right_hook_ref:
+            in_48["hooks"] = right_hook_ref
+        prompt["48"] = {"class_type": "PairConditioningSetPropertiesAndCombine", "inputs": in_48}
+
+        # Combine unmasked global base (2girls + shared scene/style, NO OC LoRA) at 0.45 strength for unified lighting & framing
+        prompt["49"] = {
+            "class_type": "PairConditioningSetPropertiesAndCombine",
+            "inputs": {
+                "positive": ["48", 0], "negative": ["48", 1],
+                "positive_NEW": ["49bp", 0], "negative_NEW": ["49bn", 0],
+                "strength": 0.45, "set_cond_area": "default",
+            },
+        }
+        return ["49", 0], ["49", 1]
+
+    # Fallback path for older ComfyUI without native Hook nodes: still uses 3-layer positive + cross-side masked negatives
+    prompt["45"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["left_pos"], "clip": clip_ref}}
+    prompt["45n"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["left_neg"], "clip": clip_ref}}
+    prompt["46"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["right_pos"], "clip": clip_ref}}
+    prompt["46n"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["right_neg"], "clip": clip_ref}}
+    prompt["49bp"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_cfg["base_pos"], "clip": clip_ref}}
+    prompt["47"] = {"class_type": "ConditioningSetMask", "inputs": {"conditioning": ["45", 0], "mask": ["43", 0], "strength": 1.0, "set_cond_area": "default"}}
+    prompt["48"] = {"class_type": "ConditioningSetMask", "inputs": {"conditioning": ["46", 0], "mask": ["44", 0], "strength": 1.0, "set_cond_area": "default"}}
+    prompt["49a"] = {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": ["47", 0], "conditioning_2": ["48", 0]}}
+    prompt["49b"] = {"class_type": "ConditioningSetAreaStrength", "inputs": {"conditioning": ["49bp", 0], "strength": 0.45}}
+    prompt["49"] = {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": ["49a", 0], "conditioning_2": ["49b", 0]}}
+    prompt["47n"] = {"class_type": "ConditioningSetMask", "inputs": {"conditioning": ["45n", 0], "mask": ["43", 0], "strength": 1.0, "set_cond_area": "default"}}
+    prompt["48n"] = {"class_type": "ConditioningSetMask", "inputs": {"conditioning": ["46n", 0], "mask": ["44", 0], "strength": 1.0, "set_cond_area": "default"}}
+    prompt["49n"] = {"class_type": "ConditioningCombine", "inputs": {"conditioning_1": ["47n", 0], "conditioning_2": ["48n", 0]}}
+    return ["49", 0], ["49n", 0]
+
+
+def _build_anima_api_prompt(
+    pos_prompt, neg, active_ckpt, width, height, seed,
+    quality_mode="2k", char_cfg=None, sec_char_cfg=None,
+    use_pose_cn=False, pose_skeleton_file="", pose_ref_b64="",
+    pose_cn_strength=0.65, pose_cn_end=0.80, pose_cn_type="depth",
+    pose_atlas_thumb="", is_multi=False, regional_pair=None, anti_bleed=None,
+):
+    char_cfg = char_cfg or {}
+    sec_char_cfg = sec_char_cfg or {}
+    # Anima 2.9B (40-block DiT) native workflow optimized for 8GB VRAM (fp8_e4m3fn)
+    prompt = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": active_ckpt, "weight_dtype": "fp8_e4m3fn"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": ANIMA_QWEN3_TE_NAME, "type": "stable_diffusion"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": ANIMA_VAE_NAME}},
+    }
+    cur_model = ["1", 0]
+    caps = _refresh_comfy_caps().get("nodes") or {}
+    # NOTE: ComfyUI's experimental CreateHookLora triggers Half/BFloat16 mismatch & clones full UNet backups into CPU RAM (OOM on 32GB laptops).
+    # Instead, use zero-overhead standard LoraLoader (at balanced 0.64 dual weight) + 3-layer masked regional conditioning + per-region cross-side negatives!
+    anima_lora = (char_cfg.get("anima_lora_name") or "").strip()
+    sec_anima_lora = (sec_char_cfg.get("anima_lora_name") or "").strip()
+    has_p = bool(anima_lora and _lora_file_exists_local(anima_lora))
+    has_s = bool(sec_anima_lora and sec_anima_lora != anima_lora and _lora_file_exists_local(sec_anima_lora))
+    use_regional_hooks = False
+    hooks_avail = False
+    single_w = 0.68 if is_multi else 0.85
+    applied_char_w = 0.0
+    reg_left_lora, reg_left_w = "", 0.0
+    reg_right_lora, reg_right_w = "", 0.0
+    if has_p and has_s:
+        dual_w = 0.64 if regional_pair else 0.70
+        prompt["4"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": cur_model, "lora_name": anima_lora, "strength_model": dual_w},
+        }
+        prompt["4b"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": ["4", 0], "lora_name": sec_anima_lora, "strength_model": dual_w},
+        }
+        cur_model = ["4b", 0]
+        applied_char_w = f"{dual_w}+{dual_w}"
+    elif has_p:
+        prompt["4"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": cur_model, "lora_name": anima_lora, "strength_model": single_w},
+        }
+        cur_model = ["4", 0]
+        applied_char_w = single_w
+    elif has_s:
+        prompt["4"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {"model": cur_model, "lora_name": sec_anima_lora, "strength_model": single_w},
+        }
+        cur_model = ["4", 0]
+        applied_char_w = single_w
+
+    prompt["5"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": cur_model, "shift": 3.0}}
+    cur_model = ["5", 0]
+
+    # Align width/height to multiple of 16 for Wan21/QwenImage 3D latent
+    w16 = max(256, (int(width) // 16) * 16)
+    h16 = max(256, (int(height) // 16) * 16)
+
+    # Native Anima LLLite Lineart (for PoseAtlas B&W mannequins) & Depth (for shaded ref images)
+    cn_active = False
+    cn_source = ""
+    cn_softened = ""
+    depth_patch_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "model_patches", ANIMA_LLLITE_DEPTH_NAME))
+    lineart_patch_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "model_patches", ANIMA_LLLITE_LINEART_NAME))
+    if use_pose_cn and caps.get("AnimaLLLiteApply") and caps.get("ModelPatchLoader") and (depth_patch_ok or lineart_patch_ok):
+        os.makedirs(COMFY_INPUT_DIR, exist_ok=True)
+        atlas_path = get_pose_atlas_thumb_path(pose_atlas_thumb) if pose_atlas_thumb else ""
+        if atlas_path and lineart_patch_ok:
+            # PoseAtlas thumbs are native black-lines-on-white-background mannequins:
+            # fit onto white (w16 x h16) canvas without stretching and feed directly to Anima LLLite Lineart!
+            im = Image.open(atlas_path).convert("RGB")
+            scale = min(w16 / float(max(1, im.width)), h16 / float(max(1, im.height)))
+            nw = max(64, int(round(im.width * scale)))
+            nh = max(64, int(round(im.height * scale)))
+            im_rs = im.resize((nw, nh), Image.LANCZOS)
+            canvas = Image.new("RGB", (w16, h16), (255, 255, 255))
+            canvas.paste(im_rs, ((w16 - nw) // 2, (h16 - nh) // 2))
+            src_img_name = "web8199_anima_atlas_lineart.png"
+            canvas.save(os.path.join(COMFY_INPUT_DIR, src_img_name), "PNG")
+            cn_source = "atlas"
+            # Duo 3D mannequins look robotic if Lineart traces outlines too late; soften early end so Anima draws organic anime anatomy
+            max_s, max_e = (0.46, 0.45) if is_multi else (0.65, 0.65)
+            eff_str = round(min(float(pose_cn_strength), max_s), 2)
+            eff_end = round(min(float(pose_cn_end), max_e), 2)
+            if is_multi:
+                cn_softened = f"{eff_str}/{eff_end}"
+            prompt["30a"] = {"class_type": "LoadImage", "inputs": {"image": src_img_name}}
+            prompt["31"] = {"class_type": "ModelPatchLoader", "inputs": {"name": ANIMA_LLLITE_LINEART_NAME}}
+            prompt["32"] = {
+                "class_type": "AnimaLLLiteApply",
+                "inputs": {
+                    "model": cur_model,
+                    "model_patch": ["31", 0],
+                    "image": ["30a", 0],
+                    "strength": eff_str,
+                    "start_percent": 0.0,
+                    "end_percent": eff_end,
+                },
+            }
+            cur_model = ["32", 0]
+            cn_active = "lineart"
+        elif depth_patch_ok:
+            src_img_name = ""
+            if atlas_path:
+                im = Image.open(atlas_path).convert("RGB")
+                scale = min(w16 / float(max(1, im.width)), h16 / float(max(1, im.height)))
+                nw = max(64, int(round(im.width * scale)))
+                nh = max(64, int(round(im.height * scale)))
+                canvas = Image.new("RGB", (w16, h16), (255, 255, 255))
+                canvas.paste(im.resize((nw, nh), Image.LANCZOS), ((w16 - nw) // 2, (h16 - nh) // 2))
+                src_img_name = "web8199_anima_atlas_depth.png"
+                canvas.save(os.path.join(COMFY_INPUT_DIR, src_img_name), "PNG")
+                cn_source = "atlas"
+            elif pose_ref_b64:
+                raw_bytes = _decode_b64_img(pose_ref_b64)
+                if raw_bytes:
+                    src_img_name = "web8199_anima_ref_depth.png"
+                    Image.open(io.BytesIO(raw_bytes)).convert("RGB").save(os.path.join(COMFY_INPUT_DIR, src_img_name), "PNG")
+                    cn_source = "ref"
+            if src_img_name:
+                eff_str = round(min(float(pose_cn_strength), 0.50), 2) if (is_multi and cn_source == "atlas") else float(pose_cn_strength)
+                eff_end = round(min(float(pose_cn_end), 0.48), 2) if (is_multi and cn_source == "atlas") else float(pose_cn_end)
+                if is_multi and cn_source == "atlas":
+                    cn_softened = f"{eff_str}/{eff_end}"
+                prompt["30a"] = {"class_type": "LoadImage", "inputs": {"image": src_img_name}}
+                prompt["30"] = {
+                    "class_type": "DepthAnythingPreprocessor",
+                    "inputs": {
+                        "image": ["30a", 0],
+                        "ckpt_name": "depth_anything_vitl14.pth",
+                        "resolution": max(int(width), int(height)),
+                    },
+                }
+                prompt["31"] = {"class_type": "ModelPatchLoader", "inputs": {"name": ANIMA_LLLITE_DEPTH_NAME}}
+                prompt["32"] = {
+                    "class_type": "AnimaLLLiteApply",
+                    "inputs": {
+                        "model": cur_model,
+                        "model_patch": ["31", 0],
+                        "image": ["30", 0],
+                        "strength": eff_str,
+                        "start_percent": 0.0,
+                        "end_percent": eff_end,
+                    },
+                }
+                cur_model = ["32", 0]
+                cn_active = "depth"
+
+    prompt["7"] = {"class_type": "CLIPTextEncode", "inputs": {"text": pos_prompt, "clip": ["2", 0]}}
+    prompt["8"] = {"class_type": "CLIPTextEncode", "inputs": {"text": neg, "clip": ["2", 0]}}
+    anima_pos, anima_neg = ["7", 0], ["8", 0]
+    regional_label = ""
+    if regional_pair:
+        regional_label = regional_pair["side_label"] + ("·Hook隔离" if use_regional_hooks else "")
+        anima_pos, anima_neg = _attach_regional_lr_conditioning(
+            prompt, ["2", 0], w16, h16, regional_pair,
+            left_lora=reg_left_lora, left_lora_w=reg_left_w,
+            right_lora=reg_right_lora, right_lora_w=reg_right_w,
+            model_only_lora=True, use_hooks=hooks_avail,
+        )
+    prompt["14"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": w16, "height": h16, "length": 1, "batch_size": 1}}
+    prompt["15"] = {
+        "class_type": "KSampler",
+        "inputs": {
+            "model": cur_model, "seed": seed, "steps": 28, "cfg": 4.0,
+            "sampler_name": "euler", "scheduler": "simple",
+            "positive": anima_pos, "negative": anima_neg, "latent_image": ["14", 0], "denoise": 1.0,
+        },
+    }
+    prompt["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["3", 0]}}
+
+    up_path = os.path.join(COMFY_ROOT, "models", "upscale_models", ANIMA_UPSCALE_NAME)
+    if quality_mode != "draft" and os.path.isfile(up_path):
+        prompt["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": ANIMA_UPSCALE_NAME}}
+        prompt["21"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["20", 0], "image": ["16", 0]}}
+        prompt["22"] = {"class_type": "ImageScaleBy", "inputs": {"image": ["21", 0], "upscale_method": "lanczos", "scale_by": 0.5}}
+        prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["22", 0], "filename_prefix": "Web8199_Anima_2K"}}
+    else:
+        prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["16", 0], "filename_prefix": "Web8199_Anima_1K"}}
+
+    return prompt, seed, {
+        "ep08": applied_char_w,
+        "char_lora": applied_char_w,
+        "smooth": 0.0,
+        "scenery": 0.0,
+        "pose_cn": cn_active,
+        "pose_cn_source": cn_source,
+        "pose_cn_softened": cn_softened,
+        "prediction": "anima_flow",
+        "face_detailer": False,
+        "arch": "anima",
+        "regional_split": regional_label,
+        "anti_bleed": anti_bleed or [],
+    }
+
+
+def _reinforce_multi_person_prompts(pos_prompt, neg_prompt, person_mode="solo", second_char_mode="", char_mode=""):
+    """Ensure multi-person renders actually produce 2+ characters even with solo-trained OC LoRAs.
+    Never misclassify solo male (`1boy` without `1girl` in solo mode) as multi-person!
+    """
+    pm = str(person_mode or "solo").strip().lower()
+    pos = str(pos_prompt or "").strip()
+    neg = str(neg_prompt or "").strip()
+    has_girl_and_boy = bool(re.search(r"\b1girl\b", pos, re.IGNORECASE) and re.search(r"\b1boy\b", pos, re.IGNORECASE))
+    has_multi_in_pos = has_girl_and_boy or bool(
+        re.search(r"\b(2girls|3girls|4girls|2boys|multiple girls|multiple boys|multiple people|couple|yuri)\b", pos, re.IGNORECASE)
+    )
+    is_multi = (pm != "solo") or has_multi_in_pos
+    if not is_multi:
+        return pos, neg, False
+
+    # 1. Clean stale `solo` (and `solo focus` in duo_ff) from positive and reinforce count tags
+    toks = [t.strip() for t in pos.split(",") if t.strip()]
+    cleaned_pos = []
+    for t in toks:
+        if re.fullmatch(r"\(?\s*solo\s*(?::[\d.]+)?\s*\)?", t, re.IGNORECASE):
+            continue
+        if pm == "duo_ff" and re.fullmatch(r"\(?\s*solo focus\s*(?::[\d.]+)?\s*\)?", t, re.IGNORECASE):
+            continue
+        cleaned_pos.append(t)
+    pos_low = ", ".join(cleaned_pos).lower()
+
+    # Detect partial-frame / headless / faceless / POV / entangled compositions so we don't force a full head or block cropped framing
+    has_partial_partner = bool(
+        _ENTANGLED_DUO_RE.search(pos_low)
+        or re.search(r"\b(dark-skinned male|muscular male|tall male|male focus)\b", pos_low, re.IGNORECASE)
+    )
+
+    if pm == "duo_fm" or (pm == "solo" and has_girl_and_boy):
+        # Emphasize 1girl, 1boy + ensure male partner presence ONLY when not already partial/faceless/described
+        out_pos = []
+        replaced_boy = False
+        for t in cleaned_pos:
+            tl = t.lower()
+            if tl == "1boy":
+                out_pos.append("(1boy:1.25)")
+                replaced_boy = True
+            else:
+                out_pos.append(t)
+        if not replaced_boy and "1boy" not in pos_low:
+            out_pos.insert(0, "(1girl, 1boy:1.25)")
+        if not has_partial_partner:
+            if "couple" not in pos_low and "two people" not in pos_low:
+                out_pos.append("two people")
+            if (not second_char_mode) and not re.search(r"\b(male focus|boy|man|handsome|suit|short black hair|dark hair)\b", pos_low):
+                out_pos.append("male partner, short dark hair")
+        pos = ", ".join(out_pos)
+    elif pm == "duo_ff" or (pm == "solo" and "2girls" in pos_low):
+        out_pos = []
+        replaced_2g = False
+        for t in cleaned_pos:
+            if t.lower() == "2girls":
+                out_pos.append("(2girls:1.25)")
+                replaced_2g = True
+            else:
+                out_pos.append(t)
+        if not replaced_2g and "2girls" not in pos_low:
+            out_pos.insert(0, "(2girls:1.25)")
+        if (not has_partial_partner) and "two people" not in pos_low and "multiple girls" not in pos_low:
+            out_pos.append("two girls together")
+        pos = ", ".join(out_pos)
+    elif pm == "multi":
+        pg = _get_char_gender(char_mode) if char_mode else ""
+        sg = _get_char_gender(second_char_mode) if second_char_mode else ""
+        has_male = (pg == "male") or (sg == "male") or bool(re.search(r"\b(1boy|2boys|multiple boys)\b", pos_low))
+        if pg == "male" and sg == "male":
+            out_pos = [("(multiple boys:1.25)" if t.lower() == "multiple boys" else t) for t in cleaned_pos]
+            if "multiple boys" not in pos_low and "multiple people" not in pos_low:
+                out_pos.insert(0, "(multiple boys, multiple people:1.25)")
+        elif has_male:
+            out_pos = [("(multiple people:1.25)" if t.lower() == "multiple people" else t) for t in cleaned_pos]
+            if "multiple people" not in pos_low:
+                out_pos.insert(0, "(multiple people:1.25)")
+            if not re.search(r"\b(1boy|2boys|multiple boys)\b", pos_low):
+                out_pos.insert(1, "1boy")
+        else:
+            out_pos = [("(multiple girls:1.25)" if t.lower() == "multiple girls" else t) for t in cleaned_pos]
+            if "multiple girls" not in pos_low and "3girls" not in pos_low:
+                out_pos.insert(0, "(3girls, multiple girls:1.25)")
+        pos = ", ".join(out_pos)
+    else:
+        pos = ", ".join(cleaned_pos)
+
+    # 2. Strip any accidental multi-person locks from negative, and add solo lock to counter solo-trained OC LoRAs
+    neg_toks = [t.strip() for t in neg.split(",") if t.strip()]
+    neg_toks = [t for t in neg_toks if t.lower() not in MULTI_CONFLICT_TAGS]
+    if has_partial_partner:
+        neg_toks = [t for t in neg_toks if t.lower() != "cropped"]
+    neg_low = {t.lower() for t in neg_toks}
+    for guard in ("solo", "single person", "1girl solo"):
+        if guard not in neg_low:
+            neg_toks.append(guard)
+            neg_low.add(guard)
+    return pos, ", ".join(neg_toks), True
+
+
+def build_05b_api_prompt(
+    pos_prompt, neg_prompt, style_id, width, height, seed,
+    quality_mode="2k", char_mode=None,
+    use_pose_cn=False, pose_skeleton_file="", pose_ref_b64="",
+    pose_cn_strength=0.65, pose_cn_end=0.80, pose_cn_type="openpose",
+    pose_atlas_thumb="", checkpoint_name="", second_char_mode="",
+    person_mode="solo", wardrobe_tags="", second_wardrobe_tags="",
+    second_char_extra="", second_char_side="", regional_split=True,
+):
+    char_mode = char_mode or DEFAULT_CHAR_MODE
+    sec_mode = (second_char_mode or "").strip()
+    if sec_mode == char_mode or sec_mode in ("general", "scenery"):
+        sec_mode = ""
+    # Auto-align solo OC LoRA if user pasted an explicit character trigger token while topbar stayed on another OC
+    if not sec_mode:
+        _pl = (pos_prompt or "").lower()
+        _matched_cands = []
+        for _ch in CHARACTERS_LIST:
+            _trig = (_ch.get("trigger_token") or "").strip().lower()
+            if _trig and _trig in _pl:
+                _matched_cands.append(_ch)
+        if _matched_cands:
+            _cur_trig = (CHARACTERS_MAP.get(char_mode) or {}).get("trigger_token", "").strip().lower()
+            if not (_cur_trig and _cur_trig in _pl):
+                _picked = next((c for c in _matched_cands if c.get("variant_keyword") and c["variant_keyword"].lower() in _pl), None)
+                if not _picked:
+                    _picked = next((c for c in _matched_cands if not c.get("variant_keyword")), _matched_cands[0])
+                char_mode = _picked["id"]
+    active_ckpt = (checkpoint_name or "").strip() or CHECKPOINT_NAME
+    ep08_w, smooth_w, scenery_w = _get_style_lora_weights(style_id)
+    seed = int(seed) if seed and int(seed) > 0 else random.randint(1, 2**48 - 1)
+    neg = (neg_prompt or "").strip() or DEFAULT_NEG_PROMPT
+    pos_prompt, neg, is_multi = _reinforce_multi_person_prompts(
+        pos_prompt, neg, person_mode=person_mode, second_char_mode=sec_mode, char_mode=char_mode,
+    )
+    char_cfg = CHARACTERS_MAP.get(char_mode) or _get_char_preset_map().get(char_mode) or {}
+    sec_char_cfg = (CHARACTERS_MAP.get(sec_mode) or _get_char_preset_map().get(sec_mode) or {}) if sec_mode else {}
+    extra_neg = (char_cfg.get("extra_neg") or "").strip()
+    pos_low = (pos_prompt or "").lower()
+    wants_animal_ears = bool(re.search(r"\b(bunny|rabbit ear|cat ear|fox ear|wolf ear|animal ear|kemonomimi)\b", pos_low))
+    wants_elf_ears = bool(re.search(r"\b(pointy ears|elf ears|elf|demon|vampire)\b", pos_low))
+    if extra_neg and not sec_mode:
+        filtered_neg = []
+        for tok in extra_neg.split(","):
+            t = tok.strip()
+            tl = t.lower()
+            if not t:
+                continue
+            if wants_animal_ears and tl in ("animal ears", "rabbit ears", "bunny ears"):
+                continue
+            if wants_elf_ears and tl in ("pointy ears", "elf ears"):
+                continue
+            filtered_neg.append(t)
+        if filtered_neg:
+            neg += ", " + ", ".join(filtered_neg)
+    elif sec_mode:
+        # In dual-char mode avoid cross-character color/hairpin suppression; only keep ear-artifact guards if unrequested
+        safe_guards = []
+        for cfg_item in (char_cfg, sec_char_cfg):
+            for tok in (cfg_item.get("extra_neg") or "").split(","):
+                t = tok.strip()
+                if t.lower() in ("pointy ears", "elf ears") and not wants_elf_ears and t not in safe_guards:
+                    safe_guards.append(t)
+        if safe_guards:
+            neg += ", " + ", ".join(safe_guards)
+    neg, anti_bleed_labels = _apply_duo_feature_anti_bleed(
+        pos_prompt, neg, person_mode=person_mode,
+        wardrobe_tags=wardrobe_tags, second_wardrobe_tags=second_wardrobe_tags,
+        second_char_extra=second_char_extra,
+    )
+    regional_pair = _build_dual_regional_prompts(
+        pos_prompt, neg, char_mode, second_char_mode=sec_mode, person_mode=person_mode,
+        wardrobe_tags=wardrobe_tags, second_wardrobe_tags=second_wardrobe_tags,
+        second_char_extra=second_char_extra, second_char_side=second_char_side,
+        regional_split=regional_split,
+    )
+    # Pack-driven outfit/LoRA bleed guards
+    if (not is_multi) and (not sec_mode):
+        for _g in (_PACK_GUARDS.get("outfit_bleed_guards") or []):
+            _cmodes = _g.get("char_modes") or []
+            if _cmodes and char_mode not in _cmodes:
+                continue
+            _m_all = _g.get("match_all") or []
+            _m_any = _g.get("match_any") or []
+            _ok_all = all(k.lower() in pos_low for k in _m_all) if _m_all else True
+            _ok_any = any(k.lower() in pos_low for k in _m_any) if _m_any else True
+            if (_m_all or _m_any) and _ok_all and _ok_any and _g.get("add_neg"):
+                neg += ", " + _g["add_neg"]
+
+    neg = _scrub_neg_conflicts(neg, pos_prompt)
+    if _is_anima_checkpoint(active_ckpt):
+        return _build_anima_api_prompt(
+            pos_prompt, neg, active_ckpt, width, height, seed,
+            quality_mode=quality_mode, char_cfg=char_cfg, sec_char_cfg=sec_char_cfg,
+            use_pose_cn=use_pose_cn, pose_skeleton_file=pose_skeleton_file,
+            pose_ref_b64=pose_ref_b64, pose_cn_strength=pose_cn_strength,
+            pose_cn_end=pose_cn_end, pose_cn_type=pose_cn_type,
+            pose_atlas_thumb=pose_atlas_thumb, is_multi=is_multi,
+            regional_pair=regional_pair, anti_bleed=anti_bleed_labels,
+        )
+
+    use_vpred = _is_vpred_checkpoint(active_ckpt)
+    prompt = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": active_ckpt}},
+    }
+    if use_vpred:
+        prompt["2"] = {"class_type": "ModelSamplingDiscrete", "inputs": {"model": ["1", 0], "sampling": "v_prediction", "zsnr": True}}
+        prompt["3"] = {"class_type": "RescaleCFG", "inputs": {"model": ["2", 0], "multiplier": 0.7}}
+        cur_model, cur_clip = ["3", 0], ["1", 1]
+    else:
+        cur_model, cur_clip = ["1", 0], ["1", 1]
+
+    # NOTE: Experimental CreateHookLora triggers Half/BFloat16 mismatch & CPU RAM OOM on 32GB laptops.
+    # Use rock-solid standard LoraLoader (balanced 0.62 dual weight) + 3-layer ConditioningSetMask + per-region cross-side negatives!
+    hooks_avail = False
+    use_regional_hooks = False
+    char_lora = ((char_cfg.get("lora_name") if "lora_name" in char_cfg else DEFAULT_CHAR_LORA_NAME) or "").strip()
+    sec_char_lora = ((sec_char_cfg.get("lora_name") if "lora_name" in sec_char_cfg else "") or "").strip() if sec_mode else ""
+    applied_char_w = 0.0
+    applied_smooth_w = 0.0
+    applied_scenery_w = 0.0
+    has_p_lora = bool(char_lora and ep08_w > 0 and _lora_file_exists_local(char_lora))
+    has_s_lora = bool(sec_char_lora and sec_char_lora != char_lora and ep08_w > 0 and _lora_file_exists_local(sec_char_lora))
+    reg_left_lora, reg_left_w = "", 0.0
+    reg_right_lora, reg_right_w = "", 0.0
+    if has_p_lora and has_s_lora:
+        dual_w = round(min(ep08_w, 0.62 if regional_pair else 0.70), 2)
+        prompt["4"] = {"class_type": "LoraLoader", "inputs": {
+            "model": cur_model, "clip": cur_clip,
+            "lora_name": char_lora,
+            "strength_model": dual_w, "strength_clip": dual_w,
+        }}
+        prompt["4b"] = {"class_type": "LoraLoader", "inputs": {
+            "model": ["4", 0], "clip": ["4", 1],
+            "lora_name": sec_char_lora,
+            "strength_model": dual_w, "strength_clip": dual_w,
+        }}
+        cur_model, cur_clip = ["4b", 0], ["4b", 1]
+        applied_char_w = f"{dual_w}+{dual_w}"
+    elif has_p_lora:
+        eff_w = round(min(ep08_w, 0.64 if regional_pair else 0.68), 2) if is_multi else ep08_w
+        prompt["4"] = {"class_type": "LoraLoader", "inputs": {
+            "model": cur_model, "clip": cur_clip,
+            "lora_name": char_lora,
+            "strength_model": eff_w, "strength_clip": eff_w,
+        }}
+        cur_model, cur_clip = ["4", 0], ["4", 1]
+        applied_char_w = eff_w
+    elif has_s_lora:
+        eff_w = round(min(ep08_w, 0.64 if regional_pair else 0.68), 2) if is_multi else ep08_w
+        prompt["4"] = {"class_type": "LoraLoader", "inputs": {
+            "model": cur_model, "clip": cur_clip,
+            "lora_name": sec_char_lora,
+            "strength_model": eff_w, "strength_clip": eff_w,
+        }}
+        cur_model, cur_clip = ["4", 0], ["4", 1]
+        applied_char_w = eff_w
+    if SMOOTH_LORA_NAME and smooth_w > 0 and _lora_file_exists_local(SMOOTH_LORA_NAME):
+        prompt["5"] = {"class_type": "LoraLoader", "inputs": {
+            "model": cur_model, "clip": cur_clip,
+            "lora_name": SMOOTH_LORA_NAME,
+            "strength_model": smooth_w, "strength_clip": smooth_w,
+        }}
+        cur_model, cur_clip = ["5", 0], ["5", 1]
+        applied_smooth_w = smooth_w
+    if SCENERY_LORA_NAME and scenery_w > 0 and _lora_file_exists_local(SCENERY_LORA_NAME):
+        prompt["6"] = {"class_type": "LoraLoader", "inputs": {
+            "model": cur_model, "clip": cur_clip,
+            "lora_name": SCENERY_LORA_NAME,
+            "strength_model": scenery_w, "strength_clip": scenery_w,
+        }}
+        cur_model, cur_clip = ["6", 0], ["6", 1]
+        applied_scenery_w = scenery_w
+
+    prompt["7"] = {"class_type": "CLIPTextEncode", "inputs": {"text": pos_prompt, "clip": cur_clip}}
+    prompt["8"] = {"class_type": "CLIPTextEncode", "inputs": {"text": neg, "clip": cur_clip}}
+
+    base_pos, base_neg = ["7", 0], ["8", 0]
+    regional_label = ""
+    if regional_pair:
+        regional_label = regional_pair["side_label"] + ("·Hook隔离" if use_regional_hooks else "")
+        base_pos, base_neg = _attach_regional_lr_conditioning(
+            prompt, cur_clip, width, height, regional_pair,
+            left_lora=reg_left_lora, left_lora_w=reg_left_w,
+            right_lora=reg_right_lora, right_lora_w=reg_right_w,
+            model_only_lora=False, use_hooks=hooks_avail,
+        )
+
+    pass1_pos, pass1_neg = base_pos, base_neg
+    cn_active = False
+    cn_source = ""
+    cn_softened = ""
+    cn_type = "depth" if str(pose_cn_type).lower() == "depth" else "openpose"
+    if use_pose_cn:
+        os.makedirs(COMFY_INPUT_DIR, exist_ok=True)
+        skel_ready = None
+        atlas_path = get_pose_atlas_thumb_path(pose_atlas_thumb) if pose_atlas_thumb else ""
+
+        def _prep_atlas_to_comfy(dst_fname):
+            im = Image.open(atlas_path).convert("RGB")
+            # Upscale cleanly so DWPreprocessor / DepthAnything gets sharp limb geometry
+            target_h = max(768, min(1216, int(height)))
+            if im.height < target_h:
+                scale = target_h / float(max(1, im.height))
+                im = im.resize((max(64, int(im.width * scale)), target_h), Image.LANCZOS)
+            im.save(os.path.join(COMFY_INPUT_DIR, dst_fname), "PNG")
+            return dst_fname
+
+        if cn_type == "depth":
+            if atlas_path:
+                raw_name = _prep_atlas_to_comfy("web8199_active_atlas_depth.png")
+                prompt["30a"] = {"class_type": "LoadImage", "inputs": {"image": raw_name}}
+                prompt["30"] = {
+                    "class_type": "DepthAnythingPreprocessor",
+                    "inputs": {
+                        "image": ["30a", 0],
+                        "ckpt_name": "depth_anything_vitl14.pth",
+                        "resolution": max(int(width), int(height)),
+                    },
+                }
+                skel_ready = ["30", 0]
+                cn_source = "atlas"
+            elif pose_ref_b64:
+                raw_bytes = _decode_b64_img(pose_ref_b64)
+                if raw_bytes:
+                    raw_name = "web8199_active_depth_raw.png"
+                    Image.open(io.BytesIO(raw_bytes)).convert("RGB").save(os.path.join(COMFY_INPUT_DIR, raw_name), "PNG")
+                    prompt["30a"] = {"class_type": "LoadImage", "inputs": {"image": raw_name}}
+                    prompt["30"] = {
+                        "class_type": "DepthAnythingPreprocessor",
+                        "inputs": {
+                            "image": ["30a", 0],
+                            "ckpt_name": "depth_anything_vitl14.pth",
+                            "resolution": max(int(width), int(height)),
+                        },
+                    }
+                    skel_ready = ["30", 0]
+                    cn_source = "ref"
+        else:
+            if pose_skeleton_file:
+                src_skel = os.path.join(POSE_SKELETON_DIR, os.path.basename(pose_skeleton_file))
+                if not os.path.isfile(src_skel) and studio_packs:
+                    src_skel = studio_packs.find_pack_skeleton_path(pose_skeleton_file) or src_skel
+                if os.path.isfile(src_skel):
+                    dst_name = "web8199_active_pose_skel.png"
+                    with open(src_skel, "rb") as sf, open(os.path.join(COMFY_INPUT_DIR, dst_name), "wb") as df:
+                        df.write(sf.read())
+                    prompt["30"] = {"class_type": "LoadImage", "inputs": {"image": dst_name}}
+                    skel_ready = ["30", 0]
+                    cn_source = "skeleton"
+            if skel_ready is None and atlas_path:
+                raw_name = _prep_atlas_to_comfy("web8199_active_atlas_pose.png")
+                prompt["30a"] = {"class_type": "LoadImage", "inputs": {"image": raw_name}}
+                # For duo 3D mannequins, disable hand/face stick extraction so DWPreprocessor transfers natural body layout without rigid doll heads/fingers
+                dw_detail = "disable" if is_multi else "enable"
+                prompt["30"] = {
+                    "class_type": "DWPreprocessor",
+                    "inputs": {
+                        "image": ["30a", 0],
+                        "detect_hand": dw_detail, "detect_body": "enable", "detect_face": dw_detail,
+                        "resolution": max(int(width), int(height)),
+                        "bbox_detector": "yolox_l.onnx",
+                        "pose_estimator": "dw-ll_ucoco_384.onnx",
+                    },
+                }
+                skel_ready = ["30", 0]
+                cn_source = "atlas"
+            if skel_ready is None and pose_ref_b64:
+                raw_bytes = _decode_b64_img(pose_ref_b64)
+                if raw_bytes:
+                    raw_name = "web8199_active_pose_raw.png"
+                    Image.open(io.BytesIO(raw_bytes)).convert("RGB").save(os.path.join(COMFY_INPUT_DIR, raw_name), "PNG")
+                    prompt["30a"] = {"class_type": "LoadImage", "inputs": {"image": raw_name}}
+                    prompt["30"] = {
+                        "class_type": "DWPreprocessor",
+                        "inputs": {
+                            "image": ["30a", 0],
+                            "detect_hand": "enable", "detect_body": "enable", "detect_face": "enable",
+                            "resolution": max(int(width), int(height)),
+                            "bbox_detector": "yolox_l.onnx",
+                            "pose_estimator": "dw-ll_ucoco_384.onnx",
+                        },
+                    }
+                    skel_ready = ["30", 0]
+                    cn_source = "ref"
+        if skel_ready is not None:
+            eff_cn_str = float(pose_cn_strength)
+            eff_cn_end = float(pose_cn_end)
+            if is_multi and cn_source == "atlas":
+                # Auto-soften duo 3D mannequin ControlNet so early steps place bodies while mid/late steps draw fluid anime anatomy & contact
+                max_s, max_e = (0.50, 0.46) if cn_type == "depth" else (0.52, 0.48)
+                eff_cn_str = round(min(eff_cn_str, max_s), 2)
+                eff_cn_end = round(min(eff_cn_end, max_e), 2)
+                cn_softened = f"{eff_cn_str}/{eff_cn_end}"
+            elif is_multi and cn_source == "skeleton":
+                eff_cn_str = round(min(eff_cn_str, 0.56), 2)
+                eff_cn_end = round(min(eff_cn_end, 0.54), 2)
+                cn_softened = f"{eff_cn_str}/{eff_cn_end}"
+            prompt["31"] = {"class_type": "ControlNetLoader", "inputs": {"control_net_name": CONTROLNET_UNION_NAME}}
+            prompt["32"] = {"class_type": "SetUnionControlNetType", "inputs": {"control_net": ["31", 0], "type": cn_type}}
+            prompt["33"] = {
+                "class_type": "ControlNetApplyAdvanced",
+                "inputs": {
+                    "positive": base_pos, "negative": base_neg,
+                    "control_net": ["32", 0], "image": skel_ready,
+                    "strength": eff_cn_str,
+                    "start_percent": 0.0,
+                    "end_percent": eff_cn_end,
+                    "vae": ["1", 2],
+                },
+            }
+            pass1_pos, pass1_neg = ["33", 0], ["33", 1]
+            cn_active = cn_type
+
+    prompt["14"] = {"class_type": "EmptyLatentImage", "inputs": {"width": int(width), "height": int(height), "batch_size": 1}}
+    prompt["15"] = {"class_type": "KSampler", "inputs": {
+        "model": cur_model, "seed": seed, "steps": 28, "cfg": 5.0,
+        "sampler_name": "euler", "scheduler": "normal",
+        "positive": pass1_pos, "negative": pass1_neg, "latent_image": ["14", 0], "denoise": 1.0,
+    }}
+
+    face_detailer_used = False
+    if quality_mode == "draft":
+        prompt["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["1", 2]}}
+        prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["16", 0], "filename_prefix": "Web8199_Draft"}}
+    else:
+        prompt["16a"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["1", 2]}}
+        prompt["20a"] = {"class_type": "ImageScaleBy", "inputs": {"image": ["16a", 0], "upscale_method": "lanczos", "scale_by": 1.5}}
+        prompt["20"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["20a", 0], "vae": ["1", 2]}}
+        prompt["22"] = {"class_type": "KSampler", "inputs": {
+            "model": cur_model, "seed": (seed + 1) % (2**48), "steps": 18, "cfg": 4.8,
+            "sampler_name": "euler", "scheduler": "normal",
+            "positive": base_pos, "negative": base_neg, "latent_image": ["20", 0], "denoise": 0.35,
+        }}
+        prompt["23"] = {"class_type": "VAEDecode", "inputs": {"samples": ["22", 0], "vae": ["1", 2]}}
+        caps = _refresh_comfy_caps().get("nodes") or {}
+        has_fd = bool(caps.get("FaceDetailer") and caps.get("UltralyticsDetectorProvider"))
+        yolo_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "ultralytics", "bbox", "face_yolov8m.pt"))
+        if has_fd and yolo_ok:
+            # In regional dual-char mode, NEVER feed mixed global ["7", 0] to FaceDetailer (it would blend both faces into one!).
+            # Use character-neutral face quality prompt + gentler denoise (0.24) to sharpen eyes while preserving each girl's identity.
+            if regional_pair:
+                prompt["25p"] = {"class_type": "CLIPTextEncode", "inputs": {"text": regional_pair["face_pos"], "clip": cur_clip}}
+                fd_pos_ref = ["25p", 0]
+                fd_denoise = 0.24
+            else:
+                fd_pos_ref = ["7", 0]
+                fd_denoise = 0.36
+            prompt["24"] = {"class_type": "UltralyticsDetectorProvider", "inputs": {"model_name": "bbox/face_yolov8m.pt"}}
+            prompt["25"] = {"class_type": "FaceDetailer", "inputs": {
+                "image": ["23", 0], "model": cur_model, "clip": cur_clip, "vae": ["1", 2],
+                "guide_size": 512, "guide_size_for": True, "max_size": 768,
+                "seed": (seed + 2) % (2**48), "steps": 20, "cfg": 4.8,
+                "sampler_name": "euler", "scheduler": "normal",
+                "positive": fd_pos_ref, "negative": ["8", 0],
+                "denoise": fd_denoise, "feather": 5, "noise_mask": True, "force_inpaint": True,
+                "bbox_threshold": 0.45, "bbox_dilation": 10, "bbox_crop_factor": 3.0,
+                "sam_detection_hint": "center-1", "sam_dilation": 0, "sam_threshold": 0.93,
+                "sam_bbox_expansion": 0, "sam_mask_hint_threshold": 0.7,
+                "sam_mask_hint_use_negative": "False", "drop_size": 10,
+                "bbox_detector": ["24", 0], "wildcard": "", "cycle": 1,
+                "inpaint_model": False, "noise_mask_feather": 20,
+                "tiled_encode": False, "tiled_decode": False,
+            }}
+            prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["25", 0], "filename_prefix": "Web8199_2K"}}
+            face_detailer_used = True
+        else:
+            prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["23", 0], "filename_prefix": "Web8199_2K"}}
+
+    return prompt, seed, {
+        "ep08": applied_char_w,
+        "char_lora": applied_char_w,
+        "smooth": applied_smooth_w,
+        "scenery": applied_scenery_w,
+        "pose_cn": cn_active,
+        "pose_cn_source": cn_source,
+        "pose_cn_softened": cn_softened,
+        "prediction": "v_prediction" if use_vpred else "eps",
+        "face_detailer": face_detailer_used,
+        "regional_split": regional_label,
+        "anti_bleed": anti_bleed_labels,
+    }
+
+
+_STUDIO_WS_CLIENT_ID = f"studio8199_{os.getpid()}_{random.randint(1000, 9999)}"
+_COMFY_WS_LOCK = threading.Lock()
+_COMFY_WS_STARTED = False
+_COMFY_LIVE_PROGRESS = {
+    "prompt_id": "",
+    "node": "",
+    "value": 0,
+    "max": 0,
+    "pct": 0,
+    "label": "",
+    "preview_seq": 0,
+    "preview_bytes": b"",
+    "preview_mime": "image/jpeg",
+    "updated_at": 0.0,
+}
+
+
+def _compute_live_progress_pct(node_id, val, max_v, quality_mode, has_fd, is_anima=False):
+    frac = max(0.0, min(1.0, float(val) / float(max_v))) if max_v and max_v > 0 else 0.0
+    nid = str(node_id or "")
+    if quality_mode != "2k" or is_anima:
+        return f"去噪采样 {val}/{max_v}", int(round(12 + frac * 83))
+    if nid == "22":
+        end_p = 78 if has_fd else 95
+        return f"② 高清重绘 {val}/{max_v}", int(round(48 + frac * (end_p - 48)))
+    if nid == "25":
+        return f"③ 面部精修 {val}/{max_v}", int(round(78 + frac * 18))
+    return f"① 构图去噪 {val}/{max_v}", int(round(12 + frac * 35))
+
+
+def _ws_recv_exact(sock, n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("WebSocket closed")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _ws_send_frame(sock, opcode, payload=b""):
+    mask_key = os.urandom(4)
+    length = len(payload)
+    hdr = bytearray([0x80 | (opcode & 0x0F)])
+    if length < 126:
+        hdr.append(0x80 | length)
+    elif length < 65536:
+        hdr.append(0x80 | 126)
+        hdr.extend(struct.pack("!H", length))
+    else:
+        hdr.append(0x80 | 127)
+        hdr.extend(struct.pack("!Q", length))
+    hdr.extend(mask_key)
+    masked = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
+    sock.sendall(bytes(hdr) + masked)
+
+
+def _handle_comfy_ws_json(msg):
+    mtype = msg.get("type")
+    d = msg.get("data") or {}
+    with _COMFY_JOB_LOCK:
+        job = dict(_COMFY_LAST_JOB)
+    active_pid = job.get("prompt_id") or ""
+    msg_pid = d.get("prompt_id") or ""
+    if active_pid and msg_pid and msg_pid != active_pid:
+        return
+    qmode = job.get("quality_mode", "draft")
+    has_fd = bool(job.get("face_detailer", False))
+    is_anima = bool(job.get("is_anima", False))
+    now = time.time()
+
+    if mtype == "progress" and int(d.get("max") or 0) > 0:
+        val = int(d.get("value") or 0)
+        mx = int(d.get("max") or 1)
+        nid = str(d.get("node") or "")
+        lbl, pct = _compute_live_progress_pct(nid, val, mx, qmode, has_fd, is_anima=is_anima)
+        with _COMFY_JOB_LOCK:
+            _COMFY_LIVE_PROGRESS.update({
+                "prompt_id": msg_pid or active_pid,
+                "node": nid,
+                "value": val,
+                "max": mx,
+                "pct": pct,
+                "label": lbl,
+                "updated_at": now,
+            })
+    elif mtype == "progress_state" and isinstance(d.get("nodes"), dict):
+        for nid, nd in d["nodes"].items():
+            if not isinstance(nd, dict):
+                continue
+            mx = int(nd.get("max") or 0)
+            val = int(nd.get("value") or 0)
+            if nd.get("state") == "running" and mx > 0:
+                lbl, pct = _compute_live_progress_pct(str(nid), val, mx, qmode, has_fd, is_anima=is_anima)
+                with _COMFY_JOB_LOCK:
+                    _COMFY_LIVE_PROGRESS.update({
+                        "prompt_id": msg_pid or active_pid,
+                        "node": str(nid),
+                        "value": val,
+                        "max": mx,
+                        "pct": pct,
+                        "label": lbl,
+                        "updated_at": now,
+                    })
+                break
+    elif mtype == "executing":
+        node = d.get("node")
+        with _COMFY_JOB_LOCK:
+            cur_pct = int(_COMFY_LIVE_PROGRESS.get("pct") or 0)
+            if node is None:
+                _COMFY_LIVE_PROGRESS.update({
+                    "prompt_id": msg_pid or active_pid,
+                    "node": "",
+                    "pct": 100,
+                    "label": "保存成图",
+                    "updated_at": now,
+                })
+            else:
+                nid = str(node)
+                if nid in ("1", "2", "3", "4", "4b", "5", "6"):
+                    lbl, pct = f"加载模型/LoRA (#{nid})", max(cur_pct, 7)
+                elif nid in ("7", "8"):
+                    lbl, pct = "编码提示词", max(cur_pct, 10)
+                elif nid in ("30a", "30", "31", "32", "33"):
+                    lbl, pct = "应用 ControlNet 锁姿", max(cur_pct, 10)
+                elif nid in ("15",):
+                    lbl, pct = "开始去噪采样", max(cur_pct, 11)
+                elif nid in ("16",):
+                    lbl, pct = "VAE 图像解码", max(cur_pct, 95 if (qmode != "2k" or is_anima) else 46)
+                elif nid in ("20", "20a", "21", "22"):
+                    lbl, pct = ("② 2x 超分放大" if is_anima else "② 高清重绘"), max(cur_pct, 96 if is_anima else 48)
+                elif nid in ("24", "25"):
+                    lbl, pct = "③ 面部精修", max(cur_pct, 78)
+                elif nid in ("26",):
+                    lbl, pct = "保存成图", max(cur_pct, 98)
+                else:
+                    lbl, pct = f"执行节点 #{nid}", max(cur_pct, 8)
+                _COMFY_LIVE_PROGRESS.update({
+                    "prompt_id": msg_pid or active_pid,
+                    "node": nid,
+                    "pct": pct,
+                    "label": lbl,
+                    "updated_at": now,
+                })
+
+
+def _comfy_ws_bridge_loop():
+    parsed = urllib.parse.urlparse(COMFY_URL)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    while True:
+        sock = None
+        try:
+            sock = socket.create_connection((host, port), timeout=10)
+            sock.settimeout(30.0)
+            ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            req = (
+                f"GET /ws?clientId={urllib.parse.quote(_STUDIO_WS_CLIENT_ID)} HTTP/1.1\r\n"
+                f"Host: {host}:{port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {ws_key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(req.encode("ascii"))
+            hdr_buf = bytearray()
+            while b"\r\n\r\n" not in hdr_buf:
+                ch = sock.recv(1024)
+                if not ch:
+                    raise ConnectionError("Handshake EOF")
+                hdr_buf.extend(ch)
+                if len(hdr_buf) > 16384:
+                    raise ConnectionError("Handshake too large")
+            status_line = hdr_buf.split(b"\r\n", 1)[0].decode("ascii", "ignore")
+            if "101" not in status_line:
+                raise ConnectionError(f"WS handshake rejected: {status_line}")
+
+            # Handle any trailing bytes already received after HTTP header
+            sep_idx = hdr_buf.index(b"\r\n\r\n") + 4
+            leftover = bytearray(hdr_buf[sep_idx:])
+
+            def _read_n(n):
+                if len(leftover) >= n:
+                    out = bytes(leftover[:n])
+                    del leftover[:n]
+                    return out
+                out = bytes(leftover)
+                leftover.clear()
+                return out + _ws_recv_exact(sock, n - len(out))
+
+            sock.settimeout(60.0)
+            frag_opcode = None
+            frag_chunks = []
+            while True:
+                try:
+                    b1, b2 = _read_n(2)
+                except socket.timeout:
+                    _ws_send_frame(sock, 0x9, b"hb")
+                    continue
+                fin = (b1 & 0x80) != 0
+                opcode = b1 & 0x0F
+                masked = (b2 & 0x80) != 0
+                plen = b2 & 0x7F
+                if plen == 126:
+                    plen = struct.unpack("!H", _read_n(2))[0]
+                elif plen == 127:
+                    plen = struct.unpack("!Q", _read_n(8))[0]
+                mkey = _read_n(4) if masked else b""
+                data = _read_n(plen) if plen > 0 else b""
+                if masked:
+                    data = bytes(b ^ mkey[i % 4] for i, b in enumerate(data))
+
+                if opcode == 0x8:  # close
+                    break
+                if opcode == 0x9:  # ping
+                    _ws_send_frame(sock, 0xA, data[:125])
+                    continue
+                if opcode == 0xA:  # pong
+                    continue
+
+                if opcode in (0x1, 0x2):
+                    if fin:
+                        msg_op, full_data = opcode, data
+                    else:
+                        frag_opcode = opcode
+                        frag_chunks = [data]
+                        continue
+                elif opcode == 0x0 and frag_opcode is not None:
+                    frag_chunks.append(data)
+                    if not fin:
+                        continue
+                    msg_op = frag_opcode
+                    full_data = b"".join(frag_chunks)
+                    frag_opcode = None
+                    frag_chunks = []
+                else:
+                    continue
+
+                if msg_op == 0x1:
+                    try:
+                        _handle_comfy_ws_json(json.loads(full_data.decode("utf-8", "ignore")))
+                    except Exception:
+                        pass
+                elif msg_op == 0x2 and len(full_data) > 8:
+                    try:
+                        ev_type, img_type = struct.unpack(">II", full_data[:8])
+                        if ev_type == 1:
+                            mime = "image/png" if img_type == 2 else "image/jpeg"
+                            with _COMFY_JOB_LOCK:
+                                _COMFY_LIVE_PROGRESS["preview_bytes"] = full_data[8:]
+                                _COMFY_LIVE_PROGRESS["preview_mime"] = mime
+                                _COMFY_LIVE_PROGRESS["preview_seq"] = int(_COMFY_LIVE_PROGRESS.get("preview_seq") or 0) + 1
+                                _COMFY_LIVE_PROGRESS["updated_at"] = time.time()
+                    except Exception:
+                        pass
+        except Exception:
+            time.sleep(2.0)
+        finally:
+            if sock:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+
+
+def _ensure_comfy_ws_bridge():
+    global _COMFY_WS_STARTED
+    with _COMFY_WS_LOCK:
+        if _COMFY_WS_STARTED:
+            return
+        _COMFY_WS_STARTED = True
+        threading.Thread(target=_comfy_ws_bridge_loop, name="comfy-ws-bridge", daemon=True).start()
+
+
+def comfy_submit_prompt(prompt_dict, client_id=""):
+    _ensure_comfy_ws_bridge()
+    unload_ollama_vram()
+    payload = {"prompt": prompt_dict, "client_id": _STUDIO_WS_CLIENT_ID}
+    req = urllib.request.Request(
+        f"{COMFY_URL}/prompt",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with _urlopen_local(req, timeout=15) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            err_body = e.read().decode("utf-8", "ignore")
+            err_json = json.loads(err_body)
+            parts = []
+            top_msg = (err_json.get("error") or {}).get("message") or ""
+            if top_msg:
+                parts.append(top_msg)
+            node_errs = err_json.get("node_errors") or {}
+            for nid, ne in list(node_errs.items())[:3]:
+                ct = ne.get("class_type", nid)
+                msgs = [x.get("details") or x.get("message") or "" for x in (ne.get("errors") or [])]
+                parts.append(f"[{ct}] {'; '.join(m for m in msgs if m)}")
+            detail = " | ".join(p for p in parts if p) or err_body[:240]
+        except Exception:
+            detail = str(e)
+        raise RuntimeError(f"ComfyUI 拒绝工作流 (HTTP {e.code})：{detail}")
+
+
+_COMFY_JOB_LOCK = threading.Lock()
+_COMFY_LAST_JOB = {
+    "prompt_id": "",
+    "client_id": "",
+    "seed": 0,
+    "quality_mode": "draft",
+    "face_detailer": False,
+    "is_anima": False,
+    "meta_badge": "",
+    "started_at": 0.0,
+    "cancelled": False,
+}
+
+
+def _record_comfy_job(prompt_id, client_id="", seed=0, quality_mode="draft", face_detailer=False, meta_badge="", is_anima=False):
+    with _COMFY_JOB_LOCK:
+        _COMFY_LAST_JOB.update({
+            "prompt_id": str(prompt_id or ""),
+            "client_id": str(client_id or ""),
+            "seed": int(seed or 0),
+            "quality_mode": str(quality_mode or "draft"),
+            "face_detailer": bool(face_detailer),
+            "is_anima": bool(is_anima),
+            "meta_badge": str(meta_badge or ""),
+            "started_at": time.time(),
+            "cancelled": False,
+        })
+        _COMFY_LIVE_PROGRESS.update({
+            "prompt_id": str(prompt_id or ""),
+            "node": "",
+            "value": 0,
+            "max": 0,
+            "pct": 5,
+            "label": "提交至 ComfyUI",
+            "preview_bytes": b"",
+            "updated_at": time.time(),
+        })
+
+
+def comfy_interrupt(clear_queue=False):
+    """Immediately interrupt the active ComfyUI render and optionally clear pending queue."""
+    with _COMFY_JOB_LOCK:
+        _COMFY_LAST_JOB["cancelled"] = True
+    errors = []
+    try:
+        req = urllib.request.Request(
+            f"{COMFY_URL}/interrupt",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+        )
+        with _urlopen_local(req, timeout=5) as r:
+            r.read()
+    except Exception as e:
+        errors.append(f"interrupt: {e}")
+    if clear_queue:
+        try:
+            req_q = urllib.request.Request(
+                f"{COMFY_URL}/queue",
+                data=json.dumps({"clear": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with _urlopen_local(req_q, timeout=5) as r:
+                r.read()
+        except Exception as e:
+            errors.append(f"clear_queue: {e}")
+    if errors:
+        raise RuntimeError("；".join(errors))
+    return {"ok": True, "interrupted": True, "cleared_queue": bool(clear_queue)}
+
+
+def _get_live_progress_snapshot(prompt_id=""):
+    with _COMFY_JOB_LOCK:
+        lp = dict(_COMFY_LIVE_PROGRESS)
+    if prompt_id and lp.get("prompt_id") and lp["prompt_id"] != prompt_id:
+        return {}
+    return {
+        "progress_pct": int(lp.get("pct") or 0),
+        "progress_label": lp.get("label") or "",
+        "progress_value": int(lp.get("value") or 0),
+        "progress_max": int(lp.get("max") or 0),
+        "progress_node": lp.get("node") or "",
+        "preview_seq": int(lp.get("preview_seq") or 0) if lp.get("preview_bytes") else 0,
+    }
+
+
+def comfy_get_active_job():
+    """Inspect ComfyUI live queue + last tracked job so workbench can seamlessly resume after navigation."""
+    running, pending = comfy_get_queue()
+    with _COMFY_JOB_LOCK:
+        job = dict(_COMFY_LAST_JOB)
+    pid = job.get("prompt_id") or ""
+    if pid and (pid in running or pid in pending):
+        out = {
+            "active": True,
+            "state": "running" if pid in running else "queued",
+            "prompt_id": pid,
+            "client_id": job.get("client_id", ""),
+            "seed": job.get("seed", 0),
+            "quality_mode": job.get("quality_mode", "draft"),
+            "face_detailer": bool(job.get("face_detailer", False)),
+            "meta_badge": job.get("meta_badge", ""),
+            "started_at": job.get("started_at", 0.0),
+            "queue_remaining": len(running) + len(pending),
+        }
+        out.update(_get_live_progress_snapshot(pid))
+        return out
+    if running or pending:
+        ext_pid = running[0] if running else pending[0]
+        return {
+            "active": True,
+            "state": "running" if running else "queued",
+            "prompt_id": ext_pid,
+            "client_id": "",
+            "seed": 0,
+            "quality_mode": "draft",
+            "face_detailer": False,
+            "meta_badge": "ComfyUI 后台渲染中",
+            "started_at": 0.0,
+            "queue_remaining": len(running) + len(pending),
+        }
+    if pid:
+        try:
+            st = comfy_check_status(pid)
+            if st.get("done"):
+                return {
+                    "active": False,
+                    "done": True,
+                    "prompt_id": pid,
+                    "seed": job.get("seed", 0),
+                    "meta_badge": job.get("meta_badge", ""),
+                    "interrupted": bool(st.get("interrupted") or job.get("cancelled")),
+                    "error": st.get("error", ""),
+                    "images": st.get("images") or [],
+                }
+        except Exception:
+            pass
+    return {"active": False, "queue_remaining": 0}
+
+
+def comfy_check_status(prompt_id):
+    with _urlopen_local(f"{COMFY_URL}/history/{prompt_id}", timeout=10) as r:
+        hist = json.loads(r.read().decode("utf-8"))
+    if prompt_id not in hist:
+        running, pending = comfy_get_queue()
+        prog = _get_live_progress_snapshot(prompt_id)
+        if prompt_id in running:
+            return {"done": False, "state": "running", **prog}
+        if prompt_id in pending:
+            return {"done": False, "state": "queued", **prog}
+        with _COMFY_JOB_LOCK:
+            job = dict(_COMFY_LAST_JOB)
+        if job.get("prompt_id") == prompt_id:
+            if job.get("cancelled"):
+                return {"done": True, "interrupted": True, "images": []}
+            if time.time() - float(job.get("started_at") or 0) < 3.0:
+                return {"done": False, "state": "submitting", **prog}
+        return {"done": True, "interrupted": True, "images": []}
+    entry = hist[prompt_id]
+    status_info = entry.get("status", {})
+    msgs = status_info.get("messages") or []
+    was_interrupted = any(isinstance(m, list) and m and m[0] == "execution_interrupted" for m in msgs)
+    if was_interrupted:
+        return {"done": True, "interrupted": True, "images": []}
+    if status_info.get("status_str") == "error":
+        return {"done": True, "error": "ComfyUI 渲染出错，请检查终端日志"}
+    outputs = entry.get("outputs", {})
+    images = []
+    for node_id, out in outputs.items():
+        for im in out.get("images", []):
+            images.append(im)
+    if not images:
+        with _COMFY_JOB_LOCK:
+            cancelled = (_COMFY_LAST_JOB.get("prompt_id") == prompt_id and _COMFY_LAST_JOB.get("cancelled"))
+        if cancelled:
+            return {"done": True, "interrupted": True, "images": []}
+    return {"done": True, "images": images}
+
+
+def extract_comfy_png_meta(img_bytes):
+    """Extract positive prompt, negative prompt, seed, width, height from a ComfyUI PNG."""
+    im = Image.open(io.BytesIO(img_bytes))
+    info = im.info or {}
+    raw_prompt = info.get("prompt")
+    if not raw_prompt:
+        return {"found": False, "error": "该图片不含 ComfyUI 工作流元数据（仅原生 PNG 支持）"}
+    try:
+        graph = json.loads(raw_prompt)
+    except Exception:
+        return {"found": False, "error": "PNG 元数据解析失败"}
+
+    pos_text, neg_text, seed, width, height = "", "", 0, 0, 0
+
+    # 1. Try following KSampler positive/negative links first (most accurate)
+    for nid, node in graph.items():
+        ct = node.get("class_type", "")
+        inp = node.get("inputs", {})
+        if ct == "KSampler" and not pos_text:
+            seed = inp.get("seed", 0) if isinstance(inp.get("seed"), int) else 0
+            pos_ref = inp.get("positive")
+            neg_ref = inp.get("negative")
+            if isinstance(pos_ref, list) and str(pos_ref[0]) in graph:
+                pnode = graph[str(pos_ref[0])]
+                t = pnode.get("inputs", {}).get("text", "")
+                if isinstance(t, str):
+                    pos_text = t.strip()
+            if isinstance(neg_ref, list) and str(neg_ref[0]) in graph:
+                nnode = graph[str(neg_ref[0])]
+                t = nnode.get("inputs", {}).get("text", "")
+                if isinstance(t, str):
+                    neg_text = t.strip()
+        elif ct == "EmptyLatentImage" and not width:
+            width = inp.get("width", 0)
+            height = inp.get("height", 0)
+
+    # 2. Fallback: scan CLIPTextEncode nodes if link was indirect
+    if not pos_text:
+        for nid, node in graph.items():
+            if node.get("class_type") == "CLIPTextEncode":
+                t = node.get("inputs", {}).get("text", "")
+                if isinstance(t, str) and t.strip() and "lowres" not in t.lower()[:60]:
+                    pos_text = t.strip()
+                    break
+
+    return {
+        "found": bool(pos_text),
+        "positive": pos_text,
+        "negative": neg_text,
+        "seed": seed,
+        "width": width,
+        "height": height,
+    }
+
+
+def _decode_b64_img(data_url):
+    if not data_url:
+        return None
+    raw = data_url.split(",", 1)[1] if "," in data_url else data_url
+    return base64.b64decode(raw)
+
+
+def _resize_for_vl_b64(img_bytes, max_side=560):
+    img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    w, h = img.size
+    if max(w, h) > max_side:
+        scale = max_side / float(max(w, h))
+        img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+_VISION_MODEL_RE = re.compile(
+    r"(gemma3|vl\b|-vl|vision|minicpm-v|llava|moondream|pixtral|bakllava|internvl|cogvlm|mistral-small3\.1)",
+    re.IGNORECASE,
+)
+
+
+def _is_vision_model(name):
+    return bool(_VISION_MODEL_RE.search(str(name or "")))
+
+
+OLLAMA_MODEL_CATALOG = [
+    {
+        "tier": "轻量 / 4–6GB 显存或纯 CPU",
+        "desc": "轻薄本、核显或 4–6GB 入门独显首选，体积小、响应快",
+        "models": [
+            {"id": "qwen2.5:3b", "size": "1.9 GB", "vision": False, "note": "极速中文改词（纯文本）"},
+            {"id": "gemma3:4b", "size": "3.3 GB", "vision": True, "note": "轻量多模态（看图 + 改词全能）"},
+            {"id": "qwen2.5vl:3b", "size": "3.2 GB", "vision": True, "note": "轻量中文视觉反推与诊断"},
+        ],
+    },
+    {
+        "tier": "主流 8GB 显存（甜点推荐）",
+        "desc": "RTX 3060 / 4060 / 4070 / 5070 8GB 全 GPU 流畅运行",
+        "models": [
+            {"id": "qwen2.5vl:7b", "size": "6.0 GB", "vision": True, "note": "8G 显存黄金多模态（看图 + 改词）"},
+            {"id": "minicpm-v:8b", "size": "5.5 GB", "vision": True, "note": "高精度细节看图与中文诊断"},
+            {"id": "qwen3:8b", "size": "5.2 GB", "vision": False, "note": "新一代强推理中文改词（纯文本）"},
+            {"id": "qwen2.5:7b", "size": "4.7 GB", "vision": False, "note": "经典稳定纯文本改词"},
+        ],
+    },
+    {
+        "tier": "进阶 12–16GB 显存 / 8G+大内存接力",
+        "desc": "指令遵循与画面诊断精度显著跃升（出图前自动释放显存）",
+        "models": [
+            {"id": "gemma3:12b", "size": "8.1 GB", "vision": True, "note": "多模态看图 + 精修综合最强"},
+            {"id": "llama3.2-vision:11b", "size": "7.9 GB", "vision": True, "note": "英文 Danbooru 视觉理解强"},
+            {"id": "qwen2.5:14b", "size": "9.0 GB", "vision": False, "note": "复杂长句指令拆解最强"},
+        ],
+    },
+    {
+        "tier": "旗舰 24GB+ 工作站 / 大统一内存 Mac",
+        "desc": "RTX 3090 / 4090 / 5090 或 Apple Silicon 32GB+ 顶配体验",
+        "models": [
+            {"id": "gemma3:27b", "size": "17 GB", "vision": True, "note": "旗舰级多模态审片与提示词大师"},
+            {"id": "qwen2.5vl:32b", "size": "21 GB", "vision": True, "note": "旗舰中文视觉理解"},
+        ],
+    },
+]
+
+_DL_LOCK = threading.Lock()
+_DL_STATE = {
+    "running": False,
+    "kind": "",
+    "target": "",
+    "progress": 0,
+    "detail": "",
+    "error": "",
+    "done": False,
+}
+
+
+def _set_dl_state(**kw):
+    with _DL_LOCK:
+        _DL_STATE.update(kw)
+
+
+def _get_dl_state():
+    with _DL_LOCK:
+        return dict(_DL_STATE)
+
+
+def _start_ollama_pull(model_id):
+    mid = str(model_id or "").strip()
+    if not mid or not re.match(r"^[A-Za-z0-9._:/-]{2,80}$", mid):
+        raise ValueError("无效的 Ollama 模型名称（示例：gemma3:4b 或 qwen2.5vl:7b）")
+    with _DL_LOCK:
+        if _DL_STATE["running"]:
+            raise RuntimeError(f"当前正在下载「{_DL_STATE['target']}」，请稍候完成后再试")
+        _DL_STATE.update({
+            "running": True, "kind": "ollama", "target": mid,
+            "progress": 0, "detail": f"正在请求 Ollama 拉取 {mid}...", "error": "", "done": False,
+        })
+
+    def _worker():
+        try:
+            req = urllib.request.Request(
+                f"{OLLAMA_URL}/api/pull",
+                data=json.dumps({"name": mid, "stream": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with _urlopen_local(req, timeout=1800) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", "ignore").strip()
+                    if not line:
+                        continue
+                    try:
+                        ev = json.loads(line)
+                    except Exception:
+                        continue
+                    if ev.get("error"):
+                        raise RuntimeError(str(ev["error"]))
+                    st_msg = str(ev.get("status") or "下载中...")
+                    tot = int(ev.get("total") or 0)
+                    comp = int(ev.get("completed") or 0)
+                    if tot > 0:
+                        pct = max(1, min(99, int(comp * 100 / tot)))
+                        mb_c = comp / (1024 * 1024)
+                        mb_t = tot / (1024 * 1024)
+                        _set_dl_state(progress=pct, detail=f"{mid}: {st_msg} ({mb_c:.0f}/{mb_t:.0f} MB)")
+                    else:
+                        _set_dl_state(detail=f"{mid}: {st_msg}")
+            _set_dl_state(running=False, progress=100, detail=f"✅ {mid} 下载完成！", done=True)
+        except Exception as e:
+            _set_dl_state(running=False, error=f"拉取 {mid} 失败：{e}", detail="", done=False)
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return _get_dl_state()
+
+
+def _start_camie_download(use_mirror=True):
+    with _DL_LOCK:
+        if _DL_STATE["running"]:
+            raise RuntimeError(f"当前正在下载「{_DL_STATE['target']}」，请稍候完成后再试")
+        _DL_STATE.update({
+            "running": True, "kind": "camie", "target": "Camie-Tagger v2",
+            "progress": 1, "detail": "准备下载 Camie-Tagger v2 (~430 MB)...", "error": "", "done": False,
+        })
+
+    host = "https://hf-mirror.com" if use_mirror else "https://huggingface.co"
+    files = [
+        (f"{host}/Camais03/camie-tagger-v2/resolve/main/camie-tagger-v2-metadata.json", CAMIE_META_PATH, "词表元数据"),
+        (f"{host}/Camais03/camie-tagger-v2/resolve/main/camie-tagger-v2.onnx", CAMIE_ONNX_PATH, "ONNX 模型"),
+    ]
+
+    def _worker():
+        try:
+            for idx, (url, dst_path, label) in enumerate(files):
+                os.makedirs(os.path.dirname(os.path.abspath(dst_path)), exist_ok=True)
+                tmp_p = dst_path + ".part"
+                req = urllib.request.Request(url, headers={"User-Agent": f"AnimePromptStudio/{APP_VERSION}"})
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    got = 0
+                    with open(tmp_p, "wb") as f:
+                        while True:
+                            chunk = resp.read(262144)
+                            if not chunk:
+                                break
+                            f.write(chunk)
+                            got += len(chunk)
+                            if idx == 0:
+                                _set_dl_state(progress=3, detail=f"下载 {label} ({got / (1024*1024):.1f} MB)...")
+                            elif total > 0:
+                                pct = max(4, min(99, 4 + int(got * 95 / total)))
+                                _set_dl_state(progress=pct, detail=f"下载 {label}: {got / (1024*1024):.1f} / {total / (1024*1024):.1f} MB")
+                            else:
+                                _set_dl_state(detail=f"下载 {label}: {got / (1024*1024):.1f} MB")
+                os.replace(tmp_p, dst_path)
+            _set_dl_state(running=False, progress=100, detail="✅ Camie-Tagger v2 已就绪（0 显存 CPU 反推）", done=True)
+        except Exception as e:
+            _set_dl_state(running=False, error=f"Camie-Tagger v2 下载失败：{e}", detail="", done=False)
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return _get_dl_state()
+
+
+def _open_local_path(target_path, select_file=False):
+    if sys.platform == "win32":
+        import ctypes
+        if select_file and os.path.isfile(target_path):
+            ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", f'/select,"{os.path.normpath(target_path)}"', None, 1)
+        else:
+            ctypes.windll.shell32.ShellExecuteW(None, "open", os.path.normpath(target_path), None, None, 1)
+    elif sys.platform == "darwin":
+        if select_file and os.path.isfile(target_path):
+            subprocess.Popen(["open", "-R", target_path])
+        else:
+            subprocess.Popen(["open", target_path])
+    else:
+        open_dir = os.path.dirname(target_path) if (select_file and os.path.isfile(target_path)) else target_path
+        subprocess.Popen(["xdg-open", open_dir])
+
+
+def call_ollama_vl(images_b64_list, sys_prompt, user_prompt, cpu_only=False, model="gemma3:12b"):
+    if not cpu_only:
+        free_comfy_vram()
+    avail = get_available_models()
+    if not avail:
+        raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama 服务后再进行视觉诊断")
+    req_m = (model or "").strip()
+    chosen = ""
+    if req_m and _is_vision_model(req_m) and any(m == req_m or m.startswith(req_m) for m in avail):
+        chosen = req_m
+    if not chosen:
+        vl_cands = [m for m in avail if _is_vision_model(m)]
+        if vl_cands:
+            chosen = vl_cands[0]
+        else:
+            raise RuntimeError("当前已安装的 Ollama 模型不含视觉能力，请在顶栏「扩展与模型」中拉取任意多模态模型（如 gemma3:4b / qwen2.5vl:7b / minicpm-v:8b / gemma3:12b）。")
+
+    payload = {
+        "model": chosen,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_prompt, "images": images_b64_list},
+        ],
+        "stream": False,
+        "keep_alive": "10m",
+        "options": {
+            "temperature": 0.25,
+            "num_predict": 420,
+            "num_ctx": 3072,
+            "num_gpu": 0 if cpu_only else -1,
+        },
+    }
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/chat",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    with _urlopen_local(req, timeout=240) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return data.get("message", {}).get("content", "").strip(), chosen
+
+
+def vl_diagnose_images(result_bytes, ref_bytes, current_prompt, user_note="", cpu_only=True, model=""):
+    imgs = []
+    if ref_bytes:
+        imgs.append(_resize_for_vl_b64(ref_bytes, 448))
+        imgs.append(_resize_for_vl_b64(result_bytes, 448))
+        sys_prompt = (
+            "你是一位极其严谨的二次元原画审片导演兼 NoobAI-XL 提示词诊断专家。\n"
+            "图1是【目标参考图】，图2是【需要被修改的当前成图】。\n"
+            "严禁说任何万能空话（严禁写“加强手部细节”“增加光影效果”“简化服装细节”等无法落地的套话）！\n"
+            "必须严格按以下 3 步思维链输出：\n"
+            "【客观实看】\n"
+            "- 图1(参考)：简述镜头景别、身体朝向、左手与右手具体动作、腿部姿势、表情。\n"
+            "- 图2(成图)：如实描述镜头景别、身体朝向、左手与右手具体动作、腿部姿势、表情及明显穿帮。\n"
+            "【病因诊断】\n"
+            "1. 仅列出图2相对图1真正画反/画错/漏画的具体偏差，或图2明显的肢体/手部/穿模错误。\n"
+            "【修改处方】\n"
+            "一句可直接执行的改词指令：明确说明要删掉哪些错误词、加上哪些具体英文 Danbooru 动作/视角/光影词（例如 `删掉 holding phone, full body；加上 cowboy shot, hand on chin, looking back`）。严禁写 `tag:` 前缀或笼统空话！"
+        )
+        _vhints = _PACK_GUARDS.get("vision_char_hints") or {}
+        _char_hint = _vhints.get(DEFAULT_CHAR_MODE, "注意：角色固有发色/瞳色与个人标志饰品属于既定设定，本身不是错误。")
+        user_msg = (
+            f"当前正向提示词：{current_prompt or '（未提供）'}\n"
+            f"用户重点诊断引导：{user_note or '重点核对图2与图1在镜头景别、身体朝向、双手与腿部动作上的具体差异，以及手部/肢体结构穿帮。'}\n"
+            f"{_char_hint}"
+        )
+    else:
+        imgs.append(_resize_for_vl_b64(result_bytes, 512))
+        sys_prompt = (
+            "你是一位极其严谨的二次元原画审片导演兼 NoobAI-XL 提示词诊断专家。\n"
+            "本次只有一张【当前成图】，没有参考图（严禁凭空臆测或提及“目标参考图”）！\n"
+            "严禁说任何万能空话（严禁写“加强手部细节”“增加光影效果”“简化服装细节”等无法落地的套话）！\n"
+            "必须严格按以下 3 步思维链输出：\n"
+            "【客观实看】\n"
+            "客观数出图中实际画成了什么：镜头景别切到哪、身体朝向、左手在哪做什么、右手在哪做什么、双腿姿势、人物视线与表情、背景道具。\n"
+            "【病因诊断】\n"
+            "1. 对照【当前正向提示词】与用户引导，逐项指出：哪些提示词里的动作/服设漏画了？哪些画面里凭空多出了多余道具/动作？手部/肢体/头饰有没有穿帮？\n"
+            "【修改处方】\n"
+            "一句可直接执行的改词指令：明确说明要删掉哪些多余/冲突词、加上或强调哪些具体英文 Danbooru 词（例如 `删掉 holding phone；加上 (hand on chin:1.15), cowboy shot, rim light`）。严禁写 `tag:` 前缀或笼统空话！"
+        )
+        _vhints = _PACK_GUARDS.get("vision_char_hints") or {}
+        _char_hint = _vhints.get(DEFAULT_CHAR_MODE, "注意：角色固有发色/瞳色与个人标志饰品属于既定设定，本身不是错误。")
+        user_msg = (
+            f"当前正向提示词：{current_prompt or '（未提供）'}\n"
+            f"用户重点诊断引导：{user_note or '请对照提示词，重点排查动作姿势是否跑偏、有无多余道具（如手机等）、手部/肢体结构穿帮以及多余头饰。'}\n"
+            f"{_char_hint}"
+        )
+
+    raw, used = call_ollama_vl(imgs, sys_prompt, user_msg, cpu_only=cpu_only, model=model)
+    diag = raw
+    fix = ""
+    if "【修改处方】" in raw:
+        parts = raw.split("【修改处方】", 1)
+        diag = parts[0].strip()
+        fix = parts[1].strip()
+    else:
+        diag = raw.strip()
+        fix = diag.splitlines()[-1].strip() if diag else ""
+    return diag, fix, used, bool(ref_bytes)
+
+
+def vl_describe_ref_image(ref_bytes, strip_appearance=True, cpu_only=True, camie_tags="", intent="compact", strip_clothing=True, model=""):
+    b64 = _resize_for_vl_b64(ref_bytes, 640)
+    intent_rules = {
+        "pose_only": (
+            "FOCUS ONLY ON: 1) Camera framing & angle, 2) Exact body pose, limb & hand placement, multi-character spatial interaction, 3) Gaze & facial expression. "
+            "STRICTLY OMIT all clothing, outfits, hair color, eye color, and background/scenery tags."
+        ),
+        "scenery_only": (
+            "FOCUS ONLY ON: Environment, architecture, props, time of day, weather, lighting direction, color atmosphere, and depth of field. "
+            "STRICTLY OMIT all characters, body parts, poses, expressions, and clothing."
+        ),
+        "outfit_only": (
+            "FOCUS ONLY ON: Detailed clothing design, fabric texture, neckline, sleeves, skirt/pants, legwear, footwear, and fashion accessories. "
+            "STRICTLY OMIT hair color, eye color, pose, camera angle, and background."
+        ),
+        "keep_all": (
+            "Preserve ALL distinctive visual details of the image including framing, pose, spatial interactions, expression, body markings/tattoos, accessories, scenery, and lighting. "
+            + ("STRICTLY OMIT clothing/outfit tags. " if strip_clothing else "")
+            + ("STRICTLY OMIT hair color, hair length, eye color. " if strip_appearance else "")
+        ),
+        "compact": (
+            "Cover in order: 1) Camera framing & angle, 2) Exact body pose, hands & spatial interaction, 3) Gaze & expression, 4) Key scenery & lighting. "
+            + ("STRICTLY OMIT clothing/outfit tags. " if strip_clothing else "")
+            + ("STRICTLY OMIT hair color, hair length, eye color. " if strip_appearance else "")
+        ),
+    }
+    sys_prompt = (
+        "You are an expert NoobAI-XL Danbooru visual referee.\n"
+        "Output 18 to 35 high-precision canonical English Danbooru tags on ONE single line (comma-separated). "
+        "NO Chinese, NO numbering, NO explanations, NO conflicting duplicate tags.\n"
+        "Pay close attention to fine details on skin/body such as tattoos, heart tattoo, body markings, facial marks, and accessories — ALWAYS include them if visible!\n"
+        + intent_rules.get(intent, intent_rules["compact"])
+    )
+    if camie_tags.strip():
+        user_msg = (
+            f"Candidate Camie-Tagger v2 tags (may contain noise or miss spatial relationships):\n{camie_tags.strip()}\n\n"
+            "Look carefully at the image: KEEP accurate canonical tags from the candidate list (ESPECIALLY any tattoo/body marking/writing tags if visible!), "
+            "DROP wrong/conflicting noise, and ADD accurate spatial/pose/lighting/detail tags that Camie missed. Output ONE clean comma-separated line (max 35 tags)."
+        )
+    else:
+        user_msg = "Analyze this image and output 18-32 accurate canonical Danbooru tags on ONE single line (include any visible tattoos or body markings)."
+
+    raw, used = call_ollama_vl([b64], sys_prompt, user_msg, cpu_only=cpu_only, model=model)
+    raw = raw.replace("\n", ", ").strip(" ,`\"'")
+    cand = []
+    for t in raw.split(","):
+        s = t.strip(" `\"'.")
+        if not s or re.search(r"[\u4e00-\u9fff]", s):
+            continue
+        if strip_appearance and intent != "outfit_only" and WD14_APPEARANCE_STRIP.search(s):
+            continue
+        if (intent == "pose_only" or (intent in ("compact", "keep_all") and strip_clothing)) and CLOTHING_STRIP_RE.search(s):
+            continue
+        cand.append(s)
+    grounded, _, _ = ground_danbooru_tags(cand)
+    out_tags = grounded[:35]
+    if camie_tags.strip() and intent in ("compact", "keep_all"):
+        tattoo_re = _PERSONAL_MARK_RE
+        seen_low = {x.lower() for x in out_tags}
+        for ct in camie_tags.split(","):
+            ct = ct.strip()
+            if ct and tattoo_re.search(ct) and ct.lower() not in seen_low:
+                seen_low.add(ct.lower())
+                out_tags.append(ct)
+    return ", ".join(out_tags), used
+
+
+
+
+_SFW_BASE_NSFW_RE = re.compile(
+    r"\b(nsfw|explicit|rating:explicit|uncensored|nude|completely nude|naked|topless|bottomless|"
+    r"nipples|areolae|pubic hair|genitals|sex|sexual|intercourse|erection|ejaculation|orgasm|bdsm|bondage)\b",
+    re.IGNORECASE,
+)
+_PNG_NSFW_CACHE = {}
+
+
+def _get_dynamic_nsfw_terms():
+    terms = set()
+    for k in ("entangled_keywords", "futa_detect_keywords", "futa_dual_keywords"):
+        for w in (_PACK_GUARDS.get(k) or []):
+            s = str(w or "").strip().lower()
+            if len(s) >= 4:
+                terms.add(s)
+    return terms
+
+
+def _is_nsfw_prompt_text(text):
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    if _SFW_BASE_NSFW_RE.search(raw):
+        return True
+    low = raw.lower()
+    for term in _get_dynamic_nsfw_terms():
+        if term in low:
+            return True
+    return False
+
+
+def _is_png_file_nsfw(filepath, mtime):
+    key = (filepath, float(mtime or 0))
+    cached = _PNG_NSFW_CACHE.get(key)
+    if cached is not None:
+        return cached
+    is_n = False
+    try:
+        with open(filepath, "rb") as f:
+            raw = f.read(262144)
+        meta = extract_comfy_png_meta(raw)
+        pos = (meta or {}).get("positive") or ""
+        if pos and _is_nsfw_prompt_text(pos):
+            is_n = True
+    except Exception:
+        is_n = False
+    if len(_PNG_NSFW_CACHE) > 2000:
+        _PNG_NSFW_CACHE.clear()
+    _PNG_NSFW_CACHE[key] = is_n
+    return is_n
+
+
+_HEALTH_CACHE = {"ts": 0.0, "data": None}
+_HEALTH_LOCK = threading.Lock()
+
+
+class StudioHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def _send_json(self, status, obj):
+        raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(int(status))
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        try:
+            self._do_GET_impl()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except Exception as e:
+            try:
+                self._send_json(500, {"ok": False, "error": str(e)})
+            except Exception:
+                pass
+
+    def _do_GET_impl(self):
+        if self.path == "/api/wardrobe":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(json.dumps(load_wardrobe(), ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/pose_atlas/index":
+            raw = json.dumps(load_pose_atlas_index(), ensure_ascii=False).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if self.path.startswith("/api/pose_atlas/thumb/"):
+            tp = get_pose_atlas_thumb_path(self.path[len("/api/pose_atlas/thumb/"):])
+            if not tp:
+                self.send_response(404)
+                self.end_headers()
+                return
+            with open(tp, "rb") as tf:
+                raw = tf.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if self.path == "/api/poses":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(json.dumps(load_pose_lib(), ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/scenes":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(load_scene_lib(), ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/scene_preview/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            fpath = os.path.join(SCENE_PREVIEW_DIR, fname)
+            if os.path.isfile(fpath):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path.startswith("/pose_preview/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            fpath = os.path.join(POSE_PREVIEW_DIR, fname)
+            if os.path.isfile(fpath):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path.startswith("/pose_skeleton/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            fpath = os.path.join(POSE_SKELETON_DIR, fname)
+            if not os.path.isfile(fpath) and studio_packs:
+                fpath = studio_packs.find_pack_skeleton_path(fname) or fpath
+            if os.path.isfile(fpath):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path == "/api/packs/bundle":
+            out = studio_packs.get_packs_bundle() if studio_packs else {
+                "packs": [], "all_packs": [], "dlc_pages": [], "enables_nsfw_filter": False,
+                "has_insertion_studio": False, "has_male_fx_nsfw": False, "studios": {}, "guards": {},
+            }
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/packs/list":
+            out = {"packs": studio_packs.list_all_packs() if studio_packs else []}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/api/packs/community"):
+            parsed = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(parsed.query)
+            force_refresh = str((q.get("refresh") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+            self._send_json(200, load_community_registry(force_refresh=force_refresh))
+            return
+        if self.path.startswith("/dlc/"):
+            rest = urllib.parse.unquote(self.path[len("/dlc/"):].split("?", 1)[0])
+            parts = rest.split("/", 1)
+            fpath = studio_packs.resolve_pack_ui_file(parts[0], parts[1]) if (studio_packs and len(parts) == 2) else None
+            if fpath and os.path.isfile(fpath):
+                ext = os.path.splitext(fpath)[1].lower()
+                ctype = {
+                    ".html": "text/html; charset=utf-8",
+                    ".js": "application/javascript; charset=utf-8",
+                    ".css": "text/css; charset=utf-8",
+                    ".json": "application/json; charset=utf-8",
+                    ".png": "image/png",
+                    ".jpg": "image/jpeg",
+                    ".jpeg": "image/jpeg",
+                    ".webp": "image/webp",
+                    ".svg": "image/svg+xml",
+                }.get(ext, "application/octet-stream")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"DLC page not installed or disabled")
+            return
+        if self.path.startswith("/api/dlc/"):
+            parsed = urllib.parse.urlparse(self.path)
+            rest = urllib.parse.unquote(parsed.path[len("/api/dlc/"):])
+            parts = rest.split("/", 1)
+            pack_id = parts[0] if parts else ""
+            subpath = parts[1] if len(parts) == 2 else ""
+            query = urllib.parse.parse_qs(parsed.query)
+            if not studio_packs or not pack_id:
+                status, ctype, payload = 404, "application/json; charset=utf-8", {"error": "DLC 系统未就绪"}
+            else:
+                try:
+                    status, ctype, payload = studio_packs.dispatch_dlc_api(
+                        pack_id, "GET", subpath, query, None, _build_dlc_host_ctx()
+                    )
+                except Exception as e:
+                    status, ctype, payload = 500, "application/json; charset=utf-8", {"error": str(e)}
+            self.send_response(int(status))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if isinstance(payload, (bytes, bytearray)):
+                self.wfile.write(payload)
+            else:
+                self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/api/packs/asset/"):
+            rest = urllib.parse.unquote(self.path[len("/api/packs/asset/"):].split("?", 1)[0])
+            parts = rest.split("/", 1)
+            fpath = studio_packs.resolve_pack_asset(parts[0], parts[1]) if (studio_packs and len(parts) == 2) else None
+            if fpath and os.path.isfile(fpath):
+                ext = os.path.splitext(fpath)[1].lower()
+                ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".json": "application/json"}.get(ext, "application/octet-stream")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path.startswith("/char_preview/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            fpath = os.path.join(CHAR_PREVIEW_DIR, fname)
+            if os.path.isfile(fpath):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path.startswith("/wardrobe_preview/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            fpath = os.path.join(WARDROBE_PREVIEW_DIR, fname)
+            if os.path.isfile(fpath):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path.startswith("/style_preview/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            fpath = os.path.join(STYLE_PREVIEW_DIR, fname)
+            if os.path.isfile(fpath):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "public, max-age=3600")
+                self.end_headers()
+                with open(fpath, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path == "/api/styles":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(json.dumps(load_styles(), ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/comfy/active":
+            try:
+                out = comfy_get_active_job()
+            except Exception as e:
+                out = {"active": False, "error": str(e)}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/api/comfy/live_preview"):
+            with _COMFY_JOB_LOCK:
+                pbytes = _COMFY_LIVE_PROGRESS.get("preview_bytes") or b""
+                pmime = _COMFY_LIVE_PROGRESS.get("preview_mime") or "image/jpeg"
+            if pbytes:
+                self.send_response(200)
+                self.send_header("Content-Type", pmime)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(pbytes)
+            else:
+                self.send_response(204)
+                self.end_headers()
+            return
+        if self.path.startswith("/api/comfy/status"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            pid = (qs.get("prompt_id") or [""])[0]
+            try:
+                out = comfy_check_status(pid)
+            except Exception as e:
+                out = {"done": True, "error": str(e)}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/api/comfy/image"):
+            parsed = urllib.parse.urlparse(self.path)
+            qs = parsed.query
+            qdict = urllib.parse.parse_qs(qs)
+            fname = os.path.basename((qdict.get("filename") or [""])[0])
+            data, ctype = None, "image/png"
+            try:
+                with _urlopen_local(f"{COMFY_URL}/view?{qs}", timeout=15) as r:
+                    data = r.read()
+                    ctype = r.headers.get("Content-Type", "image/png")
+            except Exception:
+                if fname and os.path.isdir(COMFY_OUTPUT_DIR):
+                    for root_d, _, fnames in os.walk(COMFY_OUTPUT_DIR):
+                        if fname in fnames:
+                            with open(os.path.join(root_d, fname), "rb") as f:
+                                data = f.read()
+                            break
+            if data is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_response(404)
+                self.end_headers()
+            return
+        if self.path == "/api/state":
+            st = {}
+            if os.path.isfile(STUDIO_STATE_PATH):
+                try:
+                    with open(STUDIO_STATE_PATH, "r", encoding="utf-8") as f:
+                        st = json.load(f)
+                except Exception:
+                    st = {}
+            st["has_ref_image"] = os.path.isfile(STUDIO_LAST_REF_PATH)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(st, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/api/state/ref_image"):
+            if os.path.isfile(STUDIO_LAST_REF_PATH):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                with open(STUDIO_LAST_REF_PATH, "rb") as f:
+                    self.wfile.write(f.read())
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path == "/api/config":
+            enriched_chars = []
+            for c in CHARACTERS_LIST:
+                item = dict(c)
+                cid = item.get("id", "")
+                if not item.get("preview") and cid and os.path.isfile(os.path.join(CHAR_PREVIEW_DIR, f"{cid}.jpg")):
+                    item["preview"] = f"/char_preview/{cid}.jpg"
+                enriched_chars.append(item)
+            _pb = studio_packs.get_packs_bundle() if studio_packs else {}
+            out = {
+                "studio_title": STUDIO_TITLE,
+                "default_char_mode": DEFAULT_CHAR_MODE,
+                "characters": enriched_chars,
+                "preset_characters": list(_get_char_preset_map().values()),
+                "comfy_url": COMFY_URL,
+                "port": PORT,
+                "app_version": APP_VERSION,
+                "update_repo": UPDATE_REPO,
+                "packs_count": len(_pb.get("packs") or []),
+                "enables_nsfw_filter": bool(_pb.get("enables_nsfw_filter")),
+                "has_insertion_studio": bool(_pb.get("has_insertion_studio")),
+                "has_male_fx_nsfw": bool(_pb.get("has_male_fx_nsfw")),
+            }
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/update/check":
+            out = check_github_update()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/char_presets":
+            enriched_core = []
+            for c in CHARACTERS_LIST:
+                item = dict(c)
+                cid = item.get("id", "")
+                if not item.get("preview") and cid and os.path.isfile(os.path.join(CHAR_PREVIEW_DIR, f"{cid}.jpg")):
+                    item["preview"] = f"/char_preview/{cid}.jpg"
+                enriched_core.append(item)
+            out = {
+                "core_characters": enriched_core,
+                "lib": load_char_lib(),
+            }
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/models/catalog":
+            ollama_models = get_available_models()
+            out = {
+                "download": _get_dl_state(),
+                "camie_ready": os.path.isfile(CAMIE_ONNX_PATH) and os.path.isfile(CAMIE_META_PATH),
+                "controlnet_ready": os.path.isfile(os.path.join(COMFY_CONTROLNET_DIR, CONTROLNET_UNION_NAME)),
+                "controlnet_name": CONTROLNET_UNION_NAME,
+                "controlnet_dir": COMFY_CONTROLNET_DIR,
+                "ollama_online": bool(ollama_models) or _check_ollama_alive(),
+                "ollama_models": ollama_models,
+                "ollama_catalog": OLLAMA_MODEL_CATALOG,
+            }
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path == "/api/loras":
+            self._send_json(200, {"ok": True, "loras": list_local_loras(), "lora_dir": os.path.join(COMFY_ROOT, "models", "loras")})
+            return
+        if self.path == "/api/schema":
+            self._send_json(200, build_studio_api_schema())
+            return
+        if self.path == "/api/health" or self.path.startswith("/api/health?"):
+            force_h = "force=1" in self.path
+            now_h = time.time()
+            if not force_h and _HEALTH_CACHE["data"] is not None and (now_h - _HEALTH_CACHE["ts"]) < 4.0:
+                self._send_json(200, _HEALTH_CACHE["data"])
+                return
+            with _HEALTH_LOCK:
+                now_h = time.time()
+                if not force_h and _HEALTH_CACHE["data"] is not None and (now_h - _HEALTH_CACHE["ts"]) < 4.0:
+                    self._send_json(200, _HEALTH_CACHE["data"])
+                    return
+                comfy_ok = False
+                gpu_name = ""
+                try:
+                    with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=1.2) as r:
+                        comfy_ok = r.status == 200
+                        stats = json.loads(r.read().decode("utf-8"))
+                        devs = stats.get("devices") or []
+                        if devs:
+                            raw_dev = str(devs[0].get("name") or "")
+                            gpu_name = raw_dev.split(" : ")[0].replace("cuda:0 ", "").replace("NVIDIA GeForce ", "").strip()
+                except Exception:
+                    pass
+                ollama_models = get_available_models()
+                cn_ok = bool(CONTROLNET_UNION_NAME) and os.path.isfile(os.path.join(COMFY_CONTROLNET_DIR, CONTROLNET_UNION_NAME))
+                camie_ok = os.path.isfile(CAMIE_ONNX_PATH) and os.path.isfile(CAMIE_META_PATH)
+                w_cnt = sum(len(c.get("items", [])) for c in load_wardrobe().get("categories", []))
+                p_cnt = sum(len(c.get("items", [])) for c in load_pose_lib().get("categories", []))
+                sc_cnt = sum(len(c.get("items", [])) for c in load_scene_lib().get("categories", []))
+                s_cnt = len(load_styles().get("styles", []))
+                c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len([c for c in CHARACTERS_LIST if c.get("is_char_mode")])
+                pa_cnt = len(load_pose_atlas_index().get("poses", []))
+                caps = _refresh_comfy_caps().get("nodes") or {} if comfy_ok else {}
+                ckpts = _get_available_checkpoints()
+                out = {
+                    "comfy": comfy_ok,
+                    "comfy_url": COMFY_URL,
+                    "gpu_name": gpu_name,
+                    "ollama": bool(ollama_models),
+                    "ollama_models": ollama_models,
+                    "checkpoints": ckpts,
+                    "default_checkpoint": CHECKPOINT_NAME,
+                    "controlnet": cn_ok,
+                    "camie": camie_ok,
+                    "has_face_detailer": bool(caps.get("FaceDetailer") and caps.get("UltralyticsDetectorProvider")),
+                    "prediction_mode": "v_prediction" if _is_vpred_checkpoint(CHECKPOINT_NAME) else "eps",
+                    "counts": {"wardrobe": w_cnt, "poses": p_cnt, "scenes": sc_cnt, "styles": s_cnt, "characters": c_cnt, "pose_atlas": pa_cnt},
+                }
+                _HEALTH_CACHE["data"] = out
+                _HEALTH_CACHE["ts"] = time.time()
+            self._send_json(200, out)
+            return
+        if self.path.startswith("/api/gallery/meta"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            fname = os.path.basename((qs.get("filename") or [""])[0])
+            sub = (qs.get("subfolder") or [""])[0].strip("/\\")
+            out_dir = COMFY_OUTPUT_DIR
+            target = _safe_subpath(out_dir, sub, fname) if fname else ""
+            if fname and (not target or not os.path.isfile(target)) and os.path.isdir(out_dir):
+                for root_d, _, fnames in os.walk(out_dir):
+                    if fname in fnames:
+                        cand = _safe_subpath(out_dir, os.path.relpath(os.path.join(root_d, fname), out_dir))
+                        if cand and os.path.isfile(cand):
+                            target = cand
+                            break
+            if target and os.path.isfile(target):
+                with open(target, "rb") as f:
+                    meta = extract_comfy_png_meta(f.read())
+            else:
+                meta = {"found": False, "error": "文件不存在"}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+            return
+        if self.path.startswith("/api/gallery"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            limit = min(100, max(1, int((qs.get("limit") or ["48"])[0])))
+            sfw_only = str((qs.get("sfw") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+            out_dir = COMFY_OUTPUT_DIR
+            found = []
+            if os.path.isdir(out_dir):
+                for root_d, _, fnames in os.walk(out_dir):
+                    rel = os.path.relpath(root_d, out_dir)
+                    sub = "" if rel == "." else rel.replace("\\", "/")
+                    if sub.startswith(("_系统内部缓存", "pose_lib", "pose_fix", "wardrobe_classic", "_preview_tmp")):
+                        continue
+                    for fn in fnames:
+                        if not fn.lower().endswith(".png"):
+                            continue
+                        if fn.startswith(("web8199_dwpose_tmp", "_char_prev_", "_pub_style_", "_style_prev_", "_tmp_", "_test_", "_sanity_")):
+                            continue
+                        fp = os.path.join(root_d, fn)
+                        try:
+                            mt = os.path.getmtime(fp)
+                        except Exception:
+                            mt = 0
+                        found.append((mt, fn, sub, fp))
+            found.sort(key=lambda x: x[0], reverse=True)
+            items = []
+            for mt, fn, sub, fp in found:
+                if len(items) >= limit:
+                    break
+                if sfw_only and _is_png_file_nsfw(fp, mt):
+                    continue
+                q = urllib.parse.urlencode({"filename": fn, "subfolder": sub, "type": "output"})
+                items.append({
+                    "filename": fn,
+                    "subfolder": sub,
+                    "mtime": mt,
+                    "mtime_str": time.strftime("%m-%d %H:%M", time.localtime(mt)),
+                    "url": f"/api/comfy/image?{q}",
+                })
+            self._send_json(200, {"items": items, "sfw": sfw_only})
+            return
+        if self.path == "/favicon.ico":
+            ico_path = os.path.join(BASE_DIR, "studio_web", "static", "brand", "xingying_logo_v2_favicon.ico")
+            if os.path.isfile(ico_path):
+                with open(ico_path, "rb") as f:
+                    ico_bytes = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/x-icon")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Length", str(len(ico_bytes)))
+                self.end_headers()
+                self.wfile.write(ico_bytes)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Content-Length", str(len(_FAVICON_SVG)))
+            self.end_headers()
+            self.wfile.write(_FAVICON_SVG)
+            return
+        if self.path == "/legacy" or self.path.startswith("/legacy?"):
+            self.send_response(302)
+            self.send_header("Location", "/workbench.html")
+            self.end_headers()
+            return
+        # Serve modular multi-level Studio Web pages from studio_web/
+        clean_path = urllib.parse.urlparse(self.path).path
+        if clean_path in ("", "/"):
+            rel_file = "workbench.html"
+        else:
+            rel_file = clean_path.lstrip("/")
+        safe_path = _safe_subpath(STUDIO_WEB_DIR, rel_file)
+        if safe_path and os.path.isfile(safe_path):
+            ext = os.path.splitext(safe_path)[1].lower()
+            ctype = {
+                ".html": "text/html; charset=utf-8",
+                ".css": "text/css; charset=utf-8",
+                ".js": "application/javascript; charset=utf-8",
+                ".json": "application/json; charset=utf-8",
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
+                ".svg": "image/svg+xml",
+            }.get(ext, "application/octet-stream")
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            with open(safe_path, "rb") as f:
+                self.wfile.write(f.read())
+            return
+        self.send_response(404)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"404 Not Found")
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if self.path.startswith("/api/packs/import"):
+            try:
+                if not studio_packs:
+                    raise RuntimeError("studio_packs 未加载")
+                if length <= 0:
+                    raise ValueError("未收到有效的 .zip 文件内容")
+                if length > studio_packs.MAX_PACK_ZIP_BYTES:
+                    self._send_json(413, {"ok": False, "error": "扩展包体积超过限制（最大 64 MB）"})
+                    return
+                parsed = urllib.parse.urlparse(self.path)
+                q = urllib.parse.parse_qs(parsed.query)
+                ctype = str(self.headers.get("Content-Type", "")).lower()
+                raw = self.rfile.read(length)
+                age_confirmed = str((q.get("age_confirmed") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+                if "application/json" in ctype:
+                    jbody = json.loads(raw.decode("utf-8"))
+                    zip_bytes = base64.b64decode(jbody.get("zip_b64", ""))
+                    if "age_confirmed" in jbody:
+                        age_confirmed = bool(jbody.get("age_confirmed"))
+                else:
+                    zip_bytes = raw
+                out = studio_packs.import_pack_zip(
+                    zip_bytes,
+                    overwrite=True,
+                    initial_disabled_if_nsfw=(not age_confirmed),
+                )
+                try:
+                    _fresh_guards = studio_packs.get_pack_guards()
+                    _PACK_GUARDS.clear()
+                    _PACK_GUARDS.update(_fresh_guards)
+                    _HEALTH_CACHE["ts"] = 0.0
+                except Exception:
+                    pass
+                self._send_json(200, out)
+            except Exception as e:
+                self._send_json(400, {"ok": False, "error": str(e)})
+            return
+        body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+        t0 = time.time()
+        try:
+            if self.path == "/api/rewrite":
+                res, used, is_multi = rewrite_prompt(
+                    body.get("base_tags", ""),
+                    body.get("chinese_instruction", ""),
+                    body.get("wardrobe_tags", ""),
+                    body.get("mode", DEFAULT_CHAR_MODE),
+                    body.get("model", "qwen2.5:7b"),
+                    body.get("style_preset", "twitter_cel_crisp"),
+                    bool(body.get("cpu_only", True)),
+                    person_mode=body.get("person_mode", "solo"),
+                    second_char_mode=body.get("second_char_mode", ""),
+                    second_wardrobe_tags=body.get("second_wardrobe_tags", ""),
+                    second_char_extra=body.get("second_char_extra", ""),
+                    second_char_side=body.get("second_char_side", ""),
+                )
+                out = {"result": res, "model_used": used, "is_multi": is_multi, "elapsed": round(time.time() - t0, 2)}
+            elif self.path == "/api/refine":
+                res, used, added, removed, is_multi, reason, calibrated, dropped_junk = refine_prompt(
+                    body.get("current_prompt", ""),
+                    body.get("feedback", ""),
+                    body.get("prev_feedbacks", []),
+                    body.get("mode", DEFAULT_CHAR_MODE),
+                    body.get("model", "gemma3:12b"),
+                    body.get("style_preset", "twitter_cel_crisp"),
+                    bool(body.get("cpu_only", False)),
+                    body.get("protected_tags", []),
+                    body.get("wardrobe_tags", ""),
+                    person_mode=body.get("person_mode", "solo"),
+                    second_char_mode=body.get("second_char_mode", ""),
+                    second_wardrobe_tags=body.get("second_wardrobe_tags", ""),
+                    second_char_extra=body.get("second_char_extra", ""),
+                    second_char_side=body.get("second_char_side", ""),
+                )
+                out = {
+                    "result": res, "model_used": used, "added": added, "removed": removed,
+                    "is_multi": is_multi, "reason": reason, "calibrated": calibrated,
+                    "dropped_junk": dropped_junk, "elapsed": round(time.time() - t0, 2),
+                }
+            elif self.path == "/api/update/apply":
+                out = apply_incremental_patch(
+                    body.get("patch_url", ""),
+                    body.get("patch_sha256", ""),
+                )
+            elif self.path == "/api/state":
+                cur = {}
+                if os.path.isfile(STUDIO_STATE_PATH):
+                    try:
+                        with open(STUDIO_STATE_PATH, "r", encoding="utf-8") as f:
+                            cur = json.load(f)
+                    except Exception:
+                        cur = {}
+                if isinstance(body, dict):
+                    cur.update(body)
+                _atomic_write_json(STUDIO_STATE_PATH, cur)
+                out = {"ok": True}
+            elif self.path == "/api/state/ref_image":
+                b64 = body.get("image_b64", "")
+                if not b64:
+                    if os.path.isfile(STUDIO_LAST_REF_PATH):
+                        os.remove(STUDIO_LAST_REF_PATH)
+                    out = {"ok": True, "has_ref_image": False}
+                else:
+                    raw = _decode_b64_img(b64)
+                    if raw:
+                        im = Image.open(io.BytesIO(raw)).convert("RGB")
+                        im.save(STUDIO_LAST_REF_PATH, "JPEG", quality=92)
+                    out = {"ok": True, "has_ref_image": True}
+            elif self.path == "/api/save_rule":
+                ok = append_manual_rule(body.get("rule", ""))
+                out = {"ok": ok}
+            elif self.path == "/api/wardrobe/scan":
+                if wardrobe_extractor is None:
+                    out = {"scanned": 0, "added": 0, "wardrobe": load_wardrobe(), "note": "未安装可选批量扫描脚本"}
+                else:
+                    stats = wardrobe_extractor.scan_and_merge_wardrobe()
+                    out = {"scanned": stats["scanned"], "added": stats["added"], "wardrobe": load_wardrobe()}
+            elif self.path == "/api/wardrobe/add":
+                out = add_wardrobe_item(
+                    body.get("cat_id", "01_泳装"),
+                    body.get("name", ""),
+                    body.get("tags", ""),
+                    body.get("preview_b64", ""),
+                )
+            elif self.path == "/api/wardrobe/update":
+                out = update_wardrobe_item(
+                    body.get("id", ""),
+                    name=body.get("name"),
+                    tags=body.get("tags"),
+                    cat_id=body.get("cat_id"),
+                    preview_b64=body.get("preview_b64", ""),
+                )
+            elif self.path == "/api/wardrobe/delete":
+                out = delete_wardrobe_item(body.get("id", ""))
+            elif self.path == "/api/wardrobe/extract_tags":
+                out = extract_wardrobe_from_image(body.get("image_b64", ""), body.get("threshold", 0.42))
+            elif self.path == "/api/char_presets/extract_appearance":
+                out = extract_char_appearance_only(body.get("image_b64", ""), body.get("threshold", 0.42))
+            elif self.path == "/api/char_presets/add":
+                out = add_char_preset(
+                    body.get("cat_id", "07_自定义收藏角色"),
+                    body.get("name", ""),
+                    body.get("tags", ""),
+                    body.get("lora_name", ""),
+                    body.get("extra_neg", ""),
+                    body.get("gender", ""),
+                    body.get("preview_b64", ""),
+                )
+            elif self.path == "/api/char_presets/update":
+                out = update_char_preset(
+                    body.get("id", ""),
+                    name=body.get("name"),
+                    tags=body.get("tags"),
+                    lora_name=body.get("lora_name"),
+                    extra_neg=body.get("extra_neg"),
+                    gender=body.get("gender"),
+                    cat_id=body.get("cat_id"),
+                    preview_b64=body.get("preview_b64", ""),
+                )
+            elif self.path == "/api/char_presets/delete":
+                out = delete_char_preset(body.get("id", ""))
+            elif self.path == "/api/poses/add":
+                out = add_pose_item(
+                    body.get("cat_id", "06_我的收藏姿势"),
+                    body.get("name", ""),
+                    body.get("tags", ""),
+                    body.get("preview_b64", ""),
+                    bool(body.get("extract_skeleton", True)),
+                )
+            elif self.path == "/api/poses/update":
+                out = update_pose_item(
+                    body.get("id", ""),
+                    name=body.get("name"),
+                    tags=body.get("tags"),
+                    cat_id=body.get("cat_id"),
+                    preview_b64=body.get("preview_b64", ""),
+                )
+            elif self.path == "/api/poses/delete":
+                out = delete_pose_item(body.get("id", ""))
+            elif self.path == "/api/poses/extract_tags":
+                out = {"pose_tags": extract_pose_tags_only(body.get("raw_tags", ""))}
+            elif self.path == "/api/scenes/add":
+                out = add_scene_item(
+                    body.get("cat_id", "06_my_scenes"),
+                    body.get("name", ""),
+                    body.get("tags", ""),
+                    body.get("preview_b64", ""),
+                    bool(body.get("nsfw", False)),
+                )
+            elif self.path == "/api/scenes/update":
+                out = update_scene_item(
+                    body.get("id", ""),
+                    name=body.get("name"),
+                    tags=body.get("tags"),
+                    cat_id=body.get("cat_id"),
+                    preview_b64=body.get("preview_b64", ""),
+                    nsfw=body.get("nsfw"),
+                )
+            elif self.path == "/api/scenes/delete":
+                out = delete_scene_item(body.get("id", ""))
+            elif self.path == "/api/scenes/extract_tags":
+                out = {"scene_tags": extract_scene_tags_only(body.get("raw_tags", ""))}
+            elif self.path == "/api/styles/add":
+                out = add_style_item(
+                    body.get("name", ""),
+                    body.get("tags", ""),
+                    body.get("use_case", ""),
+                    body.get("tip", ""),
+                    body.get("preview_b64", ""),
+                    bool(body.get("nsfw", False)),
+                )
+            elif self.path == "/api/styles/update":
+                out = update_style_item(
+                    body.get("id", ""),
+                    name=body.get("name"),
+                    tags=body.get("tags"),
+                    use_case=body.get("use_case"),
+                    tip=body.get("tip"),
+                    preview_b64=body.get("preview_b64", ""),
+                    nsfw=body.get("nsfw"),
+                )
+            elif self.path == "/api/styles/delete":
+                out = delete_style_item(body.get("id", ""))
+            elif self.path == "/api/packs/export":
+                if not studio_packs:
+                    raise RuntimeError("studio_packs 未加载")
+                preview_only = bool(body.get("preview_only", False))
+                sfw_only = bool(body.get("sfw_only", False))
+                strip_local_paths = bool(body.get("strip_local_paths", sfw_only))
+                zip_bytes, summary = studio_packs.export_custom_pack_zip(
+                    pack_id=body.get("pack_id", "my_custom_pack"),
+                    name=body.get("name", ""),
+                    version=body.get("version", "1.0.0"),
+                    description=body.get("description", ""),
+                    author=body.get("author", ""),
+                    core_data={
+                        "char_presets": _load_core_char_lib(),
+                        "wardrobe": _load_core_wardrobe(),
+                        "poses": _load_core_pose_lib(),
+                        "scenes": _load_core_scene_lib(),
+                        "styles": _load_core_styles(),
+                    },
+                    preview_dirs={
+                        "char_presets": [CHAR_PREVIEW_DIR],
+                        "wardrobe": [WARDROBE_PREVIEW_DIR],
+                        "poses": [POSE_PREVIEW_DIR],
+                        "scenes": [SCENE_PREVIEW_DIR],
+                        "styles": [STYLE_PREVIEW_DIR, os.path.join(BASE_DIR, "public_style_previews")],
+                    },
+                    skeleton_dir=POSE_SKELETON_DIR,
+                    selected_ids=body.get("selected_ids"),
+                    preview_only=preview_only,
+                    sfw_only=sfw_only,
+                    strip_local_paths=strip_local_paths,
+                    nsfw_text_checker=_is_nsfw_prompt_text,
+                )
+                if preview_only:
+                    out = summary
+                else:
+                    fn = f"{summary['pack_id']}_v{summary['version']}.zip"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Disposition", f'attachment; filename="{fn}"')
+                    self.send_header("X-Pack-Summary", urllib.parse.quote(json.dumps(summary, ensure_ascii=False)))
+                    self.send_header("Content-Length", str(len(zip_bytes)))
+                    self.end_headers()
+                    self.wfile.write(zip_bytes)
+                    return
+            elif self.path == "/api/packs/prepare_submit":
+                if not studio_packs:
+                    raise RuntimeError("studio_packs 未加载")
+                _, summary = studio_packs.export_custom_pack_zip(
+                    pack_id=body.get("pack_id", "my_custom_pack"),
+                    name=body.get("name", ""),
+                    version=body.get("version", "1.0.0"),
+                    description=body.get("description", ""),
+                    author=body.get("author", ""),
+                    core_data={
+                        "char_presets": _load_core_char_lib(),
+                        "wardrobe": _load_core_wardrobe(),
+                        "poses": _load_core_pose_lib(),
+                        "scenes": _load_core_scene_lib(),
+                        "styles": _load_core_styles(),
+                    },
+                    preview_dirs={
+                        "char_presets": [CHAR_PREVIEW_DIR],
+                        "wardrobe": [WARDROBE_PREVIEW_DIR],
+                        "poses": [POSE_PREVIEW_DIR],
+                        "scenes": [SCENE_PREVIEW_DIR],
+                        "styles": [STYLE_PREVIEW_DIR, os.path.join(BASE_DIR, "public_style_previews")],
+                    },
+                    skeleton_dir=POSE_SKELETON_DIR,
+                    selected_ids=body.get("selected_ids"),
+                    preview_only=True,
+                    sfw_only=True,
+                    strip_local_paths=True,
+                    nsfw_text_checker=_is_nsfw_prompt_text,
+                )
+                repo = str(body.get("repo") or UPDATE_REPO or "").strip().strip("/")
+                issue_url, feature_url = _build_github_submit_urls(
+                    repo,
+                    summary["pack_id"],
+                    summary["name"],
+                    summary["version"],
+                    summary.get("submission_markdown", ""),
+                )
+                out = {
+                    **summary,
+                    "repo": repo,
+                    "issue_url": issue_url,
+                    "feature_issue_url": feature_url,
+                }
+            elif self.path == "/api/packs/install_remote":
+                out = install_remote_community_pack(
+                    download_url=body.get("download_url", ""),
+                    expected_sha256=body.get("sha256", ""),
+                    age_confirmed=bool(body.get("age_confirmed", False)),
+                )
+            elif self.path == "/api/sync_prompt":
+                cur_p = (body.get("current_prompt") or "").strip()
+                mode = body.get("mode", DEFAULT_CHAR_MODE)
+                style_preset = body.get("style_preset", "twitter_cel_crisp")
+                w_tags = (body.get("wardrobe_tags") or "").strip()
+                swap_clothes = bool(body.get("swap_clothes", False))
+                swap_scene = bool(body.get("swap_scene", False))
+                scene_tags = (body.get("scene_tags") or "").strip()
+                prev_scene_tags = (body.get("prev_scene_tags") or "").strip()
+                person_mode = str(body.get("person_mode", "solo") or "solo").strip().lower()
+                second_char_mode = str(body.get("second_char_mode", "") or "").strip()
+                second_wardrobe_tags = str(body.get("second_wardrobe_tags", "") or "").strip()
+                second_char_extra = str(body.get("second_char_extra", "") or "").strip()
+                second_char_side = str(body.get("second_char_side", "") or "").strip()
+                prev_mode = str(body.get("prev_mode", "") or "").strip()
+                prev_second_char_mode = str(body.get("prev_second_char_mode", "") or "").strip()
+                if not cur_p:
+                    out = {"result": ""}
+                else:
+                    multi = (person_mode != "solo")
+                    old_body = strip_fixed_parts(
+                        cur_p, style_preset, strip_counts=True,
+                        prev_modes=[prev_mode, prev_second_char_mode, mode, second_char_mode],
+                    )
+                    if swap_scene:
+                        prev_sc_low = set()
+                        for tok in str(prev_scene_tags or "").split(","):
+                            tl = tok.strip(" `\"'.").lower()
+                            if tl:
+                                prev_sc_low.add(tl)
+                                prev_sc_low.add(re.sub(r"^\(\s*|\s*(?::[\d.]+)?\s*\)$", "", tl).strip())
+                        kept_body = []
+                        for raw_t in old_body.split(","):
+                            t = raw_t.strip()
+                            if not t:
+                                continue
+                            tl = t.lower()
+                            bare = re.sub(r"^\(\s*|\s*(?::[\d.]+)?\s*\)$", "", tl).strip()
+                            if prev_sc_low and (tl in prev_sc_low or bare in prev_sc_low):
+                                continue
+                            kept_body.append(t)
+                        if scene_tags:
+                            kept_body.extend([x.strip() for x in scene_tags.split(",") if x.strip()])
+                        old_body = ", ".join(kept_body)
+                    if swap_clothes:
+                        # Strip old clothes even when user cleared wardrobe to empty
+                        cleaned_body = ", ".join(
+                            t.strip() for t in old_body.split(",")
+                            if t.strip() and not CLOTHING_STRIP_RE.search(t.strip())
+                        )
+                        final_str, _ = clean_and_assemble(
+                            cleaned_body, mode, style_preset, wardrobe_tags=w_tags,
+                            is_multi=multi, person_mode=person_mode, second_char_mode=second_char_mode,
+                            second_wardrobe_tags=second_wardrobe_tags, second_char_extra=second_char_extra,
+                            second_char_side=second_char_side,
+                        )
+                    elif multi and (w_tags or second_wardrobe_tags or second_char_extra or second_char_side):
+                        # Preserve per-character left/right wardrobe binding when switching characters or styles in dual mode
+                        known_w_low = {"alternate costume"} | set(_SPATIAL_ANCHOR_LOW)
+                        for seg in (w_tags, second_wardrobe_tags, second_char_extra):
+                            for tok in str(seg or "").split(","):
+                                tl = tok.strip(" `\"'.").lower()
+                                if tl:
+                                    known_w_low.add(tl)
+                        preserved_body = ", ".join(
+                            t.strip() for t in old_body.split(",")
+                            if t.strip() and t.strip().lower() not in known_w_low
+                        )
+                        final_str, _ = clean_and_assemble(
+                            preserved_body, mode, style_preset, wardrobe_tags=w_tags,
+                            is_multi=multi, person_mode=person_mode, second_char_mode=second_char_mode,
+                            second_wardrobe_tags=second_wardrobe_tags, second_char_extra=second_char_extra,
+                            second_char_side=second_char_side, strip_raw_clothing=False,
+                        )
+                    else:
+                        # Style, character, or person-mode swap only: keep body/clothing/pose 100% untouched
+                        final_str, _ = clean_and_assemble(
+                            old_body, mode, style_preset, wardrobe_tags="",
+                            is_multi=multi, person_mode=person_mode, second_char_mode=second_char_mode,
+                            second_char_side=second_char_side,
+                        )
+                    out = {"result": final_str, "is_multi": multi}
+            elif self.path == "/api/wd14_tag":
+                cleaned, raw_t, cnt, bg_cnt = run_camie_from_b64(
+                    body.get("image_b64", ""),
+                    float(body.get("threshold", 0.48)),
+                    0.28,
+                    bool(body.get("strip_appearance", True)),
+                    bool(body.get("strip_clothing", True)),
+                    body.get("intent", "compact"),
+                    int(body.get("max_tags", 38)),
+                )
+                out = {
+                    "tags": cleaned, "raw_tags": raw_t, "count": cnt,
+                    "bg_boosted": bg_cnt, "engine_used": "Camie-Tagger v2",
+                    "intent": body.get("intent", "compact"),
+                    "elapsed": round(time.time() - t0, 2),
+                }
+            elif self.path == "/api/comfy/generate":
+                quality_mode = body.get("quality_mode", "draft")
+                client_id = body.get("client_id", "")
+                prompt_dict, used_seed, loras = build_05b_api_prompt(
+                    body.get("positive", ""),
+                    body.get("negative", ""),
+                    body.get("style_id", "twitter_cel_crisp"),
+                    body.get("width", 832),
+                    body.get("height", 1216),
+                    body.get("seed", 0),
+                    quality_mode,
+                    body.get("char_mode", DEFAULT_CHAR_MODE),
+                    bool(body.get("use_pose_cn", False)),
+                    body.get("pose_skeleton_file", ""),
+                    body.get("pose_ref_b64", ""),
+                    float(body.get("pose_cn_strength", 0.65)),
+                    float(body.get("pose_cn_end", 0.80)),
+                    body.get("pose_cn_type", "openpose"),
+                    body.get("pose_atlas_thumb", ""),
+                    body.get("checkpoint_name", ""),
+                    body.get("second_char_mode", ""),
+                    body.get("person_mode", "solo"),
+                    wardrobe_tags=body.get("wardrobe_tags", ""),
+                    second_wardrobe_tags=body.get("second_wardrobe_tags", ""),
+                    second_char_extra=body.get("second_char_extra", ""),
+                    second_char_side=body.get("second_char_side", ""),
+                    regional_split=bool(body.get("regional_split", True)),
+                )
+                resp = comfy_submit_prompt(prompt_dict, client_id=client_id)
+                pid = resp.get("prompt_id")
+                is_anima = loras.get("arch") == "anima"
+                cn_mode = loras.get("pose_cn")
+                cn_label = (
+                    "Anima-Lineart" if cn_mode == "lineart"
+                    else (("Anima-Depth" if is_anima else "Depth") if cn_mode == "depth" else "OpenPose")
+                )
+                cn_soft = loras.get("pose_cn_softened") or ""
+                cn_badge = (
+                    (
+                        f" · 3D双人柔化({cn_label} {cn_soft})" if (loras.get("pose_cn_source") == "atlas" and cn_soft)
+                        else (f" · 3D锁姿({cn_label})" if loras.get("pose_cn_source") == "atlas"
+                              else (f" · 双人柔化({cn_label} {cn_soft})" if cn_soft else f" · {cn_label}"))
+                    )
+                    if cn_mode else ""
+                )
+                arch_badge = " · Anima 2.9B" if is_anima else ""
+                lora_badge = f" · LoRA:{loras.get('char_lora')}" if loras.get("char_lora") else ""
+                reg_badge = f" · 左右防串衣({loras.get('regional_split')})" if loras.get("regional_split") else ""
+                ab_list = loras.get("anti_bleed") or []
+                ab_badge = f" · 副角避让({'/'.join(ab_list)})" if ab_list else ""
+                fd_note = (
+                    " · 2x超分" if (is_anima and quality_mode == "2k")
+                    else (" · HiresFix" if (quality_mode == "2k" and not loras.get("face_detailer")) else "")
+                )
+                meta_badge = f"Seed {used_seed}{arch_badge}{lora_badge}{reg_badge}{ab_badge}{cn_badge}{fd_note}"
+                _record_comfy_job(
+                    pid,
+                    client_id=client_id,
+                    seed=used_seed,
+                    quality_mode=quality_mode,
+                    face_detailer=bool(loras.get("face_detailer")),
+                    meta_badge=meta_badge,
+                    is_anima=is_anima,
+                )
+                out = {"prompt_id": pid, "seed": used_seed, "loras": loras, "meta_badge": meta_badge}
+            elif self.path == "/api/comfy/interrupt":
+                out = comfy_interrupt(clear_queue=bool(body.get("clear_queue", False)))
+            elif self.path == "/api/system/free_models":
+                out = free_loaded_models(target=body.get("target", "all"))
+            elif self.path == "/api/vl/diagnose":
+                res_bytes = _decode_b64_img(body.get("result_image_b64", ""))
+                if res_bytes is None and body.get("comfy_image"):
+                    ci = body["comfy_image"]
+                    fname = os.path.basename(ci.get("filename", ""))
+                    qs = urllib.parse.urlencode({
+                        "filename": fname,
+                        "subfolder": ci.get("subfolder", ""),
+                        "type": ci.get("type", "output"),
+                    })
+                    try:
+                        with _urlopen_local(f"{COMFY_URL}/view?{qs}", timeout=15) as r:
+                            res_bytes = r.read()
+                    except Exception:
+                        # Fallback: search output subfolders in case the file was organized/moved
+                        if os.path.isdir(COMFY_OUTPUT_DIR):
+                            for root_d, _, fnames in os.walk(COMFY_OUTPUT_DIR):
+                                if fname in fnames:
+                                    with open(os.path.join(root_d, fname), "rb") as f:
+                                        res_bytes = f.read()
+                                    break
+                if not res_bytes:
+                    raise RuntimeError("未找到待诊断的成图")
+                ref_bytes = _decode_b64_img(body.get("ref_image_b64", ""))
+                diag, fix, used, cmp_ref = vl_diagnose_images(
+                    res_bytes,
+                    ref_bytes,
+                    body.get("current_prompt", ""),
+                    body.get("user_note", ""),
+                    bool(body.get("cpu_only", True)),
+                    body.get("model", ""),
+                )
+                out = {
+                    "diagnosis": diag,
+                    "fix_instruction": fix,
+                    "model_used": used,
+                    "compared_ref": cmp_ref,
+                    "elapsed": round(time.time() - t0, 2),
+                }
+            elif self.path == "/api/vl/describe_ref":
+                ref_bytes = _decode_b64_img(body.get("ref_image_b64", ""))
+                if not ref_bytes:
+                    raise RuntimeError("未找到参考图")
+                tags_str, used = vl_describe_ref_image(
+                    ref_bytes,
+                    bool(body.get("strip_appearance", True)),
+                    bool(body.get("cpu_only", False)),
+                    body.get("camie_tags", ""),
+                    body.get("intent", "compact"),
+                    bool(body.get("strip_clothing", True)),
+                    body.get("model", ""),
+                )
+                out = {"tags": tags_str, "model_used": used, "elapsed": round(time.time() - t0, 2)}
+            elif self.path == "/api/models/pull_ollama":
+                out = _start_ollama_pull(body.get("model", ""))
+            elif self.path == "/api/models/download_camie":
+                out = _start_camie_download(bool(body.get("mirror", True)))
+            elif self.path == "/api/models/open_dir":
+                kind = str(body.get("kind") or "controlnet").strip().lower()
+                dir_map = {
+                    "controlnet": COMFY_CONTROLNET_DIR,
+                    "checkpoints": os.path.join(COMFY_ROOT, "models", "checkpoints"),
+                    "loras": os.path.join(COMFY_ROOT, "models", "loras"),
+                    "camie": os.path.dirname(os.path.abspath(CAMIE_ONNX_PATH)),
+                }
+                tdir = os.path.abspath(dir_map.get(kind, COMFY_CONTROLNET_DIR))
+                os.makedirs(tdir, exist_ok=True)
+                _open_local_path(tdir, select_file=False)
+                out = {"ok": True, "path": tdir}
+            elif self.path == "/api/preview/bind":
+                kind = str(body.get("kind") or "wardrobe").strip().lower()
+                item_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(body.get("item_id") or "").strip())
+                if not item_id:
+                    raise ValueError("缺少目标条目 item_id")
+                img_bytes = _decode_b64_img(body.get("image_b64", ""))
+                if img_bytes is None and body.get("comfy_image"):
+                    ci = body["comfy_image"]
+                    fname = os.path.basename(ci.get("filename", ""))
+                    sub = str(ci.get("subfolder", "") or "").strip("/\\")
+                    target = _safe_subpath(COMFY_OUTPUT_DIR, sub, fname) if fname else ""
+                    if fname and (not target or not os.path.isfile(target)) and os.path.isdir(COMFY_OUTPUT_DIR):
+                        for root_d, _, fnames in os.walk(COMFY_OUTPUT_DIR):
+                            if fname in fnames:
+                                cand = _safe_subpath(COMFY_OUTPUT_DIR, os.path.relpath(os.path.join(root_d, fname), COMFY_OUTPUT_DIR))
+                                if cand and os.path.isfile(cand):
+                                    target = cand
+                                    break
+                    if target and os.path.isfile(target):
+                        with open(target, "rb") as f:
+                            img_bytes = f.read()
+                if not img_bytes:
+                    raise RuntimeError("未找到当前画布成图")
+                im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+                im.thumbnail((480, 672), Image.LANCZOS)
+                if kind == "char":
+                    os.makedirs(CHAR_PREVIEW_DIR, exist_ok=True)
+                    dst = os.path.join(CHAR_PREVIEW_DIR, f"{item_id}.jpg")
+                    url_path = f"/char_preview/{item_id}.jpg"
+                    im.save(dst + ".tmp", "JPEG", quality=88, optimize=True)
+                    os.replace(dst + ".tmp", dst)
+                    cdata = _load_core_char_lib()
+                    changed = False
+                    for cat in cdata.get("categories", []):
+                        for it in cat.get("items", []):
+                            if it.get("id") == item_id:
+                                it["preview"] = url_path
+                                changed = True
+                    if changed:
+                        _atomic_write_json(CHAR_LIB_PATH, cdata)
+                elif kind == "scene":
+                    os.makedirs(SCENE_PREVIEW_DIR, exist_ok=True)
+                    dst = os.path.join(SCENE_PREVIEW_DIR, f"{item_id}.jpg")
+                    url_path = f"/scene_preview/{item_id}.jpg"
+                    im.save(dst + ".tmp", "JPEG", quality=88, optimize=True)
+                    os.replace(dst + ".tmp", dst)
+                    scdata = _load_core_scene_lib()
+                    sc_changed = False
+                    for cat in scdata.get("categories", []):
+                        for it in cat.get("items", []):
+                            if it.get("id") == item_id:
+                                it["preview"] = url_path
+                                sc_changed = True
+                    if sc_changed:
+                        _atomic_write_json(SCENE_LIB_PATH, scdata)
+                elif kind == "style":
+                    os.makedirs(STYLE_PREVIEW_DIR, exist_ok=True)
+                    dst = os.path.join(STYLE_PREVIEW_DIR, f"{item_id}.jpg")
+                    url_path = f"/style_preview/{item_id}.jpg"
+                    im.save(dst + ".tmp", "JPEG", quality=88, optimize=True)
+                    os.replace(dst + ".tmp", dst)
+                    sdata = _load_core_styles()
+                    s_changed = False
+                    for s in sdata.get("styles", []):
+                        if s.get("id") == item_id:
+                            s["preview"] = url_path
+                            s_changed = True
+                    if s_changed:
+                        _atomic_write_json(STYLES_PATH, sdata)
+                else:
+                    os.makedirs(WARDROBE_PREVIEW_DIR, exist_ok=True)
+                    dst_name = f"mod_{item_id}.jpg" if kind == "modifier" else f"{item_id}.jpg"
+                    dst = os.path.join(WARDROBE_PREVIEW_DIR, dst_name)
+                    url_path = f"/wardrobe_preview/{dst_name}"
+                    im.save(dst + ".tmp", "JPEG", quality=88, optimize=True)
+                    os.replace(dst + ".tmp", dst)
+                    if kind != "modifier":
+                        wdata = _load_core_wardrobe()
+                        w_changed = False
+                        for cat in wdata.get("categories", []):
+                            for it in cat.get("items", []):
+                                if it.get("id") == item_id:
+                                    it["preview"] = url_path
+                                    w_changed = True
+                        if w_changed:
+                            _atomic_write_json(WARDROBE_PATH, wdata)
+                out = {"ok": True, "preview": url_path, "item_id": item_id, "kind": kind}
+            elif self.path == "/api/sfw/check_prompt":
+                out = {"ok": True, "nsfw": _is_nsfw_prompt_text(body.get("text", ""))}
+            elif self.path == "/api/png_meta":
+                img_bytes = _decode_b64_img(body.get("image_b64", ""))
+                if not img_bytes:
+                    out = {"found": False, "error": "未提供图片"}
+                else:
+                    out = extract_comfy_png_meta(img_bytes)
+            elif self.path == "/api/packs/toggle":
+                if not studio_packs:
+                    raise RuntimeError("studio_packs 未加载")
+                out = studio_packs.set_pack_enabled(
+                    body.get("pack_id", ""),
+                    bool(body.get("enabled", True)),
+                )
+                try:
+                    _fresh_guards = studio_packs.get_pack_guards()
+                    _PACK_GUARDS.clear()
+                    _PACK_GUARDS.update(_fresh_guards)
+                    _HEALTH_CACHE["ts"] = 0.0
+                except Exception:
+                    pass
+            elif self.path.startswith("/api/dlc/"):
+                parsed = urllib.parse.urlparse(self.path)
+                rest = urllib.parse.unquote(parsed.path[len("/api/dlc/"):])
+                parts = rest.split("/", 1)
+                pack_id = parts[0] if parts else ""
+                subpath = parts[1] if len(parts) == 2 else ""
+                query = urllib.parse.parse_qs(parsed.query)
+                if not studio_packs or not pack_id:
+                    status, ctype, payload = 404, "application/json; charset=utf-8", {"error": "DLC 系统未就绪"}
+                else:
+                    status, ctype, payload = studio_packs.dispatch_dlc_api(
+                        pack_id, "POST", subpath, query, body, _build_dlc_host_ctx()
+                    )
+                self.send_response(int(status))
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                if isinstance(payload, (bytes, bytearray)):
+                    self.wfile.write(payload)
+                else:
+                    self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+                return
+            elif self.path == "/api/open_output":
+                out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+                os.makedirs(out_dir, exist_ok=True)
+                ci = body.get("comfy_image") or {}
+                fname = os.path.basename(ci.get("filename", ""))
+                sub = str(ci.get("subfolder", "") or "").strip("/\\")
+                target = _safe_subpath(out_dir, sub, fname) if fname else ""
+                if fname and (not target or not os.path.isfile(target)) and os.path.isdir(out_dir):
+                    for root_d, _, fnames in os.walk(out_dir):
+                        if fname in fnames:
+                            cand = _safe_subpath(out_dir, os.path.relpath(os.path.join(root_d, fname), out_dir))
+                            if cand and os.path.isfile(cand):
+                                target = cand
+                                break
+                open_path = target if (target and os.path.isfile(target)) else out_dir
+                if sys.platform == "win32":
+                    import ctypes
+                    if target and os.path.isfile(target):
+                        ctypes.windll.shell32.ShellExecuteW(None, "open", "explorer.exe", f'/select,"{os.path.normpath(target)}"', None, 1)
+                    else:
+                        ctypes.windll.shell32.ShellExecuteW(None, "open", os.path.normpath(out_dir), None, None, 1)
+                elif sys.platform == "darwin":
+                    if target and os.path.isfile(target):
+                        subprocess.Popen(["open", "-R", target])
+                    else:
+                        subprocess.Popen(["open", out_dir])
+                else:
+                    subprocess.Popen(["xdg-open", os.path.dirname(target) if (target and os.path.isfile(target)) else out_dir])
+                out = {"ok": True, "path": open_path}
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+        except Exception as e:
+            out = {"error": str(e)}
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
+
+
+def _resolve_comfy_output_file(filename, subfolder=""):
+    fname = os.path.basename(str(filename or ""))
+    if not fname:
+        return ""
+    sub = str(subfolder or "").strip("/\\")
+    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    cand = _safe_subpath(out_dir, sub, fname)
+    if cand and os.path.isfile(cand):
+        return cand
+    if os.path.isdir(out_dir):
+        for root_d, _, fnames in os.walk(out_dir):
+            if fname in fnames:
+                hit = _safe_subpath(out_dir, os.path.relpath(os.path.join(root_d, fname), out_dir))
+                if hit and os.path.isfile(hit):
+                    return hit
+    return ""
+
+
+def _build_dlc_host_ctx():
+    return {
+        "base_dir": BASE_DIR,
+        "comfy_output_dir": COMFY_OUTPUT_DIR,
+        "comfy_url": COMFY_URL,
+        "default_char_mode": DEFAULT_CHAR_MODE,
+        "characters": CHARACTERS_LIST,
+        "load_styles": load_styles,
+        "clean_and_assemble": clean_and_assemble,
+        "resolve_comfy_output_file": _resolve_comfy_output_file,
+        "open_local_path": _open_local_path,
+    }
+
+
+def run_doctor(write_config=False):
+    """Self-diagnostic & auto-discovery CLI for clean installations and AI setup agents."""
+    candidates = [
+        COMFY_ROOT,
+        os.path.join(BASE_DIR, "ComfyUI"),
+        os.path.normpath(os.path.join(BASE_DIR, "..", "ComfyUI")),
+        os.path.normpath(os.path.join(BASE_DIR, "..")),
+    ]
+    detected_root = ""
+    for cand in candidates:
+        if cand and os.path.isfile(os.path.join(cand, "main.py")) and os.path.isdir(os.path.join(cand, "models")):
+            detected_root = os.path.abspath(cand)
+            break
+    root_use = detected_root or os.path.abspath(COMFY_ROOT)
+    ckpt_dir = os.path.join(root_use, "models", "checkpoints")
+    checkpoints = sorted(
+        f for f in (os.listdir(ckpt_dir) if os.path.isdir(ckpt_dir) else [])
+        if f.lower().endswith((".safetensors", ".ckpt"))
+    )
+    lora_dir = os.path.join(root_use, "models", "loras")
+    loras = sorted(
+        f for f in (os.listdir(lora_dir) if os.path.isdir(lora_dir) else [])
+        if f.lower().endswith(".safetensors")
+    )
+    cn_dir = os.path.join(root_use, "models", "controlnet")
+    cn_ok = os.path.isfile(os.path.join(cn_dir, CONTROLNET_UNION_NAME))
+    camie_ok = os.path.isfile(CAMIE_ONNX_PATH) and os.path.isfile(CAMIE_META_PATH)
+    comfy_online = False
+    try:
+        with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=2) as r:
+            comfy_online = r.status == 200
+    except Exception:
+        pass
+    ollama_models = get_available_models()
+    port_free = True
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            port_free = (s.connect_ex(("127.0.0.1", PORT)) != 0)
+    except Exception:
+        pass
+
+    chosen_ckpt = CHECKPOINT_NAME
+    if checkpoints and CHECKPOINT_NAME not in checkpoints:
+        chosen_ckpt = checkpoints[0]
+
+    report = {
+        "app_version": APP_VERSION,
+        "python": sys.version.split()[0],
+        "platform": sys.platform,
+        "base_dir": BASE_DIR,
+        "port": PORT,
+        "port_free": port_free,
+        "comfy_root_valid": bool(detected_root),
+        "comfy_root": root_use,
+        "comfy_url": COMFY_URL,
+        "comfy_online": comfy_online,
+        "checkpoint_configured": CHECKPOINT_NAME,
+        "checkpoint_recommended": chosen_ckpt,
+        "checkpoints_found": checkpoints[:20],
+        "loras_count": len(loras),
+        "prediction_mode": "v_prediction" if _is_vpred_checkpoint(chosen_ckpt) else "eps",
+        "camie_ready": camie_ok,
+        "controlnet_union_ready": cn_ok,
+        "ollama_online": bool(ollama_models),
+        "ollama_models": ollama_models,
+        "pose_atlas_count": len(load_pose_atlas_index().get("poses", [])),
+        "config_written": False,
+    }
+
+    if write_config:
+        cfg_path = os.path.join(BASE_DIR, "studio_config.json")
+        cfg = dict(STUDIO_CONFIG)
+        cfg.setdefault("studio_title", STUDIO_TITLE)
+        cfg.setdefault("port", PORT)
+        cfg.setdefault("comfy_url", COMFY_URL)
+        cfg.setdefault("ollama_url", OLLAMA_URL)
+        if detected_root:
+            cfg["comfy_root"] = detected_root
+        if chosen_ckpt:
+            cfg["checkpoint_name"] = chosen_ckpt
+        cfg.setdefault("prediction_type", "auto")
+        cfg.setdefault("camie_onnx_path", "models/camie_tagger/camie-tagger-v2.onnx")
+        cfg.setdefault("camie_meta_path", "models/camie_tagger/camie-tagger-v2-metadata.json")
+        cfg.setdefault("controlnet_union_name", CONTROLNET_UNION_NAME)
+        _atomic_write_json(cfg_path, cfg)
+        report["config_written"] = True
+        report["config_path"] = cfg_path
+
+    print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Anime Prompt Studio (8199) Backend Server")
+    parser.add_argument("--doctor", action="store_true", help="Inspect ComfyUI/models/dependencies and print JSON diagnostics")
+    parser.add_argument("--write-config", action="store_true", help="With --doctor, auto-write detected paths/models to studio_config.json")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=PORT, help="Bind port (default from studio_config.json or 8199)")
+    args = parser.parse_args()
+    if args.doctor:
+        sys.exit(run_doctor(write_config=args.write_config))
+    _ensure_comfy_ws_bridge()
+    print(f"Anime Prompt Studio v{APP_VERSION} running at http://{args.host}:{args.port}", flush=True)
+    StudioHTTPServer((args.host, args.port), Handler).serve_forever()

@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>角色预设馆 · 星映 · Konstellation Atelier</title>
+  <link rel="stylesheet" href="/static/studio.css" />
+  <style>
+    .char-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .char-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 14px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      position: relative;
+    }
+    .char-card:hover {
+      border-color: rgba(96, 165, 250, 0.55);
+      transform: translateY(-2px);
+      background: rgba(30, 41, 64, 0.85);
+    }
+    .char-card.selected {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.32), 0 8px 22px rgba(37, 99, 235, 0.18);
+      background: rgba(37, 99, 235, 0.14);
+    }
+    .char-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .char-thumb {
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      object-fit: cover;
+      object-position: top center;
+      border-radius: 9px;
+      background: #0b0f18;
+      border: 1px solid rgba(255,255,255,0.07);
+      display: block;
+    }
+    .char-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #f1f5ff;
+      line-height: 1.3;
+    }
+    .char-badge {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.55);
+    }
+    .char-badge.native {
+      border-color: rgba(52, 211, 153, 0.4);
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.12);
+    }
+    .char-badge.lora {
+      border-color: rgba(192, 132, 252, 0.45);
+      color: #d8b4fe;
+      background: rgba(168, 85, 247, 0.14);
+    }
+    .char-tags {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+    .char-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #93c5fd;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+    .cat-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .cat-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .cat-pill:hover { color: #fff; border-color: rgba(96, 165, 250, 0.5); }
+    .cat-pill.active {
+      background: rgba(59, 130, 246, 0.2);
+      border-color: var(--blue);
+      color: #fff;
+      font-weight: 600;
+    }
+    .add-panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      display: none;
+    }
+    .add-panel.open { display: block; }
+  </style>
+</head>
+<body>
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="app-shell">
+  <div id="sidebarMount"></div>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">🎭 角色预设馆</h1>
+        <div class="page-desc">内置经官方 Danbooru 校验的 NoobAI-XL 原生角色（含女角与男女同框男角预设，免 LoRA 直出）＋ 我的 OC；点选即 0 秒切换角色并同步到工作台，搭配衣柜馆服设自动注入 <code>alternate costume</code> 防串原皮</div>
+      </div>
+      <div class="row">
+        <input type="text" id="searchInput" placeholder="搜索角色名 / 英文名 / 作品 / 发色..." oninput="renderAll()" style="width:240px;padding:7px 11px;" />
+        <button class="btn btn-sm" onclick="toggleAddPanel()">＋ 添加新角色</button>
+        <a class="btn btn-primary btn-sm" href="/workbench.html">去出图工作台 →</a>
+      </div>
+    </div>
+
+    <!-- Collapsible Add / Edit Character Form -->
+    <div class="add-panel" id="addPanel">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="font-size:13.5px;font-weight:700;color:#eef3ff;" id="charFormTitle">＋ 添加自定义角色预设（支持免 LoRA 原生角色或挂专属 LoRA 的 OC）</div>
+        <button class="btn btn-sm" onclick="resetCharForm(true)">取消</button>
+      </div>
+      <div class="row" style="align-items:flex-start;gap:12px;">
+        <div style="width:132px;flex-shrink:0;">
+          <div id="charDropZone" onclick="document.getElementById('charRefFile').click()" style="border:1px dashed rgba(148,163,184,0.38);border-radius:10px;padding:8px;text-align:center;cursor:pointer;background:rgba(255,255,255,0.02);">
+            <img id="charRefThumb" style="display:none;width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:7px;margin-bottom:5px;" alt="preview" />
+            <div style="font-size:11.5px;color:#9fb0c9;" id="charRefHint">📷 拖入/选角色图<br><span style="font-size:10.5px;color:#6f809e;">自动提外貌＋存预览</span></div>
+            <input type="file" id="charRefFile" accept="image/*" style="display:none;" />
+          </div>
+          <div id="charExtractStatus" style="font-size:10.5px;color:#7dd3fc;margin-top:5px;line-height:1.4;"></div>
+        </div>
+        <div style="flex:1;min-width:240px;">
+          <div class="row" style="gap:10px;margin-bottom:8px;flex-wrap:wrap;">
+            <input type="text" id="newCharName" placeholder="角色名称，如：刻晴 (Keqing) 或 钟离 (Zhongli)" style="flex:1;min-width:180px;" />
+            <select id="newCharGender" style="width:110px;" title="选择性别（男角将自动出现在「男女」模式副角色列表中）">
+              <option value="female">♀ 女角</option>
+              <option value="male">♂ 男角</option>
+            </select>
+            <select id="newCharCat" style="width:190px;"></select>
+            <input type="text" id="newCharLora" list="localLoraList" placeholder="可选：选择或输入本机 LoRA（原生留空）" style="flex:1;min-width:210px;" />
+            <datalist id="localLoraList"></datalist>
+          </div>
+          <textarea id="newCharTags" rows="2" placeholder="Danbooru 角色头词（不含原皮衣服以便换装；拖入左侧角色图可自动提取），如：1girl, solo, keqing (genshin impact), purple hair, twintails, purple eyes" style="width:100%;margin-bottom:8px;"></textarea>
+          <div class="row" style="justify-content:space-between;">
+            <input type="text" id="newCharNeg" placeholder="可选：该角色专属附加负向词（可留空）" style="flex:1;margin-right:10px;" />
+            <button class="btn btn-primary btn-sm" id="saveCharBtn" onclick="submitNewChar()">💾 保存并立即生效</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Category filter pills -->
+    <div class="cat-bar" id="catBar"></div>
+
+    <!-- Character sections -->
+    <div id="charContainer"></div>
+  </main>
+</div>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+renderSidebar('characters');
+
+let coreChars = [];
+let presetLib = { categories: [] };
+let activeCat = 'ALL';
+let editingCharId = '';
+let charPreviewB64 = '';
+
+function toggleAddPanel() {
+  const p = document.getElementById('addPanel');
+  if (p.classList.contains('open')) { resetCharForm(true); }
+  else { p.classList.add('open'); }
+}
+
+function resetCharForm(closePanel) {
+  editingCharId = '';
+  charPreviewB64 = '';
+  document.getElementById('charFormTitle').textContent = '＋ 添加自定义角色预设（支持免 LoRA 原生角色或挂专属 LoRA 的 OC）';
+  document.getElementById('saveCharBtn').textContent = '💾 保存并立即生效';
+  document.getElementById('newCharName').value = '';
+  document.getElementById('newCharTags').value = '';
+  document.getElementById('newCharLora').value = '';
+  document.getElementById('newCharNeg').value = '';
+  document.getElementById('charExtractStatus').textContent = '';
+  const th = document.getElementById('charRefThumb');
+  th.style.display = 'none';
+  th.src = '';
+  document.getElementById('charRefHint').innerHTML = '📷 拖入/选角色图<br><span style="font-size:10.5px;color:#6f809e;">自动提外貌＋存预览</span>';
+  if (closePanel) document.getElementById('addPanel').classList.remove('open');
+}
+
+async function handleCharRefFile(file) {
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = async (ev) => {
+    charPreviewB64 = ev.target.result || '';
+    const th = document.getElementById('charRefThumb');
+    th.src = charPreviewB64;
+    th.style.display = 'block';
+    document.getElementById('charRefHint').textContent = '点击更换预览图';
+    const st = document.getElementById('charExtractStatus');
+    st.textContent = '⏳ 正在用 Camie v2 提取纯外貌特征...';
+    try {
+      const res = await fetch('/api/char_presets/extract_appearance', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_b64: charPreviewB64 }),
+      });
+      const d = await res.json();
+      if (d.error) throw new Error(d.error);
+      if (d.tags) document.getElementById('newCharTags').value = d.tags;
+      if (d.gender && document.getElementById('newCharGender')) {
+        document.getElementById('newCharGender').value = d.gender;
+      }
+      st.textContent = '✅ 已提取纯外貌特征（已自动剔除服装与背景）';
+    } catch (err) {
+      st.textContent = '预览图已载入（未运行反推：' + (err.message || err) + '）';
+    }
+  };
+  r.readAsDataURL(file);
+}
+
+(function initCharRefUpload() {
+  const inp = document.getElementById('charRefFile');
+  const dz = document.getElementById('charDropZone');
+  if (inp) {
+    inp.addEventListener('change', () => {
+      const f = inp.files && inp.files[0];
+      inp.value = '';
+      if (f) handleCharRefFile(f);
+    });
+  }
+  if (dz) {
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.style.borderColor = 'rgba(96,165,250,0.75)'; });
+    dz.addEventListener('dragleave', () => { dz.style.borderColor = 'rgba(148,163,184,0.38)'; });
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.style.borderColor = 'rgba(148,163,184,0.38)';
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleCharRefFile(f);
+    });
+  }
+})();
+
+async function loadLocalLoras() {
+  try {
+    const r = await fetch('/api/loras', { cache: 'no-store' });
+    const d = await r.json();
+    const dl = document.getElementById('localLoraList');
+    if (dl && Array.isArray(d.loras)) {
+      dl.innerHTML = d.loras.map(l => `<option value="${escapeHtml(l)}"></option>`).join('');
+    }
+  } catch (e) {}
+}
+
+async function loadData() {
+  await StudioStore.ready;
+  loadLocalLoras();
+  const r = await fetch('/api/char_presets', { cache: 'no-store' });
+  const d = await r.json();
+  coreChars = d.core_characters || [];
+  presetLib = d.lib || { categories: [] };
+  populateCatSelect();
+  renderCatBar();
+  renderAll();
+}
+
+function populateCatSelect() {
+  const sel = document.getElementById('newCharCat');
+  if (!sel) return;
+  const cats = (presetLib.categories || []).filter(c => StudioStore.matchesContentFilter(!!c.nsfw));
+  sel.innerHTML = cats.map(c => `<option value="${c.id}" ${c.id === '07_自定义收藏角色' ? 'selected' : ''}>${c.name}</option>`).join('');
+}
+
+function renderCatBar() {
+  const bar = document.getElementById('catBar');
+  const visCats = (presetLib.categories || []).map(c => {
+    const visItems = (c.items || []).filter(it => StudioStore.matchesContentFilter(typeof it.nsfw === 'boolean' ? it.nsfw : !!c.nsfw));
+    return { ...c, items: visItems };
+  }).filter(c => StudioStore.matchesContentFilter(!!c.nsfw) && c.items.length > 0);
+  if (activeCat !== 'ALL' && activeCat !== 'CORE' && !visCats.some(c => c.id === activeCat)) {
+    activeCat = 'ALL';
+  }
+  const totalPreset = visCats.reduce((s, c) => s + c.items.length, 0);
+  const pills = [
+    { id: 'ALL', label: `全部 (${coreChars.length + totalPreset})` },
+    { id: 'CORE', label: `⭐ 核心模式 / 我的 OC (${coreChars.length})` },
+  ];
+  visCats.forEach(c => {
+    pills.push({ id: c.id, label: `${c.name} (${c.items.length})` });
+  });
+  bar.innerHTML = pills.map(p =>
+    `<button class="cat-pill ${activeCat === p.id ? 'active' : ''}" onclick="setCat('${p.id}')">${p.label}</button>`
+  ).join('');
+}
+
+function setCat(cid) {
+  activeCat = cid;
+  renderCatBar();
+  renderAll();
+}
+
+function matchQuery(q, ...fields) {
+  if (!q) return true;
+  const s = fields.join(' ').toLowerCase();
+  return q.split(/\s+/).every(tok => s.includes(tok));
+}
+
+function renderAll() {
+  const host = document.getElementById('charContainer');
+  const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+  const curMode = StudioStore.get().charMode;
+  let html = '';
+
+  // 1. Core Modes / User OCs
+  if (activeCat === 'ALL' || activeCat === 'CORE') {
+    const filtered = coreChars.filter(c => matchQuery(q, c.id, c.label, c.short_label, c.header, c.lora_name));
+    if (filtered.length) {
+      html += `<h2 style="font-size:15px;margin:6px 0 10px;color:#e2e8f0;">⭐ 核心模式与专属 OC</h2>`;
+      html += `<div class="char-grid">` + filtered.map(c => {
+        const isSel = curMode === c.id;
+        const badge = c.lora_name
+          ? `<span class="char-badge lora">✨ 专属 LoRA</span>`
+          : `<span class="char-badge native">🌐 免 LoRA</span>`;
+        const tagsPreview = c.header || (c.id === 'scenery' ? '纯场景/光影模式，不注入角色词' : '通用自由输入模式，不挂角色 LoRA');
+        const thumbHtml = c.preview ? `<img class="char-thumb" loading="lazy" src="${c.preview}" alt="${escapeHtml(c.label || c.id)}" onerror="this.style.display='none'" />` : '';
+        return `
+          <div class="char-card ${isSel ? 'selected' : ''}" onclick="selectCharacter('${c.id}', '${(c.label || c.id).replace(/'/g, "\\'")}')">
+            ${thumbHtml}
+            <div class="char-card-head">
+              <div class="char-name">${c.label || c.id}</div>
+              ${badge}
+            </div>
+            <div class="char-tags" title="${tagsPreview.replace(/"/g, '&quot;')}">${tagsPreview}</div>
+            <div class="char-foot">
+              <span>${isSel ? '✅ 当前已装配' : '点击设为当前角色'}</span>
+              <span>${c.lora_name ? 'LoRA 已绑定' : '原生底模'}</span>
+            </div>
+          </div>`;
+      }).join('') + `</div>`;
+    }
+  }
+
+  // 2. Preset Library Categories
+  (presetLib.categories || []).forEach(cat => {
+    if (!StudioStore.matchesContentFilter(!!cat.nsfw)) return;
+    if (activeCat !== 'ALL' && activeCat !== cat.id) return;
+    const items = (cat.items || []).filter(it => {
+      const isNsfw = (typeof it.nsfw === 'boolean') ? it.nsfw : !!cat.nsfw;
+      if (!StudioStore.matchesContentFilter(isNsfw)) return false;
+      return matchQuery(q, it.id, it.name, it.tags, cat.name);
+    });
+    if (!items.length) return;
+    html += `<h2 style="font-size:15px;margin:10px 0 10px;color:#e2e8f0;">${cat.name} <span style="font-size:12px;color:var(--muted);font-weight:400;">(${items.length})</span></h2>`;
+    html += `<div class="char-grid">` + items.map(it => {
+      const isSel = curMode === it.id;
+      const g = inferCharGender({ ...it, gender: it.gender || cat.gender });
+      const genderBadge = g === 'male'
+        ? `<span class="char-badge" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;background:rgba(14,165,233,0.14);">♂ 男角</span>`
+        : '';
+      const badge = it.lora_name
+        ? `<span class="char-badge lora">✨ ${it.lora_name.slice(0, 18)}</span>`
+        : `<span class="char-badge native">🎨 原生免 LoRA</span>`;
+      const thumbHtml = it.preview ? `<img class="char-thumb" loading="lazy" src="${it.preview}?v=2" alt="${escapeHtml(it.name || it.id)}" onerror="this.style.display='none'" />` : '';
+      const isCustom = !it._pack_id && !cat._pack_id && (it.source === 'custom' || cat.id === '07_自定义收藏角色');
+      const customBtns = isCustom
+        ? `<span style="display:inline-flex;gap:5px;"><button type="button" class="btn btn-sm" style="padding:1px 7px;font-size:11px;" onclick="event.stopPropagation();editCustomChar('${escapeHtml(it.id)}','${escapeHtml(cat.id)}')">✏️</button><button type="button" class="btn btn-sm" style="padding:1px 7px;font-size:11px;color:#fda4af;" onclick="event.stopPropagation();deleteCustomChar('${escapeHtml(it.id)}','${escapeHtml(it.name || it.id)}')">🗑️</button></span>`
+        : `<span style="color:var(--muted);">换装自动防串原皮</span>`;
+      return `
+        <div class="char-card ${isSel ? 'selected' : ''}" onclick="selectCharacter('${it.id}', '${(it.name || it.id).replace(/'/g, "\\'")}')">
+          ${thumbHtml}
+          <div class="char-card-head">
+            <div class="char-name">${g === 'male' ? '🧑' : '🎭'} ${it.name}</div>
+            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">${genderBadge}${badge}</div>
+          </div>
+          <div class="char-tags" title="${(it.tags || '').replace(/"/g, '&quot;')}">${it.tags || ''}</div>
+          <div class="char-foot">
+            <span>${isSel ? '✅ 当前已装配' : '点击 0 秒切换'}</span>
+            ${customBtns}
+          </div>
+        </div>`;
+    }).join('') + `</div>`;
+  });
+
+  if (!html) {
+    html = `<div class="card" style="text-align:center;color:var(--muted);padding:32px;">没有匹配的角色，可点击右上角「＋ 添加新角色」收录</div>`;
+  }
+  host.innerHTML = html;
+}
+
+async function selectCharacter(cid, label) {
+  StudioStore.set({ charMode: cid });
+  renderAll();
+  const updated = await StudioStore.autoSyncPrompt({ swapClothes: false });
+  if (updated) {
+    showToast(`⚡ 已切换角色为 ${label}，并自动同步更新工作台提示词！`);
+  } else {
+    showToast(`✅ 已选中角色：${label}（去工作台即可直接出图）`);
+  }
+}
+
+function editCustomChar(itemId, catId) {
+  let found = null;
+  for (const c of (presetLib.categories || [])) {
+    for (const it of (c.items || [])) {
+      if (it.id === itemId) { found = it; break; }
+    }
+    if (found) break;
+  }
+  if (!found) return;
+  editingCharId = found.id;
+  charPreviewB64 = '';
+  document.getElementById('charFormTitle').textContent = '✏️ 编辑自定义角色：' + (found.name || found.id);
+  document.getElementById('saveCharBtn').textContent = '💾 保存修改';
+  document.getElementById('newCharName').value = found.name || '';
+  document.getElementById('newCharGender').value = found.gender === 'male' ? 'male' : 'female';
+  document.getElementById('newCharCat').value = catId || '07_自定义收藏角色';
+  document.getElementById('newCharLora').value = found.lora_name || '';
+  document.getElementById('newCharTags').value = found.tags || '';
+  document.getElementById('newCharNeg').value = found.extra_neg || '';
+  document.getElementById('charExtractStatus').textContent = '';
+  const th = document.getElementById('charRefThumb');
+  if (found.preview) {
+    th.src = found.preview + '?v=' + Date.now();
+    th.style.display = 'block';
+    document.getElementById('charRefHint').textContent = '点击更换预览图';
+  } else {
+    th.style.display = 'none';
+  }
+  document.getElementById('addPanel').classList.add('open');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function deleteCustomChar(itemId, label) {
+  if (!confirm(`确定删除自定义角色「${label}」吗？`)) return;
+  const r = await fetch('/api/char_presets/delete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: itemId }),
+  });
+  const d = await r.json();
+  if (d.error) { showToast('❌ 删除失败：' + d.error); return; }
+  await StudioStore.syncFromServer();
+  await loadData();
+window.onContentFilterChanged = () => { populateCatSelect(); renderCatBar(); renderAll(); };
+  showToast(`🗑️ 已删除自定义角色「${label}」`);
+}
+
+async function submitNewChar() {
+  const name = document.getElementById('newCharName').value.trim();
+  const gender = document.getElementById('newCharGender')?.value || '';
+  const cat_id = document.getElementById('newCharCat').value;
+  const tags = document.getElementById('newCharTags').value.trim();
+  const lora_name = document.getElementById('newCharLora').value.trim();
+  const extra_neg = document.getElementById('newCharNeg').value.trim();
+  if (!name || !tags) {
+    showToast('⚠️ 请填写角色名称和 Danbooru 提示词');
+    return;
+  }
+  const isEdit = !!editingCharId;
+  const url = isEdit ? '/api/char_presets/update' : '/api/char_presets/add';
+  const payload = isEdit
+    ? { id: editingCharId, cat_id, name, tags, lora_name, extra_neg, gender, preview_b64: charPreviewB64 }
+    : { cat_id, name, tags, lora_name, extra_neg, gender, preview_b64: charPreviewB64 };
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const d = await r.json();
+  if (d.error) {
+    showToast('❌ 保存失败：' + d.error);
+    return;
+  }
+  resetCharForm(true);
+  await StudioStore.syncFromServer();
+  await loadData();
+window.onContentFilterChanged = () => { populateCatSelect(); renderCatBar(); renderAll(); };
+  if (d.item && d.item.id) {
+    selectCharacter(d.item.id, d.item.name);
+  }
+}
+
+loadData();
+window.onContentFilterChanged = () => { populateCatSelect(); renderCatBar(); renderAll(); };
+</script>
+</body>
+</html>

@@ -1,0 +1,1955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>积木调配台 · 星映 · Konstellation Atelier</title>
+  <link rel="stylesheet" href="/static/studio.css" />
+  <link rel="stylesheet" href="/static/workbench_v2.css" />
+  <style>
+    :root {
+      --bk-snippet: #e5c687;
+      --bk-char: #8b5cf6;
+      --bk-outfit: #3b82f6;
+      --bk-acc: #ec4899;
+      --bk-expr: #f59e0b;
+      --bk-pose: #10b981;
+      --bk-scene: #06b6d4;
+      --bk-style: #f97316;
+      --bk-custom: #94a3b8;
+    }
+    .sc-workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(256px, 336px) minmax(300px, 1fr) minmax(260px, 340px);
+      min-height: 0;
+      overflow: hidden;
+      background: #090d16;
+    }
+    .sc-topbar-title { font-size: 14.5px; font-weight: 800; color: #eef3ff; white-space: nowrap; flex-shrink: 0; }
+    .sc-topbar-sub { font-size: 11.5px; color: #8fa0be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    @media (max-width: 1380px) { .sc-topbar-sub { display: none; } }
+    /* Left Palette: Scratch Color Rail + Block Drawer */
+    .sc-palette {
+      display: flex;
+      min-height: 0;
+      border-right: 1px solid rgba(255,255,255,0.08);
+      background: #0d1220;
+    }
+    .sc-cat-rail {
+      width: 66px;
+      flex-shrink: 0;
+      border-right: 1px solid rgba(255,255,255,0.07);
+      padding: 8px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+      background: #0a0e19;
+    }
+    .sc-cat-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 3px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #93a4c2;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .sc-cat-btn:hover { background: rgba(255,255,255,0.05); color: #eef3ff; }
+    .sc-cat-btn.active {
+      background: rgba(124,108,240,0.16);
+      border-color: rgba(124,108,240,0.45);
+      color: #fff;
+    }
+    .sc-cat-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(0,0,0,0.45);
+      border: 2px solid rgba(255,255,255,0.28);
+    }
+    .sc-pal-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .sc-pal-head {
+      padding: 10px 10px 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .sc-pal-list {
+      flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior: contain;
+      padding: 8px 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .sc-pal-sec {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #8295b5;
+      letter-spacing: .3px;
+      margin: 6px 0 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    /* Mini Scratch Palette Block */
+    .sc-pblock {
+      position: relative;
+      padding: 8px 10px 8px 13px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: #131a2c;
+      cursor: grab;
+      flex-shrink: 0;
+      transition: transform .12s, border-color .15s, background .15s;
+      user-select: none;
+    }
+    .sc-pblock::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 5px;
+      border-radius: 10px 0 0 10px;
+      background: var(--bk-c, #8b5cf6);
+    }
+    .sc-pblock:hover {
+      border-color: var(--bk-c, #8b5cf6);
+      background: #182138;
+      transform: translateX(2px);
+    }
+    .sc-pblock:active { cursor: grabbing; }
+    .sc-pblock-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .sc-pblock-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: #edf2ff;
+      line-height: 1.3;
+    }
+    .sc-pblock-tags {
+      font-size: 10.5px;
+      color: #8194b4;
+      margin-top: 3px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sc-pblock-acts {
+      display: flex;
+      gap: 4px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+    .sc-mini-btn {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: #d6e2f5;
+      cursor: pointer;
+    }
+    .sc-mini-btn:hover { background: rgba(124,108,240,0.28); border-color: rgba(124,108,240,0.55); color: #fff; }
+    .sc-mini-btn.gold { border-color: rgba(229,198,135,0.4); color: #f3d796; background: rgba(229,198,135,0.10); }
+    .sc-mini-btn.danger { color: #fca5a5; border-color: rgba(248,113,113,0.3); }
+
+    /* Center Canvas: Scratch Interlocking Puzzle Stack */
+    .sc-canvas-col {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      min-width: 0;
+      background:
+        radial-gradient(circle at 1px 1px, rgba(148,163,184,0.11) 1px, transparent 0);
+      background-size: 20px 20px;
+      background-color: #0a0f1a;
+    }
+    .sc-canvas-bar {
+      padding: 8px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      background: rgba(13,18,32,0.92);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sc-snippet-saver {
+      margin: 10px 16px 0;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(229,198,135,0.09);
+      border: 1px solid rgba(229,198,135,0.35);
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sc-snippet-saver.open { display: flex; }
+    .sc-canvas-scroll {
+      flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior: contain;
+      padding: 16px 20px 60px;
+    }
+    .sc-stack {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    /* Scratch Hat Block (Clean Start Cap, no protruding clip tabs) */
+    .sc-hat {
+      position: relative;
+      padding: 11px 16px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #3b32b3, #6d28d9);
+      border: 1px solid rgba(196,181,253,0.42);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 6px 18px rgba(67,56,202,0.28);
+      margin-bottom: 2px;
+      flex-shrink: 0;
+    }
+    .sc-hat-ico {
+      width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
+      background: rgba(255,255,255,0.16);
+      border: 1px solid rgba(255,255,255,0.22);
+      display: inline-flex; align-items: center; justify-content: center;
+      color: #fff;
+    }
+    .sc-hat-ico svg { width: 15px; height: 15px; }
+    /* Interlocking Scratch Block on Canvas */
+    .sc-dropzone {
+      height: 8px;
+      border-radius: 6px;
+      transition: all .12s;
+      margin: 1px 0;
+      flex-shrink: 0;
+    }
+    .sc-dropzone.over {
+      height: 16px;
+      background: rgba(124,108,240,0.35);
+      border: 1px dashed #a78bfa;
+      margin: 4px 0;
+    }
+    .sc-block {
+      position: relative;
+      border-radius: 11px;
+      border: 1px solid rgba(255,255,255,0.11);
+      border-left: 5px solid var(--bk-c, #8b5cf6);
+      background: linear-gradient(180deg, #161f35 0%, #111829 100%);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.30);
+      flex-shrink: 0;
+      transition: opacity .15s, border-color .15s, box-shadow .15s, transform .12s;
+    }
+    .sc-block:hover {
+      border-color: rgba(255,255,255,0.20);
+      border-left-color: var(--bk-c, #8b5cf6);
+    }
+    .sc-block.disabled {
+      opacity: 0.44;
+      filter: grayscale(0.5);
+    }
+    .sc-block.selected {
+      box-shadow: 0 0 0 2px #e5c687, 0 6px 18px rgba(229,198,135,0.22);
+    }
+    .sc-block.dragging {
+      opacity: 0.55;
+      transform: scale(0.99);
+    }
+    .sc-block.flash {
+      box-shadow: 0 0 0 2px var(--bk-c, #a78bfa), 0 0 20px rgba(167,139,250,0.35);
+    }
+    .sc-block-head {
+      padding: 9px 11px 6px 12px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .sc-drag-grip {
+      cursor: grab;
+      color: #6f82a4;
+      font-size: 14px;
+      padding: 0 2px;
+      user-select: none;
+    }
+    .sc-drag-grip:active { cursor: grabbing; }
+    .sc-drag-grip:hover { color: #cbd5e1; }
+    .sc-kind-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.08);
+      color: var(--bk-c, #c4b5fd);
+      border: 1px solid rgba(255,255,255,0.12);
+      flex-shrink: 0;
+      cursor: grab;
+      user-select: none;
+    }
+    .sc-block-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f1f5ff;
+      flex: 1;
+      min-width: 110px;
+      cursor: grab;
+      user-select: none;
+    }
+    .sc-weight-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(0,0,0,0.26);
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .sc-weight-box input[type="range"] {
+      width: 62px;
+      height: 4px;
+      accent-color: var(--bk-c, #a78bfa);
+      cursor: pointer;
+    }
+    .sc-weight-val {
+      font-size: 10.5px;
+      font-family: monospace;
+      color: #dbe7ff;
+      min-width: 34px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .sc-block-ctrls {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .sc-ic-btn {
+      width: 25px;
+      height: 25px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.09);
+      background: rgba(255,255,255,0.04);
+      color: #9eb0cf;
+      font-size: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .12s, color .12s, border-color .12s;
+    }
+    .sc-ic-btn svg { width: 13.5px; height: 13.5px; stroke-width: 2; }
+    .sc-ic-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .sc-ic-btn:hover:not(:disabled) { background: rgba(255,255,255,0.12); color: #fff; border-color: rgba(255,255,255,0.18); }
+    .sc-ic-btn.is-off { color: #f87171; border-color: rgba(248,113,113,0.32); background: rgba(239,68,68,0.10); }
+    .sc-ic-btn.del:hover { background: rgba(239,68,68,0.22); color: #fca5a5; border-color: rgba(239,68,68,0.45); }
+    .sc-block-body {
+      padding: 0 12px 10px 36px;
+    }
+    .sc-chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .sc-chip {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(15,23,42,0.85);
+      border: 1px solid rgba(255,255,255,0.09);
+      color: #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .sc-chip .x {
+      color: #64748b;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .sc-chip .x:hover { color: #f87171; }
+    .sc-edit-area {
+      width: 100%;
+      margin-top: 6px;
+      min-height: 54px;
+      background: #080c15;
+      color: #e2e8f0;
+      border: 1px solid rgba(124,108,240,0.45);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 11.5px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      resize: vertical;
+    }
+    /* Composite Group (C-block) */
+    .sc-group-children {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-left: 3px solid rgba(229,198,135,0.55);
+      background: rgba(8,12,21,0.55);
+      border-radius: 0 8px 8px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .sc-group-child {
+      font-size: 11px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .sc-empty {
+      margin-top: 14px;
+      padding: 36px 20px;
+      border: 2px dashed rgba(148,163,184,0.22);
+      border-radius: 16px;
+      text-align: center;
+      color: #7d8da8;
+      font-size: 13px;
+      line-height: 1.8;
+    }
+
+    /* Right Output Panel */
+    .sc-out-col {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-left: 1px solid rgba(255,255,255,0.08);
+      background: #0d1220;
+    }
+    .sc-out-scroll {
+      flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior: contain;
+      padding: 12px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sc-sec-card {
+      background: #111829;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 10px 12px;
+      flex-shrink: 0;
+    }
+    .sc-sec-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sc-color-preview {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      max-height: 190px;
+      overflow-y: auto;
+      padding: 6px;
+      border-radius: 8px;
+      background: #090d16;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .sc-prev-seg {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.09);
+      cursor: pointer;
+      line-height: 1.4;
+    }
+    .sc-token-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.08);
+      overflow: hidden;
+      margin-top: 5px;
+    }
+    .sc-token-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10b981, #f59e0b, #ef4444);
+      transition: width .2s;
+    }
+    .sc-out-ta {
+      width: 100%;
+      min-height: 150px;
+      background: #080c15;
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 9px;
+      color: #e6eefc;
+      padding: 9px 10px;
+      font-size: 11.5px;
+      line-height: 1.55;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      resize: vertical;
+    }
+    .sc-opt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #b8c6e0;
+      padding: 4px 0;
+    }
+    .sc-out-foot {
+      padding: 10px 14px 12px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      background: #0b101d;
+    }
+  </style>
+</head>
+<body class="wb2-body">
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="wb2-shell">
+  <!-- Unified Left Icon Rail (Hover floats open with unified text preview) -->
+  <nav class="wb2-rail" aria-label="主导航">
+    <a class="wb2-rail-brand" href="/index.html" aria-label="工作室总览">
+      <span class="wb2-rail-brand-ico" style="background:none;border:none;box-shadow:none;padding:0;"><img src="/static/brand/xingying_logo_v2_badge.svg" alt="星映" style="width:100%;height:100%;display:block;border-radius:50%;" /></span>
+      <span class="wb2-rail-brand-meta">
+        <span class="wb2-rail-brand-t">星映 · Konstellation Atelier</span>
+        <span class="wb2-rail-brand-s">No.8199 · ComfyUI Darkroom</span>
+      </span>
+    </a>
+    <a class="wb2-rail-item" href="/index.html" aria-label="工作室总览">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg></span>
+      <span class="wb2-rail-lbl">工作室总览</span>
+    </a>
+    <a class="wb2-rail-item" href="/workbench.html" aria-label="出图工作台">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M3 15h6"/></svg></span>
+      <span class="wb2-rail-lbl">出图工作台</span>
+      <span class="wb2-rail-badge">核心</span>
+    </a>
+    <a class="wb2-rail-item active" href="/composer.html" onclick="event.preventDefault();" aria-label="积木调配台">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 7a2 2 0 0 1 2-2h3a2 2 0 1 1 4 0h3a2 2 0 0 1 2 2v3a2 2 0 1 1 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 1 0 0-4V7z"/></svg></span>
+      <span class="wb2-rail-lbl">积木调配台</span>
+      <span class="wb2-rail-badge">Scratch</span>
+    </a>
+    <a class="wb2-rail-item" href="/gallery.html" aria-label="历史出图画廊">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg></span>
+      <span class="wb2-rail-lbl">历史出图画廊</span>
+    </a>
+    <div class="wb2-rail-sep"><span class="wb2-rail-sec-lbl">资产库</span></div>
+    <a class="wb2-rail-item" href="/assets/characters.html" aria-label="角色预设馆">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg></span>
+      <span class="wb2-rail-lbl">角色预设馆</span>
+      <span class="wb2-rail-badge" data-nav-cnt="characters">-</span>
+    </a>
+    <a class="wb2-rail-item" href="/assets/wardrobe.html" aria-label="服设衣柜馆">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 4l3 2 3-2 5 3-2 4-2-1v10H8V10l-2 1-2-4 5-3z"/></svg></span>
+      <span class="wb2-rail-lbl">服设衣柜馆</span>
+      <span class="wb2-rail-badge" data-nav-cnt="wardrobe">-</span>
+    </a>
+    <a class="wb2-rail-item" href="/assets/poses.html" aria-label="姿势与骨架库">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="5" r="2"/><path d="M12 7v6l-4 7M12 13l4 7M7 10l5 1 5-1"/></svg></span>
+      <span class="wb2-rail-lbl">姿势与骨架库</span>
+      <span class="wb2-rail-badge" data-nav-cnt="poses">-</span>
+    </a>
+    <a class="wb2-rail-item" href="/assets/styles.html" aria-label="画风与配方馆">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1"/><circle cx="13" cy="8" r="1"/><circle cx="16" cy="11" r="1"/><path d="M14.5 16a2.5 2.5 0 0 1 0-5h4.5"/></svg></span>
+      <span class="wb2-rail-lbl">画风与配方馆</span>
+      <span class="wb2-rail-badge" data-nav-cnt="styles">-</span>
+    </a>
+    <div class="wb2-rail-bottom">
+      <button class="wb2-rail-item" id="btnPrivacyBlur" onclick="togglePrivacyBlur()" aria-label="老板键防社死毛玻璃 (Alt+B)">
+        <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></span>
+        <span class="wb2-rail-lbl">老板键防社死</span>
+        <span class="wb2-rail-badge">Alt+B</span>
+      </button>
+    </div>
+  </nav>
+
+  <div class="wb2-main">
+    <!-- Top Studio Header -->
+    <header class="wb2-topbar">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;overflow:hidden;">
+        <span class="sc-topbar-title">🧩 积木调配台</span>
+        <span class="sc-topbar-sub">Scratch 式可视化提示词拼接 · 单块调权 · 自由打包自制小预设</span>
+      </div>
+      <div class="wb2-top-actions">
+        <div class="wb2-cf-seg" id="scContentFilterSeg">
+          <button class="wb2-cf-btn" data-cf="sfw" onclick="setScFilter('sfw')">安全</button>
+          <button class="wb2-cf-btn active" data-cf="all" onclick="setScFilter('all')">全显</button>
+          <button class="wb2-cf-btn" data-cf="nsfw" onclick="setScFilter('nsfw')">NSFW</button>
+        </div>
+        <button class="wb2-icon-btn active" id="scAutoSyncBtn" onclick="toggleComposerAutoSync()" title="开启后：打开积木台自动同步主出图当前装配，且在积木台调权/增删/排序后实时同步回主出图提示词">🔗 实时同步主出图</button>
+        <button class="wb2-icon-btn" onclick="importFromWorkbench(true)" title="强制按主出图工作台当前选中的角色/服装/配饰/姿势/场景/画风重新同步（重置自定义权重）">🔄 重新拉取</button>
+        <button class="wb2-icon-btn" onclick="parseWorkbenchPrompt()" title="把工作台当前的英文提示词自动拆分成彩色积木块">📄 拆解提示词</button>
+        <button class="btn btn-primary btn-sm" onclick="pushToWorkbench(true)">🚀 回工作台生图</button>
+      </div>
+    </header>
+
+    <!-- 3-Column Scratch Studio -->
+    <div class="sc-workspace">
+      <!-- COL 1: Scratch Palette -->
+      <aside class="sc-palette">
+        <div class="sc-cat-rail" id="scCatRail"></div>
+        <div class="sc-pal-body">
+          <div class="sc-pal-head">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <span id="scPalTitle" style="font-size:12.5px;font-weight:700;color:#eef3ff;">⭐ 自制小预设</span>
+              <span id="scPalCount" style="font-size:10.5px;color:#7e90ae;">0 项</span>
+            </div>
+            <input type="text" id="scPalSearch" class="wb2-search" style="height:28px;font-size:11.5px;" placeholder="搜索积木名或英文词条（全局搜索）..." oninput="renderPalette()" />
+          </div>
+          <div class="sc-pal-list" id="scPalList">
+            <div style="color:#7d8da8;font-size:12px;padding:10px;">加载资产库中...</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- COL 2: Scratch Interlocking Workspace -->
+      <section class="sc-canvas-col">
+        <div class="sc-canvas-bar">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="toggleSelectAllBlocks()">☑ 全选/取消</button>
+            <button class="btn btn-gold btn-sm" id="btnOpenSnippetSaver" onclick="toggleSnippetSaver()">⭐ 存为自制小预设</button>
+            <button class="btn btn-sm" onclick="autoSortBlocks()" title="按 NoobAI-XL / CLIP 最佳顺序自动排列：角色→服装→配饰→表情→姿势→场景→画风">↕ 黄金顺序整理</button>
+            <button class="btn btn-sm" onclick="addBlankBlock()">+ 自定义词块</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span id="scCanvasStats" style="font-size:11px;color:#8ea0be;">0 块积木</span>
+            <button class="btn btn-sm" style="color:#fca5a5;" onclick="clearCanvas()">清空画布</button>
+          </div>
+        </div>
+
+        <!-- Inline Mini-Preset Creator -->
+        <div class="sc-snippet-saver" id="scSnippetSaver">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;font-weight:700;color:#f3d796;" id="scSnipTitle">⭐ 将选中积木打包为可复用小预设</span>
+            <button class="sc-mini-btn" onclick="toggleSnippetSaver(false)">收起</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <input type="text" id="scSnipName" class="wb2-search" style="flex:1;min-width:180px;height:30px;" placeholder="小预设名称（如：掐脖+踮脚 / 黑丝+淫纹+迷离表情）..." />
+            <select id="scSnipGroup" class="wb2-select" style="height:30px;width:118px;">
+              <option value="姿势+手势">姿势+手势</option>
+              <option value="配饰+表情">配饰+表情</option>
+              <option value="配饰组合">配饰组合</option>
+              <option value="场景+光影">场景+光影</option>
+              <option value="角色+服设">角色+服设</option>
+              <option value="自由组合">自由组合</option>
+            </select>
+            <label id="scSnipNsfwWrap" style="display:none;align-items:center;gap:4px;font-size:11.5px;color:#fda4af;cursor:pointer;">
+              <input type="checkbox" id="scSnipNsfw" /> NSFW
+            </label>
+            <button class="btn btn-gold btn-sm" onclick="saveSelectedAsSnippet()">保存小预设</button>
+          </div>
+          <div style="font-size:10.5px;color:#c8b68c;">💡 提示：勾选任意 1~N 块积木（若未勾选则默认打包当前画布全部已启用积木），保存后会永久出现在左侧「⭐ 小预设」里，以后随时可散开或整组拖入！</div>
+        </div>
+
+        <div class="sc-canvas-scroll" id="scCanvasScroll">
+          <div class="sc-stack" id="scStack"></div>
+        </div>
+      </section>
+
+      <!-- COL 3: Live Assembled Prompt & Sync -->
+      <aside class="sc-out-col">
+        <div class="sc-out-scroll">
+          <div class="sc-sec-card">
+            <div class="sc-sec-title">
+              <span>🌈 实时彩色拼接预览</span>
+              <span id="scTokenBadge" style="font-size:10.5px;color:#34d399;font-family:monospace;">0 tokens</span>
+            </div>
+            <div class="sc-color-preview" id="scColorPreview"></div>
+            <div class="sc-token-bar"><div class="sc-token-fill" id="scTokenFill" style="width:0%;"></div></div>
+            <div id="scTokenHint" style="font-size:10.5px;color:#7e90ae;margin-top:4px;">拖入或点击左侧积木开始拼接</div>
+          </div>
+
+          <div class="sc-sec-card">
+            <div class="sc-sec-title">
+              <span>📝 完整英文提示词</span>
+              <button class="sc-mini-btn" onclick="copyAssembledPrompt()">📋 复制</button>
+            </div>
+            <textarea id="scOutPrompt" class="sc-out-ta" placeholder="拼接好的完整 Danbooru 提示词会实时显示在这里..." oninput="if(_isAutoSyncOn()) StudioStore.set({currentPrompt:this.value})"></textarea>
+          </div>
+
+          <div class="sc-sec-card">
+            <div class="sc-sec-title"><span>⚙️ 拼接规则与同步选项</span></div>
+            <label class="sc-opt-row">
+              <span>自动补品质前缀 (masterpiece, best quality...)</span>
+              <input type="checkbox" id="optQualPrefix" checked onchange="renderOutput();_syncBlocksPromptToWorkbench(false);" />
+            </label>
+            <label class="sc-opt-row">
+              <span>自动跨块去重相同词条</span>
+              <input type="checkbox" id="optDedup" checked onchange="renderOutput();_syncBlocksPromptToWorkbench(false);" />
+            </label>
+            <label class="sc-opt-row" id="scOptFutaWrap" style="display:none;">
+              <span>双人特殊扩展组合自动清洗互斥词</span>
+              <input type="checkbox" id="optFutaClean" checked onchange="renderOutput();_syncBlocksPromptToWorkbench(false);" />
+            </label>
+            <label class="sc-opt-row">
+              <span>画布含骨架块时同步开启 ControlNet 锁姿</span>
+              <input type="checkbox" id="optSyncSkel" checked />
+            </label>
+          </div>
+        </div>
+
+        <div class="sc-out-foot">
+          <button class="btn btn-primary" style="width:100%;justify-content:center;height:36px;font-weight:700;" onclick="pushToWorkbench(true)">🚀 写回工作台并跳转生图</button>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-sm" style="flex:1;justify-content:center;" onclick="pushToWorkbench(false)">⚡ 仅写回工作台</button>
+            <button class="btn btn-sm" style="flex:1;justify-content:center;" onclick="copyAssembledPrompt()">📋 复制提示词</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+const SC_KINDS = [
+  { id: "snippet", label: "小预设", full: "⭐ 自制与精选小预设", color: "#e5c687", order: 99 },
+  { id: "char",    label: "角色",   full: "🟣 角色与人数积木",   color: "#8b5cf6", order: 1 },
+  { id: "outfit",  label: "服装",   full: "🔵 主服装积木",       color: "#3b82f6", order: 2 },
+  { id: "acc",     label: "配饰",   full: "🩷 丝袜/手套/纹身/种族/玩具", color: "#ec4899", order: 3 },
+  { id: "expr",    label: "表情",   full: "🟡 表情与神态积木",   color: "#f59e0b", order: 4 },
+  { id: "pose",    label: "姿势",   full: "🟢 姿势/骨架/局部动作", color: "#10b981", order: 5 },
+  { id: "scene",   label: "场景",   full: "🩵 场景与四维光影",   color: "#06b6d4", order: 6 },
+  { id: "style",   label: "画风",   full: "🟠 画风配方积木",     color: "#f97316", order: 7 },
+  { id: "custom",  label: "自由块", full: "⚪ 自定义 / 男角效果块", color: "#94a3b8", order: 8 },
+];
+const SC_KIND_MAP = Object.fromEntries(SC_KINDS.map(k => [k.id, k]));
+
+let _palCat = "snippet";
+let _blocks = [];          // [{ uid, kind, label, tags, weight, enabled, skeleton_file, wbKey?, children? }]
+let _selectedUids = new Set();
+let _editingUid = "";
+let _dragPayload = null;   // { source: "canvas"|"palette"|"snippet", uid?, block?, snippet?, expand? }
+let _palData = { wardrobe: null, poses: null, scenes: null, styles: null };
+let _lastSyncedWbSig = "";
+let _autoPushTimer = null;
+
+function _getWorkbenchLoadoutSig(st) {
+  if (!st) return "";
+  return JSON.stringify({
+    pm: st.personMode || "solo",
+    cm: st.charMode || "",
+    scm: st.secondCharMode || "",
+    scn: (st.secondCharNote || "").trim(),
+    sw: st.selectedWardrobe || {},
+    sw2: st.secondWardrobe || {},
+    sp: st.selectedPoses || {},
+    sc: st.selectedScene || null,
+    se: st.sceneEnv || null,
+    sid: st.selectedStyleId || "",
+    stags: st.selectedStyleTags || "",
+  });
+}
+
+function _isAutoSyncOn() {
+  const st = StudioStore.get();
+  return st.composerAutoSync !== false;
+}
+
+function _syncAutoSyncBtnUI(flashText) {
+  const btn = document.getElementById("scAutoSyncBtn");
+  if (!btn) return;
+  const on = _isAutoSyncOn();
+  btn.classList.toggle("active", on);
+  btn.style.borderColor = on ? "rgba(52,211,153,0.48)" : "";
+  btn.style.color = on ? "#6ee7b7" : "";
+  btn.textContent = on ? (flashText || "🔗 已同步主出图") : "⏸ 独立编辑模式";
+}
+
+function toggleComposerAutoSync() {
+  const next = !_isAutoSyncOn();
+  StudioStore.set({ composerAutoSync: next });
+  _syncAutoSyncBtnUI();
+  if (next) {
+    const st = StudioStore.get();
+    const curSig = _getWorkbenchLoadoutSig(st);
+    if (curSig !== _lastSyncedWbSig) {
+      importFromWorkbench(false, { silent: false });
+    } else {
+      _syncBlocksPromptToWorkbench(true);
+      showToast("已开启实时同步：积木变动将自动写回主出图");
+    }
+  } else {
+    showToast("已切为独立编辑模式（可随时点「回工作台生图」手动写回）");
+  }
+}
+
+function _syncBlocksPromptToWorkbench(immediate) {
+  if (!_isAutoSyncOn()) return;
+  const doPush = () => {
+    const { fullText } = assembleFromBlocks();
+    const st = StudioStore.get();
+    const patch = {
+      composerBlocks: _blocks,
+      composerSyncedSig: _lastSyncedWbSig || _getWorkbenchLoadoutSig(st),
+    };
+    if (fullText.trim()) {
+      patch.currentPrompt = fullText;
+    }
+    StudioStore.set(patch);
+    _syncAutoSyncBtnUI("🔗 已同步主出图");
+  };
+  clearTimeout(_autoPushTimer);
+  if (immediate) doPush();
+  else _autoPushTimer = setTimeout(doPush, 110);
+}
+
+function _uid() {
+  return "blk_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+}
+
+function _kindColor(kind) {
+  if (kind === "group") return "#e5c687";
+  return (SC_KIND_MAP[kind] && SC_KIND_MAP[kind].color) || "#94a3b8";
+}
+
+function _kindLabel(kind) {
+  if (kind === "group") return "⭐ 小预设组";
+  return (SC_KIND_MAP[kind] && SC_KIND_MAP[kind].label) || "自由块";
+}
+
+function _persistBlocks(skipPromptPush) {
+  const patch = { composerBlocks: _blocks };
+  if (_lastSyncedWbSig) patch.composerSyncedSig = _lastSyncedWbSig;
+  StudioStore.set(patch);
+  if (!skipPromptPush) _syncBlocksPromptToWorkbench(false);
+}
+
+function _syncScFilterUI() {
+  const cfSeg = document.getElementById("scContentFilterSeg");
+  const snipNsfwWrap = document.getElementById("scSnipNsfwWrap");
+  const optFutaWrap = document.getElementById("scOptFutaWrap");
+  if (STUDIO_PACK_CAPS.loaded) {
+    const showExt = !!STUDIO_PACK_CAPS.enablesNsfwFilter;
+    if (cfSeg) cfSeg.style.display = showExt ? "inline-flex" : "none";
+    if (snipNsfwWrap) snipNsfwWrap.style.display = showExt ? "inline-flex" : "none";
+    if (optFutaWrap) optFutaWrap.style.display = showExt ? "flex" : "none";
+  }
+  const cf = StudioStore.getContentFilter();
+  document.querySelectorAll("#scContentFilterSeg .wb2-cf-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.cf === cf);
+  });
+}
+
+function setScFilter(cf) {
+  StudioStore.set({ contentFilter: cf });
+  _syncScFilterUI();
+  renderPalette();
+}
+
+function renderCatRail() {
+  const rail = document.getElementById("scCatRail");
+  rail.innerHTML = SC_KINDS.map(k => `
+    <button class="sc-cat-btn ${_palCat === k.id ? "active" : ""}" onclick="selectPalCat('${k.id}')" title="${escapeHtml(k.full)}">
+      <span class="sc-cat-dot" style="background:${k.color};"></span>
+      <span>${escapeHtml(k.label)}</span>
+    </button>
+  `).join("");
+}
+
+function selectPalCat(catId) {
+  _palCat = catId;
+  renderCatRail();
+  renderPalette();
+}
+
+function _buildPaletteItems(catId) {
+  const out = []; // [{ section, items: [{ kind, label, tags, nsfw, skeleton_file, badge }] }]
+  const matchCf = (nsfw) => StudioStore.matchesContentFilter(!!nsfw);
+
+  if (catId === "char") {
+    out.push({
+      section: "👥 人数与组合前缀",
+      items: [
+        { kind: "char", label: "单人女角 (1girl, solo)", tags: "1girl, solo", nsfw: false },
+        { kind: "char", label: "双女同框 (2girls)", tags: "2girls", nsfw: false },
+        { kind: "char", label: "男女同框 (1girl, 1boy)", tags: "1girl, 1boy", nsfw: false },
+        { kind: "char", label: "多人合影 (3girls, multiple girls)", tags: "3girls, multiple girls", nsfw: false },
+      ],
+    });
+    const ocItems = (CHARACTERS_LIST || [])
+      .filter(c => c.is_char_mode !== false && c.id !== "general" && c.id !== "scenery")
+      .map(c => ({
+        kind: "char",
+        label: c.label || c.id,
+        tags: String(c.header || "").split(",").map(s => s.trim()).filter(t => t && !_STUDIO_QUALITY_LOW.has(t.toLowerCase())).join(", "),
+        nsfw: false,
+      }));
+    if (ocItems.length) out.push({ section: "✨ 我的 OC 角色", items: ocItems });
+
+    const presetFemale = (PRESET_CHARACTERS_LIST || []).filter(c => inferCharGender(c) !== "male" && matchCf(!!c.nsfw)).map(c => ({
+      kind: "char",
+      label: c.label || c.id,
+      tags: String(c.header || "").split(",").map(s => s.trim()).filter(t => t && !_STUDIO_QUALITY_LOW.has(t.toLowerCase())).join(", "),
+      nsfw: !!c.nsfw,
+    }));
+    if (presetFemale.length) out.push({ section: "🎭 热门女角色预设", items: presetFemale });
+
+    const presetMale = (PRESET_CHARACTERS_LIST || []).filter(c => inferCharGender(c) === "male" && matchCf(!!c.nsfw)).map(c => ({
+      kind: "char",
+      label: c.label || c.id,
+      tags: String(c.header || "").split(",").map(s => s.trim()).filter(t => t && !_STUDIO_QUALITY_LOW.has(t.toLowerCase())).join(", "),
+      nsfw: !!c.nsfw,
+      badge: "男伴",
+    }));
+    if (presetMale.length) out.push({ section: "🧑 男伴预设角色", items: presetMale });
+    return out;
+  }
+
+  if (catId === "outfit") {
+    ((_palData.wardrobe && _palData.wardrobe.categories) || []).filter(c => !c.multi).forEach(cat => {
+      const items = (cat.items || []).filter(it => matchCf(!!(it.nsfw ?? cat.nsfw))).map(it => ({
+        kind: "outfit",
+        label: it.name,
+        tags: it.tags || "",
+        nsfw: !!(it.nsfw ?? cat.nsfw),
+      }));
+      if (items.length) out.push({ section: cat.name.replace(/^\d+[A-Za-z]?_/, ""), items });
+    });
+    return out;
+  }
+
+  if (catId === "acc") {
+    ((_palData.wardrobe && _palData.wardrobe.categories) || []).filter(c => c.multi && c.id !== "14_hand_gestures").forEach(cat => {
+      const items = (cat.items || []).filter(it => matchCf(!!(it.nsfw ?? cat.nsfw))).map(it => ({
+        kind: "acc",
+        label: it.name,
+        tags: it.tags || "",
+        nsfw: !!(it.nsfw ?? cat.nsfw),
+      }));
+      if (items.length) out.push({ section: cat.name.replace(/^\d+[A-Za-z]?_/, ""), items });
+    });
+    const spItems = (STUDIO_SPECIES_PRESETS || []).filter(x => matchCf(!!x.nsfw)).map(x => ({
+      kind: "acc", label: x.name, tags: x.tag || "", nsfw: !!x.nsfw, badge: "种族",
+    }));
+    if (spItems.length) out.push({ section: "🦊 种族与幻想特征", items: spItems });
+    const cutItems = (STUDIO_CUTOUT_PRESETS || []).filter(x => matchCf(!!x.nsfw)).map(x => ({
+      kind: "acc", label: x.name, tags: x.tag || "", nsfw: !!x.nsfw, badge: "剪裁/湿身",
+    }));
+    if (cutItems.length) out.push({ section: "💧 水渍 / 战损 / 剪裁", items: cutItems });
+    const revealItems = (STUDIO_DECO_REVEALS || []).filter(x => x.id !== "direct" && x.tag !== "__PART_CUTOUT__" && matchCf(!!x.nsfw)).map(x => ({
+      kind: "acc", label: "透衣显露 · " + x.name, tags: x.tag, nsfw: !!x.nsfw, badge: "透衣",
+    }));
+    if (revealItems.length) out.push({ section: "✨ 纹身隔衣浮现特效", items: revealItems });
+    return out;
+  }
+
+  if (catId === "expr") {
+    const presets = (STUDIO_EXPR_PRESETS || []).filter(p => matchCf(!!p.nsfw)).map(p => {
+      const built = buildStudioExprEntry(p.cfg);
+      return { kind: "expr", label: p.label, tags: built.tags, nsfw: !!p.nsfw };
+    });
+    if (presets.length) out.push({ section: "😊 常用完整表情预设", items: presets });
+    (STUDIO_EXPR_AXES || []).forEach(ax => {
+      const items = (ax.options || []).filter(o => (o.core?.length || o.extra) && matchCf(!!o.nsfw)).map(o => ({
+        kind: "expr",
+        label: o.label,
+        tags: [...(o.core || []).map(t => `(${t}:1.25)`), o.extra].filter(Boolean).join(", "),
+        nsfw: !!o.nsfw,
+      }));
+      if (items.length) out.push({ section: ax.label, items });
+    });
+    return out;
+  }
+
+  if (catId === "pose") {
+    if (matchCf(true) && typeof STUDIO_INSERTION_PRESETS !== "undefined") {
+      const insPresets = STUDIO_INSERTION_PRESETS.map(p => {
+        const built = buildStudioInsertionEntry(p.cfg);
+        return built ? { kind: "pose", label: p.label, tags: built.tags, nsfw: true, badge: "结合/剖面" } : null;
+      }).filter(Boolean);
+      if (insPresets.length) out.push({ section: "🔥 结合方式与剖面图预设（表面蹭/顶端/剖面/宫切面）", items: insPresets });
+
+      const xrayAxis = (STUDIO_INSERTION_SINGLE_AXES || []).find(a => a.key === "xray");
+      if (xrayAxis) {
+        const xrayItems = xrayAxis.options.filter(o => o.id !== "none").map(o => ({
+          kind: "pose",
+          label: o.label,
+          tags: [...(o.core || []).map(t => `(${t}:1.35)`), o.extra].filter(Boolean).join(", "),
+          nsfw: true,
+          badge: "剖面/透视",
+        }));
+        if (xrayItems.length) out.push({ section: "🔬 独立剖面图 / 宫切面 / 透视积木", items: xrayItems });
+      }
+      const stageAxis = (STUDIO_INSERTION_SINGLE_AXES || []).find(a => a.key === "stage");
+      if (stageAxis) {
+        const stageItems = stageAxis.options.filter(o => o.id !== "none").map(o => ({
+          kind: "pose",
+          label: o.label,
+          tags: [...(o.core || []).map(t => `(${t}:1.35)`), o.extra].filter(Boolean).join(", "),
+          nsfw: true,
+          badge: "结合阶段",
+        }));
+        if (stageItems.length) out.push({ section: "🔥 结合阶段单块（表面蹭/临界/顶端/深入/后入）", items: stageItems });
+      }
+    }
+    const handCat = ((_palData.wardrobe && _palData.wardrobe.categories) || []).find(c => c.id === "14_hand_gestures");
+    if (handCat) {
+      const items = (handCat.items || []).filter(it => matchCf(!!(it.nsfw ?? handCat.nsfw))).map(it => ({
+        kind: "pose", label: "✋ " + it.name, tags: it.tags || "", nsfw: !!(it.nsfw ?? handCat.nsfw), badge: "局部动作",
+      }));
+      if (items.length) out.push({ section: "✋ 手部与局部微调动作（可叠骨架）", items });
+    }
+    ((_palData.poses && _palData.poses.categories) || []).forEach(cat => {
+      const items = (cat.items || []).filter(it => matchCf(!!(it.nsfw ?? cat.nsfw))).map(it => ({
+        kind: "pose",
+        label: it.name,
+        tags: it.tags || "",
+        nsfw: !!(it.nsfw ?? cat.nsfw),
+        skeleton_file: it.skeleton_file || "",
+        badge: it.skeleton_file ? "🦴骨架" : (cat.multi ? "🎥镜头" : ""),
+      }));
+      if (items.length) out.push({ section: cat.name.replace(/^\d+[A-Za-z]?_/, ""), items });
+    });
+    return out;
+  }
+
+  if (catId === "scene") {
+    ((_palData.scenes && _palData.scenes.categories) || []).forEach(cat => {
+      const items = (cat.items || []).filter(it => matchCf(!!(it.nsfw ?? cat.nsfw))).map(it => ({
+        kind: "scene", label: it.name, tags: it.tags || "", nsfw: !!(it.nsfw ?? cat.nsfw),
+      }));
+      if (items.length) out.push({ section: cat.name.replace(/^\d+[A-Za-z]?_/, ""), items });
+    });
+    (STUDIO_SCENE_ENV_AXES || []).forEach(ax => {
+      const items = (ax.options || []).filter(o => o.tags).map(o => ({
+        kind: "scene", label: o.label, tags: o.tags, nsfw: false, badge: "环境",
+      }));
+      if (items.length) out.push({ section: "🌅 " + ax.label, items });
+    });
+    return out;
+  }
+
+  if (catId === "style") {
+    const items = ((_palData.styles && _palData.styles.styles) || [])
+      .filter(s => s.id !== "none" && s.tags && matchCf(!!s.nsfw))
+      .map(s => ({ kind: "style", label: s.name || s.id, tags: s.tags || "", nsfw: !!s.nsfw }));
+    if (items.length) out.push({ section: "🎨 画风配方积木", items });
+    return out;
+  }
+
+  if (catId === "custom") {
+    out.push({
+      section: "✏️ 快速新建积木",
+      items: [
+        { kind: "custom", label: "+ 空白手写词条积木", tags: "", nsfw: false, badge: "手写" },
+        { kind: "custom", label: "画质增强尾缀", tags: "highly detailed, sharp focus, intricate details", nsfw: false },
+      ],
+    });
+    const mfx = (STUDIO_MALE_FX_PRESETS || []).filter(p => matchCf(!!p.nsfw)).map(p => {
+      const built = buildStudioMaleFxEntry(p.cfg);
+      return built ? { kind: "custom", label: p.label, tags: built.tags, nsfw: !!p.nsfw, badge: "男角效果" } : null;
+    }).filter(Boolean);
+    if (mfx.length) out.push({ section: "🔥 男角效果快捷积木", items: mfx });
+    return out;
+  }
+
+  return out;
+}
+
+let _palItemRegistry = [];
+function _regPalItem(obj) {
+  const idx = _palItemRegistry.length;
+  _palItemRegistry.push(obj);
+  return idx;
+}
+
+function renderPalette() {
+  const host = document.getElementById("scPalList");
+  const titleEl = document.getElementById("scPalTitle");
+  const cntEl = document.getElementById("scPalCount");
+  const q = (document.getElementById("scPalSearch")?.value || "").trim().toLowerCase();
+  const st = StudioStore.get();
+  _palItemRegistry = [];
+
+  if (q) {
+    titleEl.textContent = `🔍 全局搜索: "${q}"`;
+    const htmlParts = [];
+    let total = 0;
+
+    // Search snippets first
+    const allSnips = [
+      ...(Array.isArray(st.customBlockSnippets) ? st.customBlockSnippets.map(s => ({ ...s, isCustom: true })) : []),
+      ...(typeof STUDIO_BUILTIN_BLOCK_SNIPPETS !== "undefined" ? STUDIO_BUILTIN_BLOCK_SNIPPETS.map(s => ({ ...s, isCustom: false })) : []),
+    ].filter(s => StudioStore.matchesContentFilter(!!s.nsfw) && (`${s.name} ${s.group || ""} ${(s.blocks || []).map(b => b.label + " " + b.tags).join(" ")}`).toLowerCase().includes(q));
+    if (allSnips.length) {
+      total += allSnips.length;
+      htmlParts.push(`<div class="sc-pal-sec"><span>⭐ 匹配的小预设</span><span>${allSnips.length}</span></div>`);
+      allSnips.forEach(s => htmlParts.push(_renderSnippetCard(s)));
+    }
+
+    SC_KINDS.filter(k => k.id !== "snippet").forEach(k => {
+      const secs = _buildPaletteItems(k.id);
+      const hits = [];
+      secs.forEach(sec => {
+        sec.items.forEach(it => {
+          if (`${it.label} ${it.tags}`.toLowerCase().includes(q)) hits.push(it);
+        });
+      });
+      if (hits.length) {
+        total += hits.length;
+        htmlParts.push(`<div class="sc-pal-sec"><span>${escapeHtml(k.full)}</span><span>${hits.length}</span></div>`);
+        hits.slice(0, 35).forEach(it => htmlParts.push(_renderPaletteBlockCard(it)));
+      }
+    });
+    cntEl.textContent = `${total} 项`;
+    host.innerHTML = htmlParts.length ? htmlParts.join("") : `<div style="color:#7d8da8;font-size:12px;padding:14px;">未找到包含 "${escapeHtml(q)}" 的积木或小预设</div>`;
+    return;
+  }
+
+  const kindMeta = SC_KIND_MAP[_palCat] || SC_KINDS[0];
+  titleEl.textContent = kindMeta.full;
+
+  if (_palCat === "snippet") {
+    const customSnips = (Array.isArray(st.customBlockSnippets) ? st.customBlockSnippets : [])
+      .filter(s => StudioStore.matchesContentFilter(!!s.nsfw))
+      .map(s => ({ ...s, isCustom: true }));
+    const builtinSnips = (typeof STUDIO_BUILTIN_BLOCK_SNIPPETS !== "undefined" ? STUDIO_BUILTIN_BLOCK_SNIPPETS : [])
+      .filter(s => StudioStore.matchesContentFilter(!!s.nsfw))
+      .map(s => ({ ...s, isCustom: false }));
+    cntEl.textContent = `${customSnips.length + builtinSnips.length} 套`;
+    const parts = [];
+    parts.push(`<div class="sc-pal-sec"><span>⭐ 我的自制小预设（自由组合永久保存）</span><span>${customSnips.length}</span></div>`);
+    if (customSnips.length) {
+      customSnips.forEach(s => parts.push(_renderSnippetCard(s)));
+    } else {
+      parts.push(`<div style="font-size:11px;color:#7e90ae;background:rgba(255,255,255,0.03);border:1px dashed rgba(255,255,255,0.12);border-radius:9px;padding:10px;line-height:1.55;">暂无自制小预设。在右侧画布勾选 2 块以上积木（如「姿势+手势」或「黑丝+表情+纹身」），点顶部<b>「⭐ 存为自制小预设」</b>即可随时复用！</div>`);
+    }
+    parts.push(`<div class="sc-pal-sec" style="margin-top:10px;"><span>✨ 精选小预设范例（点击散开或整组插入）</span><span>${builtinSnips.length}</span></div>`);
+    builtinSnips.forEach(s => parts.push(_renderSnippetCard(s)));
+    host.innerHTML = parts.join("");
+    return;
+  }
+
+  const secs = _buildPaletteItems(_palCat);
+  let total = 0;
+  const parts = [];
+  secs.forEach(sec => {
+    total += sec.items.length;
+    parts.push(`<div class="sc-pal-sec"><span>${escapeHtml(sec.section)}</span><span>${sec.items.length}</span></div>`);
+    sec.items.forEach(it => parts.push(_renderPaletteBlockCard(it)));
+  });
+  cntEl.textContent = `${total} 项`;
+  host.innerHTML = parts.length ? parts.join("") : `<div style="color:#7d8da8;font-size:12px;padding:14px;">当前分级筛选下暂无积木</div>`;
+}
+
+function _renderSnippetCard(snip) {
+  const sidx = _regPalItem({ type: "snippet", snippet: snip });
+  const blkSummary = (snip.blocks || []).map(b => b.label).join(" + ");
+  return `
+    <div class="sc-pblock" style="--bk-c:#e5c687;" draggable="true" ondragstart="onPalDragStart(event, ${sidx}, true)">
+      <div class="sc-pblock-top">
+        <span class="sc-pblock-name">${snip.isCustom ? "⭐ " : "✨ "}${escapeHtml(snip.name)}</span>
+        <span style="font-size:10px;color:#f3d796;background:rgba(229,198,135,0.15);padding:1px 6px;border-radius:999px;flex-shrink:0;">${escapeHtml(snip.group || "小预设")} · ${(snip.blocks || []).length}块</span>
+      </div>
+      <div class="sc-pblock-tags" title="${escapeHtml(blkSummary)}">${escapeHtml(blkSummary)}</div>
+      <div class="sc-pblock-acts">
+        <button class="sc-mini-btn gold" onclick="insertSnippetByIdx(${sidx}, true)">+ 散开插入</button>
+        <button class="sc-mini-btn" onclick="insertSnippetByIdx(${sidx}, false)" title="作为单个可折叠积木组插入">+ 整组插入</button>
+        ${snip.isCustom ? `<button class="sc-mini-btn danger" onclick='deleteCustomSnippet(${JSON.stringify(snip.id)}, event)'>删除</button>` : ""}
+      </div>
+    </div>
+  `;
+}
+
+function _renderPaletteBlockCard(it) {
+  const pidx = _regPalItem({ type: "block", item: it });
+  const col = _kindColor(it.kind);
+  return `
+    <div class="sc-pblock" style="--bk-c:${col};" draggable="true" ondragstart="onPalDragStart(event, ${pidx}, false)" onclick="insertPaletteItem(${pidx})">
+      <div class="sc-pblock-top">
+        <span class="sc-pblock-name">${escapeHtml(it.label)}</span>
+        <span style="display:inline-flex;gap:4px;flex-shrink:0;">
+          ${it.badge ? `<span style="font-size:9.5px;padding:1px 5px;border-radius:5px;background:rgba(255,255,255,0.08);color:#cbd5e1;">${escapeHtml(it.badge)}</span>` : ""}
+          ${it.nsfw ? `<span style="font-size:9.5px;padding:1px 5px;border-radius:5px;background:rgba(244,63,94,0.16);color:#fda4af;">NSFW</span>` : ""}
+        </span>
+      </div>
+      <div class="sc-pblock-tags">${escapeHtml(it.tags || "（空白块 · 插入后可手写词条）")}</div>
+    </div>
+  `;
+}
+
+function _makeCanvasBlock(src) {
+  return {
+    uid: _uid(),
+    kind: src.kind || "custom",
+    label: src.label || "自定义词块",
+    tags: src.tags || "",
+    weight: typeof src.weight === "number" ? src.weight : 1.0,
+    enabled: src.enabled !== false,
+    skeleton_file: src.skeleton_file || "",
+    wbKey: src.wbKey || "",
+    children: Array.isArray(src.children) ? src.children.map(c => ({ ...c })) : undefined,
+  };
+}
+
+function insertPaletteItem(pidx, atIndex) {
+  const rec = _palItemRegistry[pidx];
+  if (!rec || rec.type !== "block") return;
+  const nb = _makeCanvasBlock(rec.item);
+  if (typeof atIndex === "number" && atIndex >= 0 && atIndex <= _blocks.length) {
+    _blocks.splice(atIndex, 0, nb);
+  } else {
+    _blocks.push(nb);
+  }
+  if (!nb.tags) _editingUid = nb.uid;
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+  showToast("已拼入积木：" + nb.label);
+}
+
+function insertSnippetByIdx(sidx, expand, atIndex) {
+  const rec = _palItemRegistry[sidx];
+  if (!rec || rec.type !== "snippet") return;
+  const snip = rec.snippet;
+  const children = (snip.blocks || []).map(b => _makeCanvasBlock(b));
+  if (!children.length) return;
+  const pos = (typeof atIndex === "number" && atIndex >= 0 && atIndex <= _blocks.length) ? atIndex : _blocks.length;
+  if (expand) {
+    _blocks.splice(pos, 0, ...children);
+  } else {
+    const grp = {
+      uid: _uid(),
+      kind: "group",
+      label: snip.name,
+      tags: children.map(c => c.tags).filter(Boolean).join(", "),
+      weight: 1.0,
+      enabled: true,
+      skeleton_file: (children.find(c => c.skeleton_file) || {}).skeleton_file || "",
+      children,
+    };
+    _blocks.splice(pos, 0, grp);
+  }
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+  showToast(`已${expand ? "散开拼入" : "整组拼入"}小预设：${snip.name}`);
+}
+
+function ungroupBlock(uid) {
+  const idx = _blocks.findIndex(b => b.uid === uid);
+  if (idx < 0) return;
+  const b = _blocks[idx];
+  if (!Array.isArray(b.children) || !b.children.length) return;
+  const unpacked = b.children.map(c => _makeCanvasBlock({ ...c, weight: b.weight !== 1.0 ? b.weight : c.weight, enabled: b.enabled }));
+  _blocks.splice(idx, 1, ...unpacked);
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+  showToast("已拆散为 " + unpacked.length + " 块独立积木");
+}
+
+function addBlankBlock() {
+  const nb = _makeCanvasBlock({ kind: "custom", label: "自定义词条块", tags: "" });
+  _blocks.push(nb);
+  _editingUid = nb.uid;
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+
+const _SC_NO_DRAG_SEL = "input, textarea, select, button, .sc-weight-box, .sc-block-ctrls, .sc-chip, .sc-edit-area";
+
+function onPalDragStart(ev, idx, isSnippet) {
+  if (ev.target && ev.target.closest && ev.target.closest("button, input, textarea, select")) {
+    ev.preventDefault();
+    return false;
+  }
+  _dragPayload = { source: isSnippet ? "snippet" : "palette", idx };
+  ev.dataTransfer.effectAllowed = "copy";
+  ev.dataTransfer.setData("text/plain", String(idx));
+}
+
+function onCanvasBlockArmDrag(ev, uid) {
+  const blk = document.getElementById("blk_" + uid);
+  if (!blk) return;
+  const isInteractive = !!(ev.target && ev.target.closest && ev.target.closest(_SC_NO_DRAG_SEL));
+  blk.draggable = !isInteractive;
+}
+
+function onCanvasDragStart(ev, uid) {
+  const blk = document.getElementById("blk_" + uid);
+  const isInteractive = !!(ev.target && ev.target.closest && ev.target.closest(_SC_NO_DRAG_SEL));
+  if (!blk || !blk.draggable || isInteractive) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    return false;
+  }
+  _dragPayload = { source: "canvas", uid };
+  blk.classList.add("dragging");
+  ev.dataTransfer.effectAllowed = "move";
+  ev.dataTransfer.setData("text/plain", uid);
+}
+
+function onCanvasDragEnd(ev, uid) {
+  const blk = document.getElementById("blk_" + uid);
+  if (blk) {
+    blk.draggable = false;
+    blk.classList.remove("dragging");
+  }
+  _dragPayload = null;
+}
+
+window.addEventListener("mouseup", () => {
+  document.querySelectorAll(".sc-block[draggable='true']").forEach(el => {
+    el.draggable = false;
+    el.classList.remove("dragging");
+  });
+});
+
+function onDropzoneOver(ev) {
+  ev.preventDefault();
+  ev.currentTarget.classList.add("over");
+}
+function onDropzoneLeave(ev) {
+  ev.currentTarget.classList.remove("over");
+}
+function onDropzoneDrop(ev, targetIndex) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove("over");
+  if (!_dragPayload) return;
+  const p = _dragPayload;
+  _dragPayload = null;
+  if (p.source === "palette") {
+    insertPaletteItem(p.idx, targetIndex);
+    return;
+  }
+  if (p.source === "snippet") {
+    insertSnippetByIdx(p.idx, true, targetIndex);
+    return;
+  }
+  if (p.source === "canvas") {
+    const fromIdx = _blocks.findIndex(b => b.uid === p.uid);
+    if (fromIdx < 0) return;
+    const [moved] = _blocks.splice(fromIdx, 1);
+    const adj = fromIdx < targetIndex ? targetIndex - 1 : targetIndex;
+    _blocks.splice(Math.max(0, Math.min(_blocks.length, adj)), 0, moved);
+    _persistBlocks();
+    renderCanvas();
+    renderOutput();
+  }
+}
+
+function toggleBlockSelect(uid) {
+  if (_selectedUids.has(uid)) _selectedUids.delete(uid);
+  else _selectedUids.add(uid);
+  renderCanvas();
+}
+function toggleSelectAllBlocks() {
+  if (_selectedUids.size === _blocks.length && _blocks.length > 0) _selectedUids.clear();
+  else _selectedUids = new Set(_blocks.map(b => b.uid));
+  renderCanvas();
+}
+function toggleBlockEnabled(uid) {
+  const b = _blocks.find(x => x.uid === uid);
+  if (!b) return;
+  b.enabled = !b.enabled;
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+function moveBlock(uid, dir) {
+  const idx = _blocks.findIndex(x => x.uid === uid);
+  const to = idx + dir;
+  if (idx < 0 || to < 0 || to >= _blocks.length) return;
+  const [item] = _blocks.splice(idx, 1);
+  _blocks.splice(to, 0, item);
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+function duplicateBlock(uid) {
+  const idx = _blocks.findIndex(x => x.uid === uid);
+  if (idx < 0) return;
+  const cp = _makeCanvasBlock(_blocks[idx]);
+  _blocks.splice(idx + 1, 0, cp);
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+function removeBlock(uid) {
+  _blocks = _blocks.filter(x => x.uid !== uid);
+  _selectedUids.delete(uid);
+  if (_editingUid === uid) _editingUid = "";
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+function updateBlockWeight(uid, val) {
+  const b = _blocks.find(x => x.uid === uid);
+  if (!b) return;
+  b.weight = Math.round(parseFloat(val) * 100) / 100 || 1.0;
+  const el = document.getElementById("wval_" + uid);
+  if (el) el.textContent = b.weight.toFixed(2) + "×";
+  _persistBlocks();
+  renderOutput();
+}
+function resetBlockWeight(uid) {
+  const b = _blocks.find(x => x.uid === uid);
+  if (!b) return;
+  b.weight = 1.0;
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+function toggleEditBlock(uid) {
+  _editingUid = (_editingUid === uid) ? "" : uid;
+  renderCanvas();
+}
+function saveInlineBlockEdit(uid) {
+  const b = _blocks.find(x => x.uid === uid);
+  if (!b) return;
+  const titleInp = document.getElementById("edTitle_" + uid);
+  const ta = document.getElementById("edTags_" + uid);
+  if (titleInp) b.label = titleInp.value.trim() || b.label;
+  if (ta) b.tags = ta.value.trim();
+  _persistBlocks();
+  renderOutput();
+}
+function removeTagChip(uid, tokIdx) {
+  const b = _blocks.find(x => x.uid === uid);
+  if (!b) return;
+  const toks = String(b.tags || "").split(",").map(s => s.trim()).filter(Boolean);
+  toks.splice(tokIdx, 1);
+  b.tags = toks.join(", ");
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+}
+
+function autoSortBlocks() {
+  const ord = (b) => {
+    if (b.kind === "group") {
+      const first = (b.children && b.children[0]) || { kind: "custom" };
+      return (SC_KIND_MAP[first.kind] && SC_KIND_MAP[first.kind].order) || 8;
+    }
+    return (SC_KIND_MAP[b.kind] && SC_KIND_MAP[b.kind].order) || 8;
+  };
+  _blocks.sort((a, b) => ord(a) - ord(b));
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+  showToast("已按 CLIP 黄金权重顺序整理：角色 → 服装 → 配饰 → 表情 → 姿势 → 场景 → 画风");
+}
+
+function clearCanvas() {
+  if (!_blocks.length) return;
+  _blocks = [];
+  _selectedUids.clear();
+  _editingUid = "";
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+  showToast("已清空积木画布");
+}
+
+function toggleSnippetSaver(force) {
+  const el = document.getElementById("scSnippetSaver");
+  const next = typeof force === "boolean" ? force : !el.classList.contains("open");
+  el.classList.toggle("open", next);
+  const chosenCnt = _selectedUids.size || _blocks.filter(b => b.enabled).length;
+  document.getElementById("scSnipTitle").textContent = _selectedUids.size
+    ? `⭐ 将已勾选的 ${_selectedUids.size} 块积木打包为自制小预设`
+    : `⭐ 将当前全部已启用的 ${chosenCnt} 块积木打包为自制小预设`;
+  if (next) setTimeout(() => document.getElementById("scSnipName")?.focus(), 20);
+}
+
+function saveSelectedAsSnippet() {
+  const picked = _selectedUids.size
+    ? _blocks.filter(b => _selectedUids.has(b.uid))
+    : _blocks.filter(b => b.enabled);
+  if (!picked.length) {
+    showToast("请先在画布上拼入或勾选至少 1 块积木");
+    return;
+  }
+  const name = (document.getElementById("scSnipName").value || "").trim()
+    || picked.slice(0, 2).map(b => b.label).join(" + ");
+  const group = document.getElementById("scSnipGroup").value || "自由组合";
+  const nsfw = !!document.getElementById("scSnipNsfw").checked;
+  const flatBlocks = [];
+  picked.forEach(b => {
+    if (b.kind === "group" && Array.isArray(b.children)) {
+      b.children.forEach(c => flatBlocks.push({
+        kind: c.kind, label: c.label, tags: c.tags, weight: c.weight || 1.0, skeleton_file: c.skeleton_file || "",
+      }));
+    } else {
+      flatBlocks.push({
+        kind: b.kind, label: b.label, tags: b.tags, weight: b.weight || 1.0, skeleton_file: b.skeleton_file || "",
+      });
+    }
+  });
+  const st = StudioStore.get();
+  const list = Array.isArray(st.customBlockSnippets) ? [...st.customBlockSnippets] : [];
+  list.unshift({ id: "usnip_" + Date.now(), name, group, nsfw, blocks: flatBlocks });
+  StudioStore.set({ customBlockSnippets: list });
+  document.getElementById("scSnipName").value = "";
+  toggleSnippetSaver(false);
+  _palCat = "snippet";
+  renderCatRail();
+  renderPalette();
+  showToast(`已保存自制小预设「${name}」（${flatBlocks.length} 块）`);
+}
+
+function deleteCustomSnippet(snipId, ev) {
+  if (ev) ev.stopPropagation();
+  const st = StudioStore.get();
+  const next = (st.customBlockSnippets || []).filter(s => s.id !== snipId);
+  StudioStore.set({ customBlockSnippets: next });
+  renderPalette();
+  showToast("已删除自制小预设");
+}
+
+function _applyBlockWeight(tagStr, w) {
+  const toks = String(tagStr || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (!w || Math.abs(w - 1.0) < 0.01) return toks;
+  return toks.map(tok => {
+    const m = tok.match(/^\(\s*(.+?)\s*:\s*([\d.]+)\s*\)$/);
+    if (m) {
+      const nw = Math.max(0.5, Math.min(1.65, Math.round(parseFloat(m[2]) * w * 100) / 100));
+      return `(${m[1]}:${nw})`;
+    }
+    return `(${tok}:${w.toFixed(2)})`;
+  });
+}
+
+const SC_ICONS = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3l18 18"/><path d="M10.6 5.6A9.8 9.8 0 0 1 12 5.5c6.5 0 10 6.5 10 6.5a17.5 17.5 0 0 1-3.3 4.3"/><path d="M6.4 6.5C3.9 8.4 2 12 2 12s3.5 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"/></svg>',
+  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+};
+
+function renderCanvas() {
+  const scrollWrap = document.getElementById("scCanvasScroll");
+  const prevScrollTop = scrollWrap ? scrollWrap.scrollTop : 0;
+  const host = document.getElementById("scStack");
+  const stats = document.getElementById("scCanvasStats");
+  const enabledCnt = _blocks.filter(b => b.enabled).length;
+  stats.textContent = `${_blocks.length} 块积木（${enabledCnt} 启用${_selectedUids.size ? ` · ${_selectedUids.size} 已勾选` : ""}）`;
+  const btnSnip = document.getElementById("btnOpenSnippetSaver");
+  if (btnSnip) btnSnip.textContent = _selectedUids.size ? `⭐ 存为小预设 (${_selectedUids.size}块)` : "⭐ 存为自制小预设";
+
+  const hat = `
+    <div class="sc-hat">
+      <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+        <span class="sc-hat-ico">${SC_ICONS.play}</span>
+        <div style="min-width:0;">
+          <div style="font-size:13px;font-weight:800;line-height:1.3;">提示词组装起点（从上到下依次拼装）</div>
+          <div style="font-size:11px;opacity:.88;margin-top:2px;line-height:1.35;">越靠上的积木在 CLIP 前 75 token 权重越高；拖拽左侧圆点排序，或滑动调节单块权重</div>
+        </div>
+      </div>
+    </div>
+    <div class="sc-dropzone" ondragover="onDropzoneOver(event)" ondragleave="onDropzoneLeave(event)" ondrop="onDropzoneDrop(event, 0)"></div>
+  `;
+
+  if (!_blocks.length) {
+    host.innerHTML = hat + `
+      <div class="sc-empty" ondragover="onDropzoneOver(event)" ondragleave="onDropzoneLeave(event)" ondrop="onDropzoneDrop(event, 0)">
+        <div style="font-size:26px;margin-bottom:6px;">🧩</div>
+        <div>画布还是空的！你可以：</div>
+        <div>1. 点击或拖拽左侧任意<b>彩色积木 / 小预设</b>到这里拼接</div>
+        <div>2. 点顶部<b>「🔄 重新拉取」</b>一键同步主出图当前装配</div>
+      </div>`;
+    return;
+  }
+
+  const parts = [hat];
+  _blocks.forEach((b, idx) => {
+    const col = _kindColor(b.kind);
+    const isSel = _selectedUids.has(b.uid);
+    const isEdit = _editingUid === b.uid;
+    const isGrp = b.kind === "group" && Array.isArray(b.children);
+    const toks = String(b.tags || "").split(",").map(s => s.trim()).filter(Boolean);
+
+    let bodyHtml = "";
+    if (isGrp) {
+      bodyHtml = `
+        <div class="sc-group-children">
+          ${b.children.map(c => `
+            <div class="sc-group-child">
+              <span style="width:8px;height:8px;border-radius:50%;background:${_kindColor(c.kind)};flex-shrink:0;"></span>
+              <b style="color:#eef3ff;">${escapeHtml(c.label)}</b>
+              <span style="color:#8295b5;font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.tags)}</span>
+            </div>
+          `).join("")}
+        </div>
+        <div style="margin-top:6px;">
+          <button class="sc-mini-btn gold" onclick="ungroupBlock('${b.uid}')">🔓 拆散为独立积木单独微调</button>
+        </div>`;
+    } else if (isEdit) {
+      bodyHtml = `
+        <input id="edTitle_${b.uid}" class="wb2-search" style="height:26px;font-size:11.5px;margin-bottom:4px;" value="${escapeHtml(b.label)}" oninput="saveInlineBlockEdit('${b.uid}')" placeholder="积木名称..." />
+        <textarea id="edTags_${b.uid}" class="sc-edit-area" oninput="saveInlineBlockEdit('${b.uid}')" placeholder="输入英文 Danbooru 词条，英文逗号分隔...">${escapeHtml(b.tags)}</textarea>
+        <div style="display:flex;justify-content:flex-end;margin-top:4px;">
+          <button class="sc-mini-btn gold" onclick="toggleEditBlock('${b.uid}')">✓ 完成编辑</button>
+        </div>`;
+    } else {
+      bodyHtml = toks.length
+        ? `<div class="sc-chip-wrap">${toks.map((t, ti) => `<span class="sc-chip">${escapeHtml(t)}<span class="x" title="移除此词条" onclick="removeTagChip('${b.uid}', ${ti})">×</span></span>`).join("")}</div>`
+        : `<div style="font-size:11px;color:#6f809e;cursor:pointer;" onclick="toggleEditBlock('${b.uid}')">（空词条块，点击右侧编辑图标输入英文词条）</div>`;
+    }
+
+    parts.push(`
+      <div class="sc-block ${b.enabled ? "" : "disabled"} ${isSel ? "selected" : ""}" id="blk_${b.uid}" style="--bk-c:${col};" draggable="false" onmousedown="onCanvasBlockArmDrag(event, '${b.uid}')" ondragstart="onCanvasDragStart(event, '${b.uid}')" ondragend="onCanvasDragEnd(event, '${b.uid}')">
+        <div class="sc-block-head">
+          <input type="checkbox" ${isSel ? "checked" : ""} onmousedown="event.stopPropagation()" onclick="toggleBlockSelect('${b.uid}')" title="勾选后可打包为自制小预设" />
+          <span class="sc-drag-grip" title="拖拽调整顺序">⠿</span>
+          <span class="sc-kind-pill">${escapeHtml(_kindLabel(b.kind))}</span>
+          <span class="sc-block-title">${escapeHtml(b.label)}${b.skeleton_file ? ` <span style="font-size:10px;color:#6ee7b7;">🦴锁姿</span>` : ""}</span>
+          <div class="sc-weight-box" draggable="false" onmousedown="event.stopPropagation()" ondragstart="event.preventDefault();event.stopPropagation();return false;" title="滑动调节本块权重倍数（点数字重置为 1.00×）">
+            <input type="range" min="0.7" max="1.5" step="0.05" value="${b.weight || 1.0}" draggable="false" onmousedown="event.stopPropagation()" ondragstart="event.preventDefault();event.stopPropagation();return false;" oninput="updateBlockWeight('${b.uid}', this.value)" />
+            <span class="sc-weight-val" id="wval_${b.uid}" onclick="resetBlockWeight('${b.uid}')">${(b.weight || 1.0).toFixed(2)}×</span>
+          </div>
+          <div class="sc-block-ctrls" onmousedown="event.stopPropagation()">
+            <button class="sc-ic-btn ${b.enabled ? "" : "is-off"}" onclick="toggleBlockEnabled('${b.uid}')" title="${b.enabled ? "暂时屏蔽此块（A/B测试）" : "重新启用此块"}">${b.enabled ? SC_ICONS.eye : SC_ICONS.eyeOff}</button>
+            <button class="sc-ic-btn" onclick="moveBlock('${b.uid}', -1)" ${idx === 0 ? "disabled" : ""} title="上移">${SC_ICONS.up}</button>
+            <button class="sc-ic-btn" onclick="moveBlock('${b.uid}', 1)" ${idx === _blocks.length - 1 ? "disabled" : ""} title="下移">${SC_ICONS.down}</button>
+            ${!isGrp ? `<button class="sc-ic-btn" onclick="toggleEditBlock('${b.uid}')" title="编辑名称与英文词条">${SC_ICONS.edit}</button>` : ""}
+            <button class="sc-ic-btn" onclick="duplicateBlock('${b.uid}')" title="复制积木">${SC_ICONS.copy}</button>
+            <button class="sc-ic-btn del" onclick="removeBlock('${b.uid}')" title="删除">${SC_ICONS.close}</button>
+          </div>
+        </div>
+        <div class="sc-block-body">${bodyHtml}</div>
+      </div>
+      <div class="sc-dropzone" ondragover="onDropzoneOver(event)" ondragleave="onDropzoneLeave(event)" ondrop="onDropzoneDrop(event, ${idx + 1})"></div>
+    `);
+  });
+  host.innerHTML = parts.join("");
+  if (scrollWrap && prevScrollTop > 0) scrollWrap.scrollTop = prevScrollTop;
+}
+
+function flashCanvasBlock(uid) {
+  const el = document.getElementById("blk_" + uid);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 900);
+}
+
+function assembleFromBlocks() {
+  const addQual = !!document.getElementById("optQualPrefix")?.checked;
+  const doDedup = !!document.getElementById("optDedup")?.checked;
+  const doFuta = !!document.getElementById("optFutaClean")?.checked;
+
+  const activeBlocks = _blocks.filter(b => b.enabled);
+  const segments = []; // [{ uid, kind, color, toks }]
+  const seen = new Set();
+
+  if (addQual) {
+    const qToks = ["masterpiece", "best quality", "newest", "absurdres", "highres"];
+    qToks.forEach(t => seen.add(t.toLowerCase()));
+    segments.push({ uid: "", kind: "custom", color: "#6366f1", toks: qToks });
+  }
+
+  const rawBlob = activeBlocks.map(b => b.tags || "").join(", ").toLowerCase();
+  const _pg = STUDIO_PACK_CAPS.guards || {};
+  const _fdKw = Array.isArray(_pg.futa_detect_keywords) ? _pg.futa_detect_keywords : [];
+  const _fsKw = Array.isArray(_pg.futa_strip_keywords) ? _pg.futa_strip_keywords : [];
+  const _esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const isDuoFfSpecial = doFuta && _fdKw.length > 0 && /\b2girls\b/i.test(rawBlob) && new RegExp(`\\b(?:${_fdKw.map(_esc).join("|")})\\b`, "i").test(rawBlob);
+  const futaStripRe = _fsKw.length ? new RegExp(`^\\(?\\s*(?:${_fsKw.map(_esc).join("|")})(?::[\\d.]+)?\\s*\\)?$`, "i") : /(?!)/;
+
+  activeBlocks.forEach(b => {
+    const rawStr = (b.kind === "group" && Array.isArray(b.children))
+      ? b.children.map(c => _applyBlockWeight(c.tags, c.weight || 1.0).join(", ")).join(", ")
+      : b.tags;
+    let toks = _applyBlockWeight(rawStr, b.weight || 1.0);
+    if (isDuoFfSpecial) toks = toks.filter(t => !futaStripRe.test(t));
+    const kept = [];
+    toks.forEach(t => {
+      const k = t.toLowerCase();
+      if (doDedup && seen.has(k)) return;
+      seen.add(k);
+      kept.push(t);
+    });
+    if (kept.length) segments.push({ uid: b.uid, kind: b.kind, color: _kindColor(b.kind), toks: kept });
+  });
+
+  const fullText = segments.flatMap(s => s.toks).join(", ");
+  return { segments, fullText };
+}
+
+function renderOutput() {
+  const { segments, fullText } = assembleFromBlocks();
+  document.getElementById("scOutPrompt").value = fullText;
+
+  const prevEl = document.getElementById("scColorPreview");
+  prevEl.innerHTML = segments.length
+    ? segments.map(seg => `
+        <span class="sc-prev-seg" style="background:${seg.color}1e;border-color:${seg.color}55;color:#eef3ff;" ${seg.uid ? `onclick="flashCanvasBlock('${seg.uid}')" title="点击定位到对应积木"` : ""}>${escapeHtml(seg.toks.join(", "))}</span>
+      `).join("")
+    : `<span style="color:#6f809e;font-size:11px;">暂无启用的积木块</span>`;
+
+  // Approximate CLIP token count (rough Danbooru estimate: words + commas * 1.15)
+  const approxTokens = fullText.trim()
+    ? Math.round(fullText.split(/[\s,]+/).filter(Boolean).length * 1.15)
+    : 0;
+  const badge = document.getElementById("scTokenBadge");
+  const fill = document.getElementById("scTokenFill");
+  const hint = document.getElementById("scTokenHint");
+  badge.textContent = `~${approxTokens} tokens`;
+  badge.style.color = approxTokens <= 75 ? "#34d399" : (approxTokens <= 150 ? "#fbbf24" : "#f87171");
+  fill.style.width = Math.min(100, Math.round((approxTokens / 180) * 100)) + "%";
+  hint.textContent = approxTokens === 0
+    ? "拖入或点击左侧积木开始拼接"
+    : (approxTokens <= 75
+      ? "✅ 第 1 段 CLIP 黄金 75-token 权重区内，主体最清晰"
+      : (approxTokens <= 150 ? "⚖️ 约 2 段 CLIP（75~150t），建议把核心角色与服装积木排在最前面" : "⚠️ 超过 150 tokens，建议精简或关闭次要积木以免稀释权重"));
+}
+
+function importFromWorkbench(forceReset = true, opts = {}) {
+  const st = StudioStore.get();
+  const prevByWbKey = new Map();
+  const prevManual = [];
+  if (!forceReset) {
+    const existing = (_blocks && _blocks.length) ? _blocks : (Array.isArray(st.composerBlocks) ? st.composerBlocks : []);
+    existing.forEach(b => {
+      if (b && b.wbKey) prevByWbKey.set(b.wbKey, b);
+      else if (b && !b.wbKey) prevManual.push(b);
+    });
+  }
+  const makeSynced = (spec) => {
+    const prev = (!forceReset && spec.wbKey) ? prevByWbKey.get(spec.wbKey) : null;
+    return _makeCanvasBlock({
+      ...spec,
+      weight: prev && typeof prev.weight === "number" ? prev.weight : 1.0,
+      enabled: prev ? prev.enabled !== false : true,
+    });
+  };
+
+  const nb = [];
+  const pm = st.personMode || "solo";
+  const pmObj = STUDIO_PERSON_MODES.find(x => x.id === pm) || STUDIO_PERSON_MODES[0];
+  nb.push(makeSynced({ wbKey: "wb:pm", kind: "char", label: `人数模式 · ${pmObj.label}`, tags: pmObj.tag }));
+
+  const primName = (CHAR_LABELS[st.charMode] || st.charMode || "主角色").replace(/（.*?）/g, "");
+  const primTags = String(CHAR_HEADERS[st.charMode] || "").split(",").map(s => s.trim())
+    .filter(t => t && !_STUDIO_QUALITY_LOW.has(t.toLowerCase()) && !_STUDIO_COUNT_LOW.has(t.toLowerCase())).join(", ");
+  if (primTags) nb.push(makeSynced({ wbKey: "wb:char:primary", kind: "char", label: `主角色 · ${primName}`, tags: primTags }));
+
+  if (pm !== "solo" && st.secondCharMode) {
+    const secName = (CHAR_LABELS[st.secondCharMode] || st.secondCharMode).replace(/（.*?）/g, "");
+    const secTags = String(CHAR_HEADERS[st.secondCharMode] || "").split(",").map(s => s.trim())
+      .filter(t => t && !_STUDIO_QUALITY_LOW.has(t.toLowerCase()) && !_STUDIO_COUNT_LOW.has(t.toLowerCase())).join(", ");
+    if (secTags) nb.push(makeSynced({ wbKey: "wb:char:second", kind: "char", label: `副角色 · ${secName}`, tags: secTags }));
+  }
+
+  Object.entries(st.selectedWardrobe || {}).forEach(([id, v]) => {
+    if (!v || !v.tags) return;
+    let kind = "outfit";
+    if (v.catId === "14_hand_gestures" || v.catId === "__INSERTION__" || id === "state_insertion") kind = "pose";
+    else if (v.catId === "__EXPR__" || v.catId === "__expr__" || id === "expr_studio_custom") kind = "expr";
+    else if (isStudioModifierEntry(v)) kind = "acc";
+    nb.push(makeSynced({ wbKey: `wb:ward:${id}`, kind, label: v.name || id, tags: v.tags }));
+  });
+
+  if (pm !== "solo") {
+    Object.entries(st.secondWardrobe || {}).forEach(([id, v]) => {
+      if (!v || !v.tags) return;
+      nb.push(makeSynced({ wbKey: `wb:ward2:${id}`, kind: v.catId === "__MALE_FX__" ? "custom" : "acc", label: `副角 · ${v.name || id}`, tags: v.tags }));
+    });
+    if (st.secondCharNote && st.secondCharNote.trim()) {
+      nb.push(makeSynced({ wbKey: "wb:sec_note", kind: "custom", label: "副角补充词", tags: st.secondCharNote.trim() }));
+    }
+  }
+
+  Object.entries(st.selectedPoses || {}).forEach(([id, v]) => {
+    if (!v || !v.tags) return;
+    nb.push(makeSynced({ wbKey: `wb:pose:${id}`, kind: "pose", label: v.name || id, tags: v.tags, skeleton_file: v.skeleton_file || "" }));
+  });
+
+  if (st.selectedScene && st.selectedScene.tags) {
+    nb.push(makeSynced({ wbKey: "wb:scene", kind: "scene", label: st.selectedScene.name || "当前场景", tags: st.selectedScene.tags }));
+  }
+  const envTags = buildStudioSceneEnvTags(st.sceneEnv);
+  if (envTags) {
+    nb.push(makeSynced({ wbKey: "wb:scene_env", kind: "scene", label: `环境微调 · ${buildStudioSceneEnvLabel(st.sceneEnv)}`, tags: envTags }));
+  }
+  if (st.selectedStyleId && st.selectedStyleId !== "none" && st.selectedStyleTags) {
+    nb.push(makeSynced({ wbKey: "wb:style", kind: "style", label: `画风 · ${st.selectedStyleName || st.selectedStyleId}`, tags: st.selectedStyleTags }));
+  }
+
+  if (!forceReset && prevManual.length) {
+    prevManual.forEach(b => nb.push(_makeCanvasBlock(b)));
+  }
+
+  if (!nb.length) {
+    if (!opts.silent) showToast("工作台当前还没有选中的装配项");
+    return;
+  }
+  _blocks = nb;
+  _selectedUids.clear();
+  _lastSyncedWbSig = _getWorkbenchLoadoutSig(st);
+  _persistBlocks(true);
+  renderCanvas();
+  renderOutput();
+  _syncAutoSyncBtnUI();
+  if (!opts.silent) showToast(`已同步主出图装配（${nb.length} 块积木）`);
+}
+
+function parseWorkbenchPrompt() {
+  const st = StudioStore.get();
+  const raw = (st.currentPrompt || "").trim();
+  if (!raw) {
+    showToast("工作台当前提示词为空，请先在工作台装配或直接拖入积木");
+    return;
+  }
+  const buckets = { char: [], outfit: [], acc: [], expr: [], pose: [], scene: [], style: [], custom: [] };
+  const toks = raw.split(",").map(s => s.trim()).filter(Boolean);
+  const _charTrigs = (CHARACTERS_LIST || []).map(c => c.trigger_token).filter(Boolean).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const _charRe = new RegExp(`\\b(?:1girl|solo|2girls|1boy|hair|eyes|faceless male|dark-skinned male|muscular male${_charTrigs.length ? "|" + _charTrigs.join("|") : ""})\\b`, "i");
+  const _pg = STUDIO_PACK_CAPS.guards || {};
+  const _extraPose = (_pg.entangled_keywords || []).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const _poseRe = new RegExp(`\\b(?:standing|sitting|kneeling|lying|mirror|reflection|looking|from above|from below|cowboy shot|full body|close-up${_extraPose.length ? "|" + _extraPose.join("|") : ""})\\b`, "i");
+  const _extraExpr = (_pg.anti_smile_keywords || []).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const _exprRe = new RegExp(`\\b(?:smile|blush|smirk|frown|tears|tongue|gaze|expression|shaded face|disgusted|shy${_extraExpr.length ? "|" + _extraExpr.join("|") : ""})\\b`, "i");
+  toks.forEach(t => {
+    const low = t.toLowerCase();
+    const bare = low.replace(/^\(\s*|\s*(?::[\d.]+)?\s*\)$/, "").trim();
+    if (_STUDIO_QUALITY_LOW.has(bare)) return;
+    if (_charRe.test(bare)) buckets.char.push(t);
+    else if (/\b(dress|gown|uniform|maid|shirt|skirt|lingerie|bra|panties|leotard|bodysuit|coat|cardigan|sweater|bikini|sukumizu)\b/i.test(bare)) buckets.outfit.push(t);
+    else if (/\b(pantyhose|thighhighs|garter|gloves|choker|tattoo|horns|wings|tail|ears|glasses|collar|wet|sweat|lipstick|piercing)\b/i.test(bare)) buckets.acc.push(t);
+    else if (_exprRe.test(bare)) buckets.expr.push(t);
+    else if (_poseRe.test(bare)) buckets.pose.push(t);
+    else if (/\b(indoors|outdoors|bedroom|classroom|castle|nightclub|planetarium|bathroom|fitting room|moonlight|lighting|bokeh|depth of field|window|bed|curtains|sky|night)\b/i.test(bare)) buckets.scene.push(t);
+    else if (/\b(lineart|cel shading|painterly|oil painting|liduke|ciloranko|wlop|ask_|mocha_|miv4t|anime style|chiaroscuro)\b/i.test(bare)) buckets.style.push(t);
+    else buckets.custom.push(t);
+  });
+  const names = { char: "角色主体（拆解）", outfit: "服装（拆解）", acc: "配饰/纹身/状态（拆解）", expr: "表情神态（拆解）", pose: "姿势/镜头/动作（拆解）", scene: "场景/光影（拆解）", style: "画风配方（拆解）", custom: "其它细节词（拆解）" };
+  const nb = [];
+  Object.entries(buckets).forEach(([kind, arr]) => {
+    if (arr.length) nb.push(_makeCanvasBlock({ kind, label: names[kind], tags: arr.join(", ") }));
+  });
+  if (!nb.length) return;
+  _blocks = nb;
+  _selectedUids.clear();
+  _persistBlocks();
+  renderCanvas();
+  renderOutput();
+  showToast(`已将当前提示词自动拆解为 ${nb.length} 块彩色积木`);
+}
+
+function copyAssembledPrompt() {
+  const txt = (document.getElementById("scOutPrompt").value || "").trim();
+  if (!txt) { showToast("当前没有可复制的提示词"); return; }
+  copyTextSafe(txt, "已复制完整提示词到剪贴板");
+}
+
+function pushToWorkbench(goToWorkbench) {
+  const txt = (document.getElementById("scOutPrompt").value || "").trim();
+  if (!txt) { showToast("画布为空，请先拼入积木"); return; }
+  const st = StudioStore.get();
+  const stack = Array.isArray(st.versionStack) ? [...st.versionStack] : [];
+  if (!stack.length || stack[stack.length - 1] !== txt) stack.push(txt);
+  const patch = {
+    currentPrompt: txt,
+    versionStack: stack.slice(-15),
+    composerBlocks: _blocks,
+  };
+  if (document.getElementById("optSyncSkel")?.checked) {
+    const skelBlk = _blocks.find(b => b.enabled && b.skeleton_file);
+    if (skelBlk) {
+      patch.selectedPoses = {
+        composer_skel: {
+          catId: "08_dom_sub_mating_skeletons",
+          name: skelBlk.label,
+          tags: skelBlk.tags,
+          skeleton_file: skelBlk.skeleton_file,
+        },
+      };
+      patch.usePoseCn = true;
+    }
+  }
+  StudioStore.set(patch);
+  showToast("已写回 8199 工作台提示词！");
+  if (goToWorkbench) {
+    setTimeout(() => { window.location.href = "/workbench.html"; }, 180);
+  }
+}
+
+async function initComposer() {
+  await StudioStore.ready;
+  _syncScFilterUI();
+  renderCatRail();
+
+  const safeJson = async (url) => {
+    try {
+      const r = await fetch(url);
+      return r.ok ? await r.json() : null;
+    } catch (e) { return null; }
+  };
+  const [ward, poses, scenes, styles] = await Promise.all([
+    safeJson("/api/wardrobe"),
+    safeJson("/api/poses"),
+    safeJson("/api/scenes"),
+    safeJson("/api/styles"),
+  ]);
+  _palData = { wardrobe: ward, poses, scenes, styles };
+
+  const st = StudioStore.get();
+  _syncAutoSyncBtnUI();
+  const curSig = _getWorkbenchLoadoutSig(st);
+  const hasSaved = Array.isArray(st.composerBlocks) && st.composerBlocks.length > 0;
+  if (_isAutoSyncOn() && (!hasSaved || st.composerSyncedSig !== curSig)) {
+    importFromWorkbench(false, { silent: true });
+  } else if (hasSaved) {
+    _blocks = st.composerBlocks.map(b => _makeCanvasBlock(b));
+    _lastSyncedWbSig = st.composerSyncedSig || curSig;
+  } else {
+    importFromWorkbench(false, { silent: true });
+  }
+  renderPalette();
+  renderCanvas();
+  renderOutput();
+
+  // Cross-tab live sync: when main workbench updates loadout in another tab, auto-sync Composer
+  window.addEventListener("storage", (ev) => {
+    if (ev.key !== STORE_KEY || !_isAutoSyncOn()) return;
+    const nextSt = StudioStore.reloadFromLocal();
+    const nextSig = _getWorkbenchLoadoutSig(nextSt);
+    if (nextSig && nextSig !== _lastSyncedWbSig) {
+      importFromWorkbench(false, { silent: true });
+      showToast("已自动同步主出图最新装配");
+    }
+  });
+}
+
+initComposer();
+</script>
+</body>
+</html>

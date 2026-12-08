@@ -1,0 +1,3 @@
+Download camie-tagger-v2.onnx and camie-tagger-v2-metadata.json from:
+https://huggingface.co/Camais03/camie-tagger-v2
+and place both files in this folder.

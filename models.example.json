@@ -1,0 +1,18 @@
+{
+  "_comment": "Optional model filename mapping for Anime Prompt Studio (copy to models.json to customize). Leave any field as 'auto' or '' to auto-detect from your ComfyUI/models/ folders.",
+  "checkpoint_name": "auto",
+  "prediction_type": "auto",
+  "controlnet_union_name": "auto",
+  "upscaler_name": "auto",
+  "optional_loras": {
+    "char_lora_name": "",
+    "smooth_lora_name": "",
+    "scenery_lora_name": ""
+  },
+  "anima_dit": {
+    "text_encoder": "auto",
+    "vae": "auto",
+    "lllite_depth": "auto",
+    "lllite_lineart": "auto"
+  }
+}

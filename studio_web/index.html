@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>工作室总览 · 星映 · Konstellation Atelier</title>
+  <link rel="icon" type="image/svg+xml" href="/static/brand/xingying_logo_v2_favicon.svg" />
+  <link rel="stylesheet" href="/static/studio.css" />
+</head>
+<body>
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="app-shell">
+  <div id="sidebarMount"></div>
+  <main class="main-content">
+    <div class="page-header">
+      <div style="display:flex;align-items:center;gap:14px;">
+        <img src="/static/brand/xingying_logo_v2_badge.svg" alt="星映 · Konstellation Atelier" style="width:48px;height:48px;border-radius:50%;flex-shrink:0;box-shadow:0 6px 20px rgba(0,0,0,0.4);" />
+        <div>
+          <h1 class="page-title" style="margin:0;">星映 · Konstellation Atelier</h1>
+          <div class="page-desc">一站式暗房创作工作台（No.8199）· 角色锚点、服设衣柜、姿势骨架、画风配方与漫画工坊</div>
+        </div>
+      </div>
+      <div class="row">
+        <a class="btn btn-primary" href="/workbench.html">✨ 进入出图工作台</a>
+        <a class="btn" href="/assets/wardrobe.html">👗 去挑服设</a>
+        <a class="btn" href="/assets/poses.html">💃 去挑姿势/骨架</a>
+      </div>
+    </div>
+
+    <div class="grid-4" id="statusCards">
+      <div class="card">
+        <div class="card-title"><span>ComfyUI (8188)</span><span class="dot" id="dotComfy"></span></div>
+        <div class="status-line" id="txtComfy">检测中...</div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Ollama (11434)</span><span class="dot" id="dotOllama"></span></div>
+        <div class="status-line" id="txtOllama">检测中...</div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>ControlNet Union</span><span class="dot" id="dotCn"></span></div>
+        <div class="status-line" id="txtCn">检测中...</div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>资产库总计</span><span class="nav-badge" id="txtTotalAssets">-</span></div>
+        <div class="status-line" id="txtBreakdown">加载中...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>👤 快速切换当前角色模式</span>
+        <a class="btn btn-sm btn-primary" href="/workbench.html">带着当前装配去出图 →</a>
+      </div>
+      <div class="row" id="homeCharRow">
+        <span class="status-line">正在读取角色列表...</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>🖼️ 最近出图速览</span>
+        <a class="btn btn-sm" href="/gallery.html">查看完整画廊 →</a>
+      </div>
+      <div class="asset-grid" id="recentGrid">
+        <div class="status-line">正在读取 ComfyUI/output 最新图片...</div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+renderSidebar('home');
+
+function syncHomeChar() {
+  const cur = StudioStore.get().charMode;
+  const row = document.getElementById('homeCharRow');
+  if (!row) return;
+  row.innerHTML = '';
+  (CHARACTERS_LIST || []).forEach(c => {
+    const b = document.createElement('button');
+    b.className = (cur === c.id) ? 'btn btn-primary' : 'btn';
+    b.textContent = c.label || c.short_label || c.id;
+    b.onclick = () => pickChar(c.id);
+    row.appendChild(b);
+  });
+}
+function pickChar(m) {
+  StudioStore.set({ charMode: m });
+  syncHomeChar();
+  showToast('已切换角色：' + (CHAR_LABELS[m] || m));
+}
+StudioStore.ready.then(syncHomeChar);
+
+fetch('/api/health', { cache: 'no-store' }).then(r => r.json()).then(d => {
+  if (typeof _hydrateNavCountsFromHealth === 'function') _hydrateNavCountsFromHealth(d);
+  document.getElementById('dotComfy').className = 'dot ' + (d.comfy ? 'on' : 'off');
+  const gpuLabel = d.gpu_name ? `${d.gpu_name} 就绪` : 'GPU 就绪';
+  document.getElementById('txtComfy').textContent = d.comfy ? `在线 · ${gpuLabel}` : '离线';
+  document.getElementById('dotOllama').className = 'dot ' + (d.ollama ? 'on' : 'off');
+  document.getElementById('txtOllama').textContent = d.ollama ? `在线 · ${d.ollama_models.length} 个本地模型` : '离线（可选）';
+  document.getElementById('dotCn').className = 'dot ' + (d.controlnet ? 'on' : 'off');
+  document.getElementById('txtCn').textContent = d.controlnet ? '已就绪 · OpenPose / Depth 可用' : '未检测到模型（可选）';
+  const c = d.counts || {};
+  document.getElementById('txtTotalAssets').textContent = `${(c.wardrobe||0)+(c.poses||0)+(c.styles||0)} 项`;
+  const paNote = c.pose_atlas ? ` · 3D图鉴 ${c.pose_atlas}` : '';
+  document.getElementById('txtBreakdown').textContent = `服设 ${c.wardrobe||0} · 姿势 ${c.poses||0} · 画风 ${c.styles||0}${paNote}`;
+}).catch(() => {});
+
+async function loadRecentGallery() {
+  await StudioStore.ready;
+  const sfwQ = (StudioStore.getContentFilter() === 'sfw') ? '&sfw=1' : '';
+  fetch('/api/gallery?limit=12' + sfwQ, { cache: 'no-store' }).then(r => r.json()).then(d => {
+    const g = document.getElementById('recentGrid');
+    g.innerHTML = '';
+    const items = d.items || [];
+    if (!items.length) {
+      g.innerHTML = '<div class="status-line">暂无历史出图，去工作台生成第一张吧！</div>';
+      return;
+    }
+    items.forEach(it => {
+      const card = document.createElement('div');
+      card.className = 'asset-card';
+      card.onclick = () => location.href = '/gallery.html';
+      card.innerHTML = `<img src="${it.url}" loading="lazy" /><div class="asset-meta"><div class="asset-name" title="${escapeHtml(it.filename)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.filename)}</div><div class="asset-tags">${escapeHtml(it.mtime_str || '')}</div></div>`;
+      g.appendChild(card);
+    });
+  }).catch(() => {});
+}
+loadRecentGallery();
+window.onContentFilterChanged = () => { loadRecentGallery(); };
+</script>
+</body>
+</html>

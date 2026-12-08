@@ -1,0 +1,280 @@
+{
+  "styles": [
+    {
+      "id": "twitter_cel_crisp",
+      "name": "清爽平涂赛璐璐",
+      "short": "干净黑线 · 硬边色块 · 日系推特同人",
+      "use_case": "适合：头像、表情特写、干净纯色底、清爽可爱的日常/泳装/女仆",
+      "tags": "clean lineart, crisp dark lineart, cel shading, flat color, hard shadows, soft cheek blush, expressive eyes, clean hair highlights, (ciloranko:0.55), (ogipote:0.45), (ke-ta:0.40)",
+      "tip": "ComfyUI 建议：按 Ctrl+B 关掉 Smooth_Lighting 和 Scenery_Enhancer，保留硬边平涂质感。",
+      "preview": "/style_preview/twitter_cel_crisp.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "hatching_sharp_manga",
+      "name": "暗调排线漫画风",
+      "short": "锐利墨线 · 排线阴影 · 强情绪张力",
+      "use_case": "适合：坏笑、病娇、反差感、暗调近景、高对比酷飒构图",
+      "tags": "sharp ink lineart, dark outlines, hatching, cross-hatching shadows, cel shading, flat color, muted palette, glowing pupils, high contrast, (lam_(ramdayo1122):0.50), (yoneyama_mai:0.45), (demizu_posuka:0.35)",
+      "tip": "ComfyUI 建议：按 Ctrl+B 关掉 Smooth_Lighting，线条锋利度和排线感最强。",
+      "preview": "/style_preview/hatching_sharp_manga.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "cinematic_dusk",
+      "name": "电影感细彩线光影",
+      "short": "细彩线 · 丁达尔逆光 · 冷暖氛围",
+      "use_case": "适合：16:9 宽屏大场景、黄昏教室、雨夜天台、强故事感氛围图",
+      "tags": "scnr, (mocha_(cotton):0.85), (ciloranko:0.55), (ask_(askzy):0.45), delicate colored lineart, cinematic lighting, depth of field",
+      "tip": "ComfyUI 建议：开启 Smooth_Lighting (0.50) + Scenery_Enhancer (0.45) 效果最佳。",
+      "preview": "/style_preview/cinematic_dusk.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "wuwa_luminous",
+      "name": "二游高光立体立绘",
+      "short": "肌肤通透 · 精致发丝 · 商业立绘感",
+      "use_case": "适合：全身/七分身皮肤立绘、夏日泳装精绘、精致服设展示",
+      "tags": "(liduke:0.60), (miv4t:0.50), (ciloranko:0.45), smooth lighting, luminous skin, rim light, crisp anime style, clean lineart, depth of field",
+      "tip": "ComfyUI 建议：ep08 (0.75) + Smooth_Lighting (0.45)，立体光影最通透。",
+      "preview": "/style_preview/wuwa_luminous.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "gothic_oil_painterly",
+      "name": "暗夜油画厚涂",
+      "short": "油画笔触 · 强明暗对比 · 华丽庄严",
+      "use_case": "适合：古籍书斋、欧式洋馆、暗夜礼服、哲学史诗感视频画面",
+      "tags": "(wlop:0.60), (ask_(askzy):0.75), (nixeu:0.45), painterly, oil painting texture, chiaroscuro, dramatic lighting, rich shadows",
+      "tip": "ComfyUI 建议：开启 Smooth_Lighting，ep08 权重建议 0.65。",
+      "preview": "/style_preview/gothic_oil_painterly.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "watercolor_lightnovel",
+      "name": "轻小说清透水彩",
+      "short": "柔光粉彩 · 透明水彩 · 温柔空气感",
+      "use_case": "适合：晴空微风、校园日常、治愈系插画、柔和轻盈的画面",
+      "tags": "(loundraw:0.75), (kantoku:0.55), watercolor medium, soft pastel colors, translucent lighting, airy atmosphere, delicate lineart",
+      "tip": "ComfyUI 建议：ep08 (0.70) + 可选轻量 Smooth_Lighting (0.35)。",
+      "preview": "/style_preview/watercolor_lightnovel.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "retro_90s_film",
+      "name": "90s 复古胶片电影",
+      "short": "胶片颗粒 · 怀旧色调 · 文艺叙事",
+      "use_case": "适合：黄昏街头、雪夜列车、咖啡馆窗边、文艺忧郁氛围",
+      "tags": "(yoneyama_mai:0.55), (mocha_(cotton):0.55), retro artstyle, film grain, muted colors, nostalgic lighting, chromatic aberration",
+      "tip": "ComfyUI 建议：开启 Scenery_Enhancer (0.40) 增强复古环境层次。",
+      "preview": "/style_preview/retro_90s_film.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "pop_vibrant_cover",
+      "name": "高饱和潮酷封面",
+      "short": "大胆撞色 · 强烈对比 · 视觉冲击",
+      "use_case": "适合：B站视频封面、特别篇海报、高吸睛度潮流构图",
+      "tags": "(mika_pikazo:0.75), (lam_(ramdayo1122):0.55), vibrant colors, bold contrast, dynamic lighting, stylized anime",
+      "tip": "ComfyUI 建议：关闭 Smooth_Lighting，让高饱和撞色更锐利。",
+      "preview": "/style_preview/pop_vibrant_cover.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "dreamy_lightnovel_sunbeam",
+      "name": "圣殿花窗·梦幻轻小说透明涂",
+      "short": "纤细彩线 · 逆光透发丝 · 丁达尔微尘花瓣",
+      "use_case": "适合：JK学院、古籍书斋、阳光花房、温柔高透的轻小说封面精绘（强烈建议开 2K 模式）",
+      "tags": "(hiten_(hitenkei):0.50), (ask_(askzy):0.45), (miv4t:0.40), (fuzichoco:0.35), delicate colored lineart, luminous anime illustration, light novel cover style, warm backlighting, sunbeam, crepuscular rays, volumetric lighting, rim light, backlit translucent hair, light bloom, floating petals, light particles, dust motes, soft pastel lavender shadows, dreamy atmosphere, depth of field",
+      "tip": "ComfyUI 建议：自动启用 ep08 (0.72) + Smooth_Lighting (0.45) + Scenery_Enhancer (0.35)，开 2K + 脸部精修发丝通透感拉满。",
+      "preview": "/style_preview/dreamy_lightnovel_sunbeam.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "twilight_indigo_illustration",
+      "name": "暮夜靛蓝·清透冷调夜景",
+      "short": "细彩线 · 冷蓝紫光影 · 通透氛围头像感",
+      "use_case": "适合：B站/微信高品味头像、摩天轮夜景、蓝蝶俯拍梦境、暗夜书斋与雨夜窗畔",
+      "tags": "modern Japanese anime illustration, refined crisp delicate lineart, translucent cel-painterly shading, muted twilight indigo and sapphire-blue color palette, cool periwinkle shadows, luminous translucent skin, detailed sparkling glassy eyes, subtle chromatic aberration, dreamy atmospheric bokeh, depth of field",
+      "tip": "适配 Anima 2.9B 与 NoobAI-XL；适合暗夜古籍、学院礼服及极简科技主题。",
+      "preview": "/style_preview/twilight_indigo_illustration.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "none",
+      "name": "无画风预设（原生态）",
+      "short": "不加画师串 · 仅主体与场景",
+      "use_case": "适合：完全交给底层模型和自定义 LoRA 自由发挥",
+      "tags": "",
+      "tip": "不附加任何画师串，输出最纯净的主体与场景标签。",
+      "preview": "/style_preview/none.jpg",
+      "group": "general",
+      "nsfw": false
+    },
+    {
+      "id": "golden_morning_backlit",
+      "group": "lighting",
+      "name": "晨曦逆光·发丝通透白床单",
+      "short": "窗边晨光 · 丁达尔轮廓光 · 清透空气感",
+      "use_case": "清晨窗边阳光、柔和居家日常、清透空气感构图",
+      "tags": "morning sunlight, sunbeam through window, warm backlighting, rim light, white bedsheets, translucent hair highlights, soft shadows, depth of field",
+      "tip": "利用逆光勾勒发丝边缘，画面干净通透。",
+      "preview": "/style_preview/golden_morning_backlit.jpg",
+      "nsfw": false
+    },
+    {
+      "id": "neon_midnight_cyber",
+      "group": "lighting",
+      "name": "暗夜霓虹·冷暖撞色轮廓光",
+      "short": "青紫霓虹边缘光 · 高反差暗调 · 魅惑张力",
+      "use_case": "暗调霓虹都市、雨夜街景、赛博夜店落地窗、高反差冷暖轮廓光",
+      "tags": "dark room, neon rim light, magenta and cyan lighting, dramatic shadows, glossy skin highlights, high contrast, moody lighting",
+      "tip": "强烈凸显霓虹冷暖边缘光、服饰高光与暗调氛围层次。",
+      "preview": "/style_preview/neon_midnight_cyber.jpg",
+      "nsfw": false
+    },
+    {
+      "id": "anima_xipa",
+      "group": "anima",
+      "name": "xipa 华丽光泽画风",
+      "short": "本机真 LoRA (@xipa2026late03-05) · 华丽高光渲染",
+      "use_case": "高饱和细腻皮肤高光、微汗潮红与丰满体积感",
+      "tags": "@xipa2026late03-05",
+      "anima_lora": [
+        "xipa2026late03-05_AnimaB_v01.safetensors",
+        0.85,
+        0.85
+      ],
+      "replace_artist_lora": true,
+      "tip": "自动挂载 xipa2026late03-05_AnimaB_v01.safetensors (0.85) 并注入触发词。",
+      "preview": "",
+      "nsfw": false
+    },
+    {
+      "id": "anima_ba_nai",
+      "group": "anima",
+      "name": "蔚蓝档案清透风 (Blue Archive Style)",
+      "short": "本机真 LoRA · 清爽明亮二游赛璐璐",
+      "use_case": "JK制服、水手服、泳装、干净通透的日系青春感",
+      "tags": "",
+      "anima_lora": [
+        "ba_nai_style_v1.safetensors",
+        0.85,
+        0.85
+      ],
+      "replace_artist_lora": true,
+      "tip": "自动挂载 ba_nai_style_v1.safetensors (0.85)，干净明亮不油腻。",
+      "preview": "/style_preview/anima_ba_nai.jpg",
+      "nsfw": false
+    },
+    {
+      "id": "anima_laserflip",
+      "group": "anima",
+      "name": "Laserflip 鲜明同人画风",
+      "short": "本机真 LoRA · 干净线条与明快上色",
+      "use_case": "表情生动、线条清爽的单人特写与全身立绘",
+      "tags": "",
+      "anima_lora": [
+        "Laserflip.safetensors",
+        0.85,
+        0.85
+      ],
+      "replace_artist_lora": true,
+      "tip": "自动挂载 Laserflip.safetensors (0.85)。",
+      "preview": "",
+      "nsfw": false
+    },
+    {
+      "id": "anima_konya",
+      "group": "anima",
+      "name": "今夜乌江 (Konya Karasue V42) 画风",
+      "short": "本机真 LoRA · 纤细发丝与晶莹瞳孔刻画",
+      "use_case": "精致长发飘逸感、礼服/常服高完成度商业插画",
+      "tags": "",
+      "anima_lora": [
+        "konyaKarasue_Anima1_lora_V42.safetensors",
+        0.8,
+        0.8
+      ],
+      "replace_artist_lora": true,
+      "tip": "自动挂载 konyaKarasue_Anima1_lora_V42.safetensors (0.80)。",
+      "preview": "",
+      "nsfw": false
+    },
+    {
+      "id": "anima_highres_boost",
+      "group": "anima",
+      "name": "高清美学细节增强 (Highres Aesthetic Boost)",
+      "short": "叠加在甜蜜女友 4-LoRA 之上 · 强化发丝与服装纹理",
+      "use_case": "复杂蕾丝、珠宝配饰、大场景细节精修",
+      "tags": "very aesthetic",
+      "anima_lora": [
+        "anima-highres-aesthetic-boost.safetensors",
+        0.65,
+        0.65
+      ],
+      "replace_artist_lora": false,
+      "tip": "不替换 @amakan，作为第 5 枚增强 LoRA (0.65) 叠加挂载。",
+      "preview": "/style_preview/anima_highres_boost.jpg",
+      "nsfw": false
+    },
+    {
+      "id": "krea2_rella",
+      "group": "special",
+      "name": "Krea 2 · Rella 梦幻高光主视觉",
+      "short": "本机 Krea2Rella_c1-st8000 · 戏剧化舞台光影",
+      "use_case": "Krea 2 8步极速生图专属：强烈发光发丝、史诗感海报构图",
+      "tags": "dramatic stage lighting, luminous hair highlights, intricate light particles, cinematic composition",
+      "engine": "krea2",
+      "krea2_lora": [
+        "Krea2-画风\\Krea2Rella_c1-st8000.safetensors",
+        0.8
+      ],
+      "tip": "选中后出图将自动调用 Krea 2 Turbo 引擎并串联当前角色与 Krea2Rella 画风 LoRA。",
+      "preview": "/style_preview/krea2_rella.jpg",
+      "nsfw": false
+    },
+    {
+      "id": "krea2_wooupp",
+      "group": "special",
+      "name": "Krea 2 · si_(wooupp) 细腻插画风",
+      "short": "本机 si_(wooupp)_000001000 · 清透笔触",
+      "use_case": "Krea 2 8步极速生图专属：细腻商业立绘笔触与柔和色彩过渡",
+      "tags": "si_(wooupp), delicate illustration, soft ambient light, refined details",
+      "engine": "krea2",
+      "krea2_lora": [
+        "Krea2-画风\\si_(wooupp)_000001000.safetensors",
+        0.8
+      ],
+      "tip": "选中后出图将自动调用 Krea 2 Turbo 引擎并串联当前角色与 si_(wooupp) 画风 LoRA。",
+      "preview": "/style_preview/krea2_wooupp.jpg",
+      "nsfw": false
+    },
+    {
+      "id": "krea2_quadview",
+      "group": "special",
+      "name": "Krea 2 · 角色四视图设定集 (QuadView)",
+      "short": "本机 Krea2-四视图QuadView · 一键正/侧/背设定图",
+      "use_case": "测试新衣服时一键生成角色正/侧/背多视角全身服装设定图（建议配 1344×896 横屏）",
+      "tags": "character reference sheet, multiple views, front view, side view, back view, full body, standing, simple white background",
+      "engine": "krea2",
+      "krea2_lora": [
+        "Krea2-功能\\Krea2-四视图QuadView_krea2_v1.safetensors",
+        0.9
+      ],
+      "tip": "选中后建议把分辨率切为宽幅横屏 1344×896，8步直出完整角色服装三/四视图！",
+      "preview": "/style_preview/krea2_quadview.jpg",
+      "nsfw": false
+    }
+  ]
+}

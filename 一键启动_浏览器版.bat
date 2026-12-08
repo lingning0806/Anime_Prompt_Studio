@@ -1,0 +1,19 @@
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+title Anime Prompt Studio (8199)
+
+set "PORT=8199"
+for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "try { $c = Get-Content -Raw -Encoding UTF8 '%~dp0studio_config.json' | ConvertFrom-Json; if ($c.port) { $c.port } else { 8199 } } catch { 8199 }"`) do set "PORT=%%p"
+
+set "PY_EXE="
+if exist "%~dp0venv\Scripts\python.exe" set "PY_EXE=%~dp0venv\Scripts\python.exe"
+if "%PY_EXE%"=="" if exist "%~dp0..\venv\Scripts\python.exe" set "PY_EXE=%~dp0..\venv\Scripts\python.exe"
+if "%PY_EXE%"=="" if exist "%~dp0..\python_embeded\python.exe" set "PY_EXE=%~dp0..\python_embeded\python.exe"
+if "%PY_EXE%"=="" set "PY_EXE=python"
+
+echo [Anime Prompt Studio] Python: %PY_EXE%
+echo [Anime Prompt Studio] Opening http://127.0.0.1:%PORT%/workbench.html ...
+start "" "http://127.0.0.1:%PORT%/workbench.html"
+"%PY_EXE%" "%~dp0Qwen_Prompt_Helper.py"
+pause

@@ -1,0 +1,30 @@
+name: "💡 Feature / Workflow Request · 功能与工作流建议"
+description: "Suggest a new feature, ComfyUI workflow support, or UX improvement."
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What problem or creative goal does this solve? / 想解决什么痛点或创作需求？"
+      placeholder: "Describe what you want to achieve in Konstellation Atelier..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed Idea / 期望的实现方式（可选）"
+      placeholder: "Share mockups, tag recipes, ComfyUI node names, or workflow notes..."
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Area / 涉及模块"
+      options:
+        - "Workbench & Prompt Assembly (工作台与拼词)"
+        - "Asset Libraries & DIY (角色/服设/姿势/画风 DIY)"
+        - "Extension Packs & Community Market (扩展包与社区市场)"
+        - "AI / MCP Integration (AI 与 MCP 接口)"
+        - "ComfyUI / Model Compatibility (ComfyUI 与模型适配)"
+        - "i18n / UI Polish (多语言与界面体验)"

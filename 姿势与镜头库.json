@@ -1,0 +1,284 @@
+{
+  "categories": [
+    {
+      "id": "01_stand",
+      "name": "01_站姿与回眸",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "pose_stand_elegant",
+          "name": "优雅微侧站姿",
+          "tags": "full body, standing, contrapposto, slightly turned body, relaxed hands, gentle smile, looking at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_stand_elegant.jpg",
+          "skeleton": "/pose_skeleton/pose_stand_elegant_dwpose.png",
+          "skeleton_file": "pose_stand_elegant_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_stand_lookback",
+          "name": "回眸看镜头",
+          "tags": "cowboy shot, standing, from behind, looking back, looking at viewer, over shoulder gaze, gentle smile",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_stand_lookback.jpg",
+          "skeleton": "/pose_skeleton/pose_stand_lookback_dwpose.png",
+          "skeleton_file": "pose_stand_lookback_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_stand_lean_forward",
+          "name": "双手背身后前倾",
+          "tags": "cowboy shot, standing, leaning forward, arms behind back, looking up at viewer, gentle playful smile",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_stand_lean_forward.jpg",
+          "skeleton": "/pose_skeleton/pose_stand_lean_forward_dwpose.png",
+          "skeleton_file": "pose_stand_lean_forward_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_stand_hip",
+          "name": "单手叉腰酷飒站姿",
+          "tags": "full body, standing, hand on hip, confident posture, slight head tilt, looking at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_stand_hip.jpg",
+          "skeleton": "/pose_skeleton/pose_stand_hip_dwpose.png",
+          "skeleton_file": "pose_stand_hip_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_stand_curtsy",
+          "name": "提裙微屈膝行礼（裙装适配）",
+          "tags": "full body, standing, holding skirt, slight curtsy, elegant posture, looking at viewer, gentle smile",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_stand_curtsy.jpg",
+          "skeleton": "/pose_skeleton/pose_stand_curtsy_dwpose.png",
+          "skeleton_file": "pose_stand_curtsy_dwpose.png",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "02_sit",
+      "name": "02_坐姿与腿部构图",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "pose_sit_crossed",
+          "name": "椅边优雅翘腿坐",
+          "tags": "full body, sitting, crossed legs, hands resting on lap, elegant posture, looking at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_sit_crossed.jpg",
+          "skeleton": "/pose_skeleton/pose_sit_crossed_dwpose.png",
+          "skeleton_file": "pose_sit_crossed_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_sit_wariza",
+          "name": "日系鸭子坐（Wariza）",
+          "tags": "full body, sitting, wariza, sitting on floor, hands on thighs, looking at viewer, soft expression",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_sit_wariza.jpg",
+          "skeleton": "/pose_skeleton/pose_sit_wariza_dwpose.png",
+          "skeleton_file": "pose_sit_wariza_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_sit_hug_legs",
+          "name": "侧坐抱膝",
+          "tags": "full body, sitting, hugging own legs, knees to chest, looking at viewer, gentle gaze",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_sit_hug_legs.jpg",
+          "skeleton": "/pose_skeleton/pose_sit_hug_legs_dwpose.png",
+          "skeleton_file": "pose_sit_hug_legs_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_sit_desk_chin",
+          "name": "趴桌托腮",
+          "tags": "upper body, sitting, arms on table, leaning on table, chin rest, looking at viewer, relaxed smile",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_sit_desk_chin.jpg",
+          "skeleton": "/pose_skeleton/pose_sit_desk_chin_dwpose.png",
+          "skeleton_file": "pose_sit_desk_chin_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_sit_side_legs",
+          "name": "斜坐并腿展长腿",
+          "tags": "full body, sitting, legs together, legs to the side, one hand supporting body behind, looking at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_sit_side_legs.jpg",
+          "skeleton": "/pose_skeleton/pose_sit_side_legs_dwpose.png",
+          "skeleton_file": "pose_sit_side_legs_dwpose.png",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "03_lie_angle",
+      "name": "03_卧姿与俯仰视角",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "pose_lie_side",
+          "name": "侧卧看镜头",
+          "tags": "lying, on side, propping head on hand, relaxed curved posture, looking at viewer, soft gaze",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_lie_side.jpg",
+          "skeleton": "/pose_skeleton/pose_lie_side_dwpose.png",
+          "skeleton_file": "pose_lie_side_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_lie_stomach",
+          "name": "趴卧微抬小腿",
+          "tags": "lying, on stomach, legs up, bent knees, propped on elbows, chin resting on hands, looking at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_lie_stomach.jpg",
+          "skeleton": "/pose_skeleton/pose_lie_stomach_dwpose.png",
+          "skeleton_file": "pose_lie_stomach_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_lie_back_above",
+          "name": "仰卧高机位俯拍",
+          "tags": "lying, on back, from above, hair spread out, arms relaxed, looking up at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_lie_back_above.jpg",
+          "skeleton": "/pose_skeleton/pose_lie_back_above_dwpose.png",
+          "skeleton_file": "pose_lie_back_above_dwpose.png",
+          "nsfw": false
+        },
+        {
+          "id": "pose_low_angle_hero",
+          "name": "低机位仰拍大长腿",
+          "tags": "full body, standing, from below, low angle view, dramatic perspective, looking down at viewer",
+          "source": "preset_pose",
+          "preview": "/pose_preview/pose_low_angle_hero.jpg",
+          "skeleton": "/pose_skeleton/pose_low_angle_hero_dwpose.png",
+          "skeleton_file": "pose_low_angle_hero_dwpose.png",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "07_duo_natural",
+      "name": "07_自然流体双人互动（无僵硬骨架）",
+      "multi": false,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "duo_nat_back_hug",
+          "name": "身后环抱贴肩（自然依偎）",
+          "tags": "1girl, 1boy, couple, hug from behind, arms around waist, chin on shoulder, close together, natural posture, relaxed body language, warm intimacy",
+          "source": "preset_duo_natural",
+          "skeleton_file": "",
+          "nsfw": false
+        },
+        {
+          "id": "duo_nat_kabedon",
+          "name": "靠墙压迫壁咚（近距视线拉扯）",
+          "tags": "1girl, 1boy, couple, kabedon, hand on wall, against wall, leaning forward, height difference, looking at another, intense gaze, dynamic angle, natural posture",
+          "source": "preset_duo_natural",
+          "skeleton_file": "",
+          "nsfw": false
+        },
+        {
+          "id": "duo_nat_hand_walk",
+          "name": "牵手漫步微回眸（动态日常）",
+          "tags": "1girl, 1boy, couple, holding hands, walking together, interlocked fingers, candid motion, looking back, breezy hair, natural posture, cowboy shot",
+          "source": "preset_duo_natural",
+          "skeleton_file": "",
+          "nsfw": false
+        },
+        {
+          "id": "duo_nat_lap_lean",
+          "name": "侧坐依偎靠怀（松弛亲昵）",
+          "tags": "1girl, 1boy, couple, sitting together, leaning on another, head on shoulder, arm around shoulder, relaxed posture, soft natural intimacy",
+          "source": "preset_duo_natural",
+          "skeleton_file": "",
+          "nsfw": false
+        },
+        {
+          "id": "duo_nat_chin_lift",
+          "name": "轻挑下巴近距对视（电影感特写）",
+          "tags": "1girl, 1boy, couple, chin grab, holding chin, close-up, face-to-face, looking at another, slight head tilt, upper body, cinematic framing",
+          "source": "preset_duo_natural",
+          "skeleton_file": "",
+          "nsfw": false
+        },
+        {
+          "id": "duo_nat_princess_carry",
+          "name": "公主抱腾空相拥（动态飘逸）",
+          "tags": "1girl, 1boy, couple, princess carry, carrying, arms around neck, flowing hair, dynamic composition, full body, natural weight distribution",
+          "source": "preset_duo_natural",
+          "skeleton_file": "",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "11_camera_framing",
+      "name": "11_镜头与构图叠层",
+      "multi": true,
+      "nsfw": false,
+      "items": [
+        {
+          "id": "cam_closeup",
+          "name": "大特写头像",
+          "tags": "portrait, close-up, face focus, shallow depth of field",
+          "source": "preset_cam",
+          "nsfw": false
+        },
+        {
+          "id": "cam_cowboy",
+          "name": "七分身牛仔镜头",
+          "tags": "cowboy shot",
+          "source": "preset_cam",
+          "nsfw": false
+        },
+        {
+          "id": "cam_from_above",
+          "name": "高机位俯拍视角",
+          "tags": "from above, high angle view, looking up at viewer",
+          "source": "preset_cam",
+          "nsfw": false
+        },
+        {
+          "id": "cam_from_below",
+          "name": "低机位大仰拍透视",
+          "icon": "🎥",
+          "tags": "from below, low angle, foreshortening, looking down at viewer",
+          "source": "preset_cam",
+          "nsfw": false
+        },
+        {
+          "id": "cam_dutch",
+          "name": "对角倾斜动感构图",
+          "tags": "dutch angle, dynamic composition, slight foreshortening",
+          "source": "preset_cam",
+          "nsfw": false
+        },
+        {
+          "id": "cam_foot_focus",
+          "name": "足部与脚掌透视特写焦点",
+          "icon": "🦶",
+          "tags": "(foot focus:1.3), (soles:1.25), foreshortening",
+          "source": "preset_cam",
+          "nsfw": false
+        },
+        {
+          "id": "cam_mirror_reflection",
+          "name": "🪞 落地镜倒影双视角构图（可叠任意姿势）",
+          "icon": "🪞",
+          "tags": "(mirror:1.35), (reflection:1.35), full-length mirror, looking at own reflection, mirror reflection",
+          "source": "preset_cam",
+          "nsfw": false
+        }
+      ]
+    }
+  ]
+}

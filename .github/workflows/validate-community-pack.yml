@@ -1,0 +1,27 @@
+name: Validate Community Registry & Packs
+
+on:
+  pull_request:
+    paths:
+      - "community_registry.json"
+      - "scripts/validate_community_registry.py"
+      - "packs/**"
+  push:
+    branches: ["main", "master"]
+    paths:
+      - "community_registry.json"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate community_registry.json (Schema & Safety)
+        run: python scripts/validate_community_registry.py --registry community_registry.json

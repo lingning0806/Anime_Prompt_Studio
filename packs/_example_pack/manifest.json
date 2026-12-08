@@ -1,0 +1,16 @@
+{
+  "id": "example_pack",
+  "name": "Example Extension Pack",
+  "version": "1.0.0",
+  "enabled": false,
+  "priority": 200,
+  "libraries": {
+    "characters": "characters.json",
+    "wardrobe": "wardrobe_ext.json",
+    "poses": "poses_ext.json",
+    "scenes": "scenes_ext.json",
+    "styles": "styles_ext.json"
+  },
+  "studios": "studios.json",
+  "guards": "guards.json"
+}

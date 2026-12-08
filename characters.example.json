@@ -1,0 +1,47 @@
+{
+  "default_mode": "general",
+  "characters": [
+    {
+      "id": "general",
+      "label": "🌐 通用 Danbooru 模式（开箱即用）",
+      "short_label": "🌐 通用模式",
+      "header": "masterpiece, best quality, newest, absurdres, highres",
+      "multi_header": "masterpiece, best quality, newest, absurdres, highres",
+      "lora_name": "",
+      "extra_neg": "",
+      "is_char_mode": false
+    },
+    {
+      "id": "example_silver_knight",
+      "label": "🌙 示例 OC · 银发骑士（可在 characters.json 自定义）",
+      "short_label": "🌙 银发骑士",
+      "gender": "female",
+      "header": "masterpiece, best quality, newest, absurdres, highres, 1girl, solo, silver hair, long hair, blue eyes, ahoge",
+      "multi_header": "masterpiece, best quality, newest, absurdres, highres, silver hair, long hair, blue eyes, ahoge",
+      "lora_name": "",
+      "extra_neg": "",
+      "is_char_mode": true
+    },
+    {
+      "id": "example_azure_scholar",
+      "label": "📘 示例 OC · 黑发学者（男角示例，适配双人模式）",
+      "short_label": "📘 黑发学者",
+      "gender": "male",
+      "header": "masterpiece, best quality, newest, absurdres, highres, 1boy, solo, black hair, short hair, amber eyes, slender male",
+      "multi_header": "masterpiece, best quality, newest, absurdres, highres, black hair, short hair, amber eyes, slender male",
+      "lora_name": "",
+      "extra_neg": "",
+      "is_char_mode": true
+    },
+    {
+      "id": "scenery",
+      "label": "🌄 纯背景与光影模式",
+      "short_label": "🌄 纯背景",
+      "header": "",
+      "multi_header": "",
+      "lora_name": "",
+      "extra_neg": "",
+      "is_char_mode": false
+    }
+  ]
+}

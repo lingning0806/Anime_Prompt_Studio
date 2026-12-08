@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>姿势与骨架库 · 星映 · Konstellation Atelier</title>
+  <link rel="stylesheet" href="/static/studio.css" />
+</head>
+<body>
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="app-shell">
+  <div id="sidebarMount"></div>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">💃 姿势与骨架库</h1>
+        <div class="page-desc">点选姿势卡自动同步词条与 DWPose 骨架图到工作台；可上传任意参考图自动提取纯姿势词并生成骨架入库</div>
+      </div>
+      <div class="row">
+        <button class="btn" id="viewToggleBtn" onclick="toggleSkelView()">🦴 切换看骨架图</button>
+        <button class="btn btn-gold" onclick="toggleCollectBox()">⭐ 上传图收藏新姿势</button>
+        <button class="btn" onclick="clearPoseSel()">清空已选</button>
+        <a class="btn btn-primary" href="/workbench.html">✨ 去工作台出图</a>
+      </div>
+    </div>
+
+    <!-- Collect New Pose from Image -->
+    <div class="card" id="collectBox" style="display:none;">
+      <div class="card-title"><span>⭐ 从任意参考图一键提取姿势词 ＋ 自动生成 DWPose 骨架</span></div>
+      <div class="grid-2">
+        <div>
+          <div class="drop-zone" id="poseDrop" onclick="document.getElementById('poseFile').click()">
+            <img id="poseThumb" />
+            <div style="font-size:12.5px;color:var(--muted);">
+              <b style="color:#eef3ff;">📷 点击选择或拖拽参考图</b><br/>
+              自动用 Camie v2 提取纯姿势/镜头词（过滤衣服和背景），保存时自动调用 ComfyUI DWPose 提骨架
+            </div>
+            <input type="file" id="poseFile" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div class="row">
+            <select id="newPoseCat" style="width:180px;"></select>
+            <input type="text" id="newPoseName" placeholder="中文姿势名（如：沙发回眸侧坐）" style="flex:1;" />
+          </div>
+          <textarea id="newPoseTags" rows="2" placeholder="英文 Danbooru 纯姿势/镜头词（上传参考图会自动过滤填入，也可手改）"></textarea>
+          <div class="row">
+            <label class="chk"><input type="checkbox" id="newPoseSkel" checked /> 自动用 DWPose 提取并绑定骨架图</label>
+            <button class="btn btn-primary" id="savePoseBtn" onclick="saveCollectedPose()">保存入库</button>
+            <span class="status-line" id="collectStatus"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" id="poseTabs" style="margin-bottom:10px;"></div>
+      <div id="poseSummary" class="loadout-strip" style="margin-bottom:14px;"></div>
+      <div class="asset-grid" id="poseGrid"></div>
+    </div>
+  </main>
+</div>
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+renderSidebar('poses');
+let poseData = { categories: [] };
+let activeCatId = '__ALL__';
+let skelView = false;
+let uploadedB64 = '';
+
+async function loadPoses() {
+  await StudioStore.ready;
+  _syncSidebarCfUI();
+  const res = await fetch('/api/poses');
+  poseData = await res.json();
+  renderTabs();
+  renderGrid();
+}
+window.onContentFilterChanged = () => { renderTabs(); renderGrid(); };
+
+function toggleSkelView() {
+  skelView = !skelView;
+  document.getElementById('viewToggleBtn').textContent = skelView ? '🖼️ 切换看实拍图' : '🦴 切换看骨架图';
+  renderGrid();
+}
+
+function toggleCollectBox() {
+  const b = document.getElementById('collectBox');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+}
+
+function renderTabs() {
+  const tabs = document.getElementById('poseTabs');
+  const selCat = document.getElementById('newPoseCat');
+  tabs.innerHTML = '';
+  selCat.innerHTML = '';
+
+  const visCats = (poseData.categories || []).map(c => {
+    const visItems = (c.items || []).filter(it => StudioStore.matchesContentFilter(typeof it.nsfw === 'boolean' ? it.nsfw : !!c.nsfw));
+    return { ...c, items: visItems };
+  }).filter(c => StudioStore.matchesContentFilter(!!c.nsfw) && c.items.length > 0);
+  if (activeCatId !== '__ALL__' && !visCats.some(c => c.id === activeCatId)) {
+    activeCatId = '__ALL__';
+  }
+  const total = visCats.reduce((a, c) => a + c.items.length, 0);
+  const allB = document.createElement('button');
+  allB.className = 'tab' + (activeCatId === '__ALL__' ? ' active' : '');
+  allB.textContent = `全部 (${total})`;
+  allB.onclick = () => { activeCatId = '__ALL__'; renderTabs(); renderGrid(); };
+  tabs.appendChild(allB);
+
+  const sortedCats = [...visCats].sort((a, b) => {
+    const na = parseInt(String(a.id || a.name || '').match(/^(\d+)/)?.[1] || '999', 10);
+    const nb = parseInt(String(b.id || b.name || '').match(/^(\d+)/)?.[1] || '999', 10);
+    if (na !== nb) return na - nb;
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  });
+  sortedCats.forEach(cat => {
+    const cleanName = typeof _cleanDisplayCatName === 'function' ? _cleanDisplayCatName(cat.name) : cat.name;
+    const b = document.createElement('button');
+    b.className = 'tab' + (cat.id === activeCatId ? ' active' : '');
+    b.textContent = `${cleanName} (${cat.items.length})${cat.multi ? ' · 可叠加' : ''}`;
+    b.onclick = () => { activeCatId = cat.id; renderTabs(); renderGrid(); };
+    tabs.appendChild(b);
+
+    const opt = document.createElement('option');
+    opt.value = cat.id; opt.textContent = cleanName;
+    selCat.appendChild(opt);
+  });
+  if (!sortedCats.some(c => c.id === '06_我的收藏姿势')) {
+    const opt = document.createElement('option');
+    opt.value = '06_我的收藏姿势'; opt.textContent = '我的收藏姿势';
+    selCat.appendChild(opt);
+  }
+}
+
+function togglePose(cat, it) {
+  const st = StudioStore.get();
+  const sel = { ...(st.selectedPoses || {}) };
+  if (sel[it.id]) {
+    delete sel[it.id];
+    showToast('已取消姿势：' + it.name);
+  } else {
+    if (!cat.multi) {
+      Object.keys(sel).forEach(k => { if (sel[k].catId === cat.id) delete sel[k]; });
+    }
+    sel[it.id] = { catId: cat.id, name: it.name, tags: it.tags, skeleton_file: it.skeleton_file || '' };
+    showToast('已装配姿势：' + it.name + (it.skeleton_file ? '（🦴已关联骨架）' : ''));
+  }
+  const hasSkel = Object.values(sel).some(x => x && x.skeleton_file);
+  StudioStore.set({ selectedPoses: sel, usePoseCn: hasSkel ? true : st.usePoseCn });
+  renderGrid();
+}
+
+function clearPoseSel() {
+  StudioStore.set({ selectedPoses: {} });
+  showToast('已清空已选姿势');
+  renderGrid();
+}
+
+function renderSummary() {
+  const box = document.getElementById('poseSummary');
+  const names = StudioStore.getPoseNames();
+  const tags = StudioStore.getPoseTags();
+  const skel = StudioStore.getPoseSkeletonFile();
+  if (!names.length) {
+    box.innerHTML = '<span style="color:var(--muted);font-size:12.5px;">暂未勾选姿势 —— 点击下方任意动作卡即可装配（镜头叠层类支持与姿势多选叠加）</span>';
+    return;
+  }
+  box.innerHTML = `
+    <div style="width:100%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <span style="font-size:12.5px;">已装配姿势：<b style="color:var(--gold);">${names.join(' ＋ ')}</b> ${skel ? '<span class="nav-badge" style="color:#8cd0ff;">🦴 骨架已就绪</span>' : ''}</span>
+      <div class="row">
+        <button class="btn btn-sm" onclick="navigator.clipboard.writeText(StudioStore.getPoseTags());showToast('已复制姿势词！')">📋 复制姿势词</button>
+        <a class="btn btn-sm btn-primary" href="/workbench.html">✨ 去工作台出图</a>
+      </div>
+    </div>
+    <div style="width:100%;font-size:11.5px;color:var(--muted);word-break:break-word;">${tags}</div>
+  `;
+}
+
+function renderGrid() {
+  renderSummary();
+  const grid = document.getElementById('poseGrid');
+  grid.innerHTML = '';
+  const sel = StudioStore.get().selectedPoses || {};
+  const cats = activeCatId === '__ALL__' ? poseData.categories : poseData.categories.filter(c => c.id === activeCatId);
+
+  cats.forEach(cat => {
+    cat.items.forEach(it => {
+      const isNsfw = (typeof it.nsfw === 'boolean') ? it.nsfw : !!cat.nsfw;
+      if (!StudioStore.matchesContentFilter(isNsfw)) return;
+      const isAct = !!sel[it.id];
+      const card = document.createElement('div');
+      card.className = 'asset-card' + (isAct ? ' active' : '');
+      card.onclick = () => togglePose(cat, it);
+      const src = (skelView && it.skeleton) ? it.skeleton : it.preview;
+      const imgHtml = src
+        ? `<img src="${src}?v=2" alt="${it.name}" loading="lazy" />`
+        : `<div style="width:100%;aspect-ratio:3/4;display:flex;align-items:center;justify-content:center;background:#0a0e16;font-size:30px;">🎥</div>`;
+      const isCustom = !it._pack_id && !cat._pack_id && (it.source === 'custom_pose' || String(it.id || '').startsWith('pose_custom_'));
+      card.innerHTML = `
+        ${imgHtml}
+        <div class="asset-meta">
+          <div class="asset-name">${isAct ? '✅ ' : ''}${escapeHtml(it.name)}${it.skeleton_file ? ' 🦴' : ''}</div>
+          <div class="asset-tags" title="${escapeHtml(it.tags || '')}">${escapeHtml(it.tags || '')}</div>
+          <div class="asset-actions" style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button class="btn btn-sm js-copy-pose">📋 复制</button>
+            ${isCustom ? `<button class="btn btn-sm js-edit-pose">✏️</button><button class="btn btn-sm js-del-pose" style="color:#fda4af;">🗑️</button>` : ''}
+          </div>
+        </div>`;
+      const cpBtn = card.querySelector('.js-copy-pose');
+      if (cpBtn) cpBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        copyTextSafe(it.tags || '', '已复制：' + (it.name || ''));
+      });
+      const edBtn = card.querySelector('.js-edit-pose');
+      if (edBtn) edBtn.addEventListener('click', (ev) => { ev.stopPropagation(); editCustomPose(cat.id, it); });
+      const delBtn = card.querySelector('.js-del-pose');
+      if (delBtn) delBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteCustomPose(it); });
+      grid.appendChild(card);
+    });
+  });
+}
+
+document.getElementById('poseFile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = async (ev) => {
+    uploadedB64 = ev.target.result;
+    const th = document.getElementById('poseThumb');
+    th.src = uploadedB64; th.style.display = 'block';
+    const st = document.getElementById('collectStatus');
+    st.textContent = '正在用 Camie v2 反推并自动过滤纯姿势词...';
+    try {
+      const tRes = await fetch('/api/wd14_tag', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ image_b64: uploadedB64, engine: 'camie', strip_appearance: true, threshold: 0.45 })
+      });
+      const td = await tRes.json();
+      const exRes = await fetch('/api/poses/extract_tags', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ raw_tags: td.tags || '' })
+      });
+      const ex = await exRes.json();
+      document.getElementById('newPoseTags').value = ex.pose_tags || td.tags || '';
+      st.textContent = '已自动过滤出纯姿势/镜头词！填好名称点「保存入库」即可同时提取骨架';
+    } catch (err) {
+      st.textContent = '反推失败：' + err.message;
+    }
+  };
+  r.readAsDataURL(f);
+});
+
+let editingPoseId = '';
+
+function editCustomPose(catId, it) {
+  editingPoseId = it.id;
+  uploadedB64 = '';
+  document.getElementById('newPoseCat').value = catId || '06_我的收藏姿势';
+  document.getElementById('newPoseName').value = it.name || '';
+  document.getElementById('newPoseTags').value = it.tags || '';
+  document.getElementById('savePoseBtn').textContent = '💾 保存修改';
+  document.getElementById('collectStatus').textContent = '正在编辑自定义姿势：' + (it.name || it.id);
+  const th = document.getElementById('poseThumb');
+  if (it.preview) { th.src = it.preview + '?v=' + Date.now(); th.style.display = 'block'; }
+  else { th.style.display = 'none'; }
+  document.getElementById('collectBox').style.display = 'block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function deleteCustomPose(it) {
+  if (!confirm(`确定删除自定义姿势「${it.name || it.id}」吗？`)) return;
+  const res = await fetch('/api/poses/delete', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: it.id }),
+  });
+  const d = await res.json();
+  if (d.error) { showToast('❌ 删除失败：' + d.error); return; }
+  poseData = d.pose_lib || poseData;
+  renderTabs(); renderGrid();
+  showToast('🗑️ 已删除姿势：' + (it.name || it.id));
+}
+
+async function saveCollectedPose() {
+  const cat_id = document.getElementById('newPoseCat').value || '06_我的收藏姿势';
+  const name = document.getElementById('newPoseName').value.trim();
+  const tags = document.getElementById('newPoseTags').value.trim();
+  const extract_skeleton = document.getElementById('newPoseSkel').checked;
+  if (!name || !tags) { showToast('请填写姿势名和英文姿势词'); return; }
+  const btn = document.getElementById('savePoseBtn');
+  const st = document.getElementById('collectStatus');
+  btn.disabled = true;
+  const isEdit = !!editingPoseId;
+  st.textContent = isEdit ? '正在保存修改...' : (extract_skeleton && uploadedB64 ? '正在调用 ComfyUI DWPose 提取骨架并保存...' : '正在保存...');
+  try {
+    const url = isEdit ? '/api/poses/update' : '/api/poses/add';
+    const payload = isEdit
+      ? { id: editingPoseId, cat_id, name, tags, preview_b64: uploadedB64 }
+      : { cat_id, name, tags, preview_b64: uploadedB64, extract_skeleton };
+    const res = await fetch(url, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const d = await res.json();
+    if (d.error) throw new Error(d.error);
+    poseData = d.pose_lib;
+    activeCatId = cat_id;
+    renderTabs(); renderGrid();
+    editingPoseId = '';
+    btn.textContent = '保存入库';
+    document.getElementById('newPoseName').value = '';
+    document.getElementById('newPoseTags').value = '';
+    uploadedB64 = '';
+    document.getElementById('poseThumb').style.display = 'none';
+    st.textContent = '';
+    document.getElementById('collectBox').style.display = 'none';
+    showToast(isEdit ? `✅ 已更新姿势「${name}」` : `已收藏「${name}」${d.skeleton_extracted ? '（🦴已绑定 DWPose 骨架）' : ''}`);
+  } catch (e) {
+    st.textContent = '保存失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+loadPoses();
+</script>
+</body>
+</html>

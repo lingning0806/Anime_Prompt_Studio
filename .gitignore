@@ -1,0 +1,30 @@
+# Runtime state & user configs
+studio_state.json
+studio_last_ref.jpg
+studio_config.json
+models.json
+characters.json
+.civitai_token
+*.log
+
+# Private / studio extension packs (keep only docs & example template)
+packs/*
+!packs/README.md
+!packs/_example_pack/
+
+# Backups, releases & caches
+_backup/
+_backup_*/
+_pre_pack_backup/
+share_releases/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Large local models (download on demand)
+models/**/*.onnx
+models/**/*.safetensors
+models/**/*.ckpt
+models/**/*.pt
+models/**/*.pth

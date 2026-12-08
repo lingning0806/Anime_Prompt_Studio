@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>历史出图画廊 · 星映 · Konstellation Atelier</title>
+  <link rel="stylesheet" href="/static/studio.css" />
+</head>
+<body>
+<script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
+<div class="app-shell">
+  <div id="sidebarMount"></div>
+  <main class="main-content">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">🖼️ 历史出图画廊</h1>
+        <div class="page-desc">自动读取 ComfyUI/output 最新生成的 PNG；点击任意成图可查看原图、提取工作流提示词与种子，一键送回工作台精修</div>
+      </div>
+      <div class="row">
+        <input type="search" id="gallerySearch" placeholder="🔍 搜索文件名或目录..." oninput="renderGallery()" style="width:190px;" />
+        <select id="galleryFolder" onchange="renderGallery()" style="max-width:190px;">
+          <option value="__ALL__">全部目录</option>
+        </select>
+        <button class="btn" onclick="loadGallery()">🔄 刷新</button>
+        <button class="btn" onclick="openOutputDir()">📁 打开输出目录</button>
+        <a class="btn btn-primary" href="/workbench.html">✨ 去工作台</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="asset-grid" id="galleryGrid" style="grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));">
+        <div class="status-line">正在扫描 ComfyUI/output ...</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Lightbox Modal -->
+<div class="modal-backdrop" id="imgModal" onclick="if(event.target===this)closeModal()">
+  <div class="modal-card">
+    <div>
+      <img id="modalImg" style="width:100%;max-height:76vh;object-fit:contain;border-radius:10px;background:#080b10;" />
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <div class="row" style="justify-content:space-between;">
+        <b id="modalTitle" style="color:var(--gold);font-size:14px;word-break:break-all;"></b>
+        <button class="btn btn-sm" onclick="closeModal()">✕ 关闭</button>
+      </div>
+      <div class="status-line" id="modalMeta">正在读取 PNG 原生元数据...</div>
+      <label class="field-label"><span>正向提示词（PNG 原生元数据）</span></label>
+      <textarea id="modalPos" rows="7" readonly></textarea>
+      <label class="field-label"><span>负向提示词</span></label>
+      <textarea id="modalNeg" rows="3" readonly></textarea>
+      <div class="row" style="margin-top:auto;">
+        <button class="btn btn-primary" id="sendBackBtn" onclick="sendBackToWorkbench()">⚡ 发回工作台继续精修</button>
+        <button class="btn" onclick="copyTextSafe(document.getElementById('modalPos').value, '已复制正向提示词！')">📋 复制正向词</button>
+        <a class="btn" id="modalRawLink" target="_blank">🖼️ 打开原图</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/store.js"></script>
+<script>
+renderSidebar('gallery');
+let modalSeed = '';
+let galleryItems = [];
+
+async function loadGallery() {
+  await StudioStore.ready;
+  const g = document.getElementById('galleryGrid');
+  g.innerHTML = '<div class="status-line">正在读取最新出图...</div>';
+  const sfwQ = (StudioStore.getContentFilter() === 'sfw') ? '&sfw=1' : '';
+  const res = await fetch('/api/gallery?limit=80' + sfwQ, { cache: 'no-store' });
+  const d = await res.json();
+  galleryItems = d.items || [];
+  const sel = document.getElementById('galleryFolder');
+  if (sel) {
+    const prev = sel.value || '__ALL__';
+    const folders = Array.from(new Set(galleryItems.map(x => x.subfolder || '根目录'))).sort();
+    sel.innerHTML = '<option value="__ALL__">全部目录 (' + galleryItems.length + ')</option>' +
+      folders.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+    if (folders.includes(prev)) sel.value = prev;
+  }
+  renderGallery();
+}
+
+function renderGallery() {
+  const g = document.getElementById('galleryGrid');
+  g.innerHTML = '';
+  const q = ((document.getElementById('gallerySearch') || {}).value || '').trim().toLowerCase();
+  const folder = ((document.getElementById('galleryFolder') || {}).value || '__ALL__');
+  const items = galleryItems.filter(it => {
+    const f = it.subfolder || '根目录';
+    if (folder !== '__ALL__' && f !== folder) return false;
+    if (q && !(it.filename + ' ' + f).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (!items.length) {
+    g.innerHTML = '<div class="status-line">未找到匹配的历史出图 PNG</div>';
+    return;
+  }
+  items.forEach(it => {
+    const card = document.createElement('div');
+    card.className = 'asset-card';
+    card.onclick = () => openModal(it);
+    card.innerHTML = `
+      <img src="${it.url}" loading="lazy" alt="${escapeHtml(it.filename)}" />
+      <div class="asset-meta">
+        <div class="asset-name" title="${escapeHtml(it.filename)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.filename)}</div>
+        <div class="asset-tags" title="${escapeHtml(it.subfolder || '')}">${escapeHtml(it.subfolder ? it.subfolder + ' · ' : '')}${escapeHtml(it.mtime_str || '')}</div>
+      </div>`;
+    g.appendChild(card);
+  });
+}
+
+async function openModal(it) {
+  document.getElementById('imgModal').classList.add('open');
+  document.getElementById('modalImg').src = it.url;
+  document.getElementById('modalTitle').textContent = it.filename;
+  document.getElementById('modalRawLink').href = it.url;
+  document.getElementById('modalPos').value = '';
+  document.getElementById('modalNeg').value = '';
+  document.getElementById('modalMeta').textContent = '正在解析 PNG 元数据...';
+  modalSeed = '';
+
+  try {
+    const res = await fetch(`/api/gallery/meta?filename=${encodeURIComponent(it.filename)}&subfolder=${encodeURIComponent(it.subfolder || '')}`);
+    const m = await res.json();
+    if (m.found) {
+      document.getElementById('modalPos').value = m.positive || '';
+      document.getElementById('modalNeg').value = m.negative || '';
+      modalSeed = m.seed ? String(m.seed) : '';
+      document.getElementById('modalMeta').textContent = `Seed: ${m.seed || '未知'} · 分辨率: ${m.width || '?'}×${m.height || '?'}`;
+    } else {
+      document.getElementById('modalMeta').textContent = m.error || '该 PNG 不含原生工作流元数据';
+    }
+  } catch (e) {
+    document.getElementById('modalMeta').textContent = '读取失败：' + e.message;
+  }
+}
+
+function closeModal() {
+  document.getElementById('imgModal').classList.remove('open');
+}
+
+function sendBackToWorkbench() {
+  const pos = document.getElementById('modalPos').value.trim();
+  const neg = document.getElementById('modalNeg').value.trim();
+  if (!pos) { showToast('该图没有可回传的提示词'); return; }
+  StudioStore.set({ currentPrompt: pos, negPrompt: neg, renderSeed: modalSeed });
+  showToast('已写入工作台，正在跳转...');
+  setTimeout(() => location.href = '/workbench.html', 250);
+}
+
+async function openOutputDir() {
+  const res = await fetch('/api/open_output', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}) });
+  const d = await res.json();
+  const p = (d && d.path) ? d.path : '';
+  if (p) {
+    await copyTextSafe(p);
+    showToast('📁 已打开并复制路径：' + p);
+  } else {
+    showToast('未能定位输出目录，请检查 studio_config.json 中的 comfy_root');
+  }
+}
+
+loadGallery();
+window.onContentFilterChanged = () => { loadGallery(); };
+</script>
+</body>
+</html>

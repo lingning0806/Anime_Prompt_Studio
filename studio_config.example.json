@@ -1,0 +1,18 @@
+{
+  "studio_title": "星映 · Konstellation Atelier",
+  "port": 8199,
+  "comfy_url": "http://127.0.0.1:8188",
+  "ollama_url": "http://127.0.0.1:11434",
+  "comfy_root": "../ComfyUI",
+  "camie_onnx_path": "models/camie_tagger/camie-tagger-v2.onnx",
+  "camie_meta_path": "models/camie_tagger/camie-tagger-v2-metadata.json",
+  "checkpoint_name": "auto",
+  "prediction_type": "auto",
+  "char_lora_name": "",
+  "smooth_lora_name": "",
+  "scenery_lora_name": "",
+  "controlnet_union_name": "auto",
+  "update_repo": "lingning0806/Anime_Prompt_Studio",
+  "update_mirror": "",
+  "community_registry_url": ""
+}

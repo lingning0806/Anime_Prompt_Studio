@@ -1,0 +1,213 @@
+{
+  "categories": [
+    {
+      "id": "01_bedroom_private",
+      "name": "01_卧室与私密空间",
+      "nsfw": false,
+      "items": [
+        {
+          "id": "scene_bed_silk_dim",
+          "name": "🛏️ 昏暗丝绸大床卧室（暖光柔帘）",
+          "tags": "indoors, luxury bedroom, king-size bed, silk bed sheets, messy sheets, dim warm bedside lamp, sheer curtains, cozy intimate atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_bed_sunlight",
+          "name": "☀️ 晨光白床单卧室（慵懒日常）",
+          "tags": "indoors, bright bedroom, white bed sheets, pillows, morning sunlight through window, curtains, dust motes, soft shadows",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_bed_penthouse_night",
+          "name": "🌃 高层落地窗夜景卧室",
+          "tags": "indoors, luxury penthouse bedroom, floor-to-ceiling window, city lights at night, moonlight, bed, dark blue ambiance",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_mirror_dressing_room",
+          "name": "🪞 奢华衣帽间落地镜前（暖灯绒毯）",
+          "tags": "indoors, luxury walk-in closet, dressing room, (full-length mirror:1.3), (reflection:1.3), warm vanity lights, soft rug, hanging dresses in background",
+          "source": "preset_scene",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "02_classroom_campus",
+      "name": "02_教室与校园空间",
+      "nsfw": false,
+      "items": [
+        {
+          "id": "scene_class_sunset",
+          "name": "🌇 黄昏靠窗教室（放学后夕阳）",
+          "tags": "indoors, school classroom, wooden school desks, blackboard, window light, golden hour sunset, orange sunbeams, long shadows, dust motes",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_class_afterschool_empty",
+          "name": "🏫 无人空教室 / 讲台课桌（静谧午后）",
+          "tags": "indoors, empty classroom, teacher's desk, chalkboard, rows of wooden desks, curtains blowing in breeze, soft afternoon sunlight",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_class_night_moon",
+          "name": "🌙 深夜月光空教室（静谧微凉）",
+          "tags": "indoors, dark classroom at night, moonlight through tall windows, silver light beams across desks, chalkboard, deep blue shadows",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_library_classic",
+          "name": "📚 古典高架图书馆 / 书海",
+          "tags": "indoors, grand wooden library, tall bookshelves filled with old books, arched windows, warm desk lamp, dust motes, scholarly atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_infirmary_curtain",
+          "name": "🩺 校园保健室（白布帘病床）",
+          "tags": "indoors, school infirmary, white privacy curtains, single bed, sunlight through blinds, quiet secluded atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "03_castle_gothic",
+      "name": "03_古堡 · 教堂与欧式宫廷",
+      "nsfw": false,
+      "items": [
+        {
+          "id": "scene_castle_hall",
+          "name": "🏰 哥特古堡大厅（烛光石柱长廊）",
+          "tags": "indoors, gothic castle hall, tall stone pillars, arched windows, flickering candelabras, red carpet, dramatic chiaroscuro lighting",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_castle_balcony",
+          "name": "🦇 古堡露台 / 满月夜空",
+          "tags": "outdoors, gothic castle balcony, carved stone balustrade, giant full moon, starry night sky, drifting clouds, cold silver moonlight",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_castle_throne",
+          "name": "👑 暗黑王座厅 / 猩红丝绒宝座",
+          "tags": "indoors, gothic throne room, ornate velvet throne, stained glass windows, volumetric god rays, dust motes, regal atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_cathedral_stained",
+          "name": "⛪ 哥特大教堂彩绘玻璃（丁达尔圣光）",
+          "tags": "indoors, gothic cathedral, towering stained glass windows, colorful light beams, stone arches, floating dust particles, cinematic atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_opera_box",
+          "name": "🎭 古典歌剧院红丝绒包厢",
+          "tags": "indoors, vintage european opera house, crimson velvet balcony box, gilded trim, warm crystal chandelier glow, bokeh stage lights",
+          "source": "preset_scene",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "04_nightclub_urban",
+      "name": "04_夜店 · 酒吧与霓虹都市",
+      "nsfw": false,
+      "items": [
+        {
+          "id": "scene_club_booth",
+          "name": "🍸 暗调夜店 VIP 卡座（粉紫激光氛围）",
+          "tags": "indoors, nightclub, VIP leather booth, neon pink and cyan lighting, laser beams, dance floor bokeh, hazy club atmosphere, rim light",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_club_bar",
+          "name": "🥃 赛博霓虹酒吧吧台（微醺迷离）",
+          "tags": "indoors, dimly lit cocktail bar, glowing liquor bottles shelf, neon reflections on dark counter, moody amber and magenta lighting, bokeh",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_club_dancefloor",
+          "name": "🪩 夜店舞池霓虹灯海（动态光晕）",
+          "tags": "indoors, nightclub dance floor, colorful spotlights, volumetric neon beams, lens flare, purple and blue glow, energetic night atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_urban_rain_neon",
+          "name": "🌧️ 雨夜赛博霓虹街景（水洼倒影）",
+          "tags": "outdoors, rainy city street at night, glowing neon signs, wet asphalt reflections, puddles, bokeh streetlights, cinematic cyan and magenta palette",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_rooftop_night",
+          "name": "🌆 都市天台夜景（栏杆与万家灯火）",
+          "tags": "outdoors, building rooftop at night, chain-link fence, glowing city skyline, starry night sky, night breeze, cool rim lighting",
+          "source": "preset_scene",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "05_planetarium_fantasy",
+      "name": "05_星象馆 · 幻想与棚拍",
+      "nsfw": false,
+      "items": [
+        {
+          "id": "scene_planetarium_dome",
+          "name": "🌌 穹顶星象馆（星轨投影与银河天幕）",
+          "tags": "indoors, planetarium dome, starry night projection across domed ceiling, glowing constellations, celestial star chart, vintage brass projector, deep indigo cosmic glow",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_observatory_brass",
+          "name": "🔭 古典黄铜观星台（星盘与璀璨星夜）",
+          "tags": "indoors, antique astronomical observatory, giant brass telescope, rotating armillary sphere, open dome revealing Milky Way, warm lantern and starlight",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_starry_mirror",
+          "name": "✨ 无尽星海镜面水洼（水天一色）",
+          "tags": "outdoors, endless shallow reflective water, starry night sky, Milky Way reflection, glowing floating stardust, dreamy surreal atmosphere",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_studio_dark",
+          "name": "🖤 极简纯黑棚拍影棚（试服设/高对比）",
+          "tags": "simple background, dark studio background, subtle spotlight vignette, clean rim lighting",
+          "source": "preset_scene",
+          "nsfw": false
+        },
+        {
+          "id": "scene_studio_white",
+          "name": "🤍 极简纯白影棚（干净清透立绘）",
+          "tags": "simple background, clean white studio background, soft diffused studio lighting",
+          "source": "preset_scene",
+          "nsfw": false
+        }
+      ]
+    },
+    {
+      "id": "06_my_scenes",
+      "name": "06_我的收藏场景",
+      "nsfw": false,
+      "items": []
+    }
+  ]
+}

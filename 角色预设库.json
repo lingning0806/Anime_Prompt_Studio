@@ -1,0 +1,605 @@
+{
+  "categories": [
+    {
+      "id": "01_原神",
+      "name": "⚔️ 原神（Genshin Impact）",
+      "items": [
+        {
+          "id": "char_furina",
+          "name": "芙宁娜 (Furina)",
+          "tags": "1girl, solo, furina (genshin impact), white hair, blue streaks, short hair, heterochromia, blue eyes, ahoge",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_furina.jpg"
+        },
+        {
+          "id": "char_raiden_shogun",
+          "name": "雷电将军 (Raiden Shogun)",
+          "tags": "1girl, solo, raiden shogun, purple hair, long hair, braid, purple eyes, mole under eye",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_raiden_shogun.jpg"
+        },
+        {
+          "id": "char_hu_tao",
+          "name": "胡桃 (Hu Tao)",
+          "tags": "1girl, solo, hu tao (genshin impact), brown hair, twintails, red eyes, flower-shaped pupils",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_hu_tao.jpg"
+        },
+        {
+          "id": "char_ganyu",
+          "name": "甘雨 (Ganyu)",
+          "tags": "1girl, solo, ganyu (genshin impact), blue hair, long hair, purple eyes, horns, ahoge",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_ganyu.jpg"
+        },
+        {
+          "id": "char_arlecchino",
+          "name": "阿蕾奇诺·仆人 (Arlecchino)",
+          "tags": "1girl, solo, arlecchino (genshin impact), white hair, streaked hair, ponytail, black sclera, x-shaped pupils, red eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_arlecchino.jpg"
+        },
+        {
+          "id": "char_nahida",
+          "name": "纳西妲 (Nahida)",
+          "tags": "1girl, solo, nahida (genshin impact), white hair, gradient hair, side ponytail, green eyes, pointy ears",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_nahida.jpg"
+        }
+      ]
+    },
+    {
+      "id": "02_星穹铁道",
+      "name": "🚂 崩坏：星穹铁道（HSR）",
+      "items": [
+        {
+          "id": "char_firefly",
+          "name": "流萤 (Firefly)",
+          "tags": "1girl, solo, firefly (honkai: star rail), grey hair, long hair, purple eyes, hairband",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_firefly.jpg"
+        },
+        {
+          "id": "char_kafka",
+          "name": "卡芙卡 (Kafka)",
+          "tags": "1girl, solo, kafka (honkai: star rail), purple hair, medium hair, purple eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_kafka.jpg"
+        },
+        {
+          "id": "char_sparkle",
+          "name": "花火 (Sparkle)",
+          "tags": "1girl, solo, sparkle (honkai: star rail), black hair, twintails, red eyes, flower-shaped pupils",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_sparkle.jpg"
+        },
+        {
+          "id": "char_acheron",
+          "name": "黄泉 (Acheron)",
+          "tags": "1girl, solo, acheron (honkai: star rail), purple hair, long hair, purple eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_acheron.jpg"
+        },
+        {
+          "id": "char_robin",
+          "name": "知更鸟 (Robin)",
+          "tags": "1girl, solo, robin (honkai: star rail), silver hair, long hair, green eyes, halo, head wings",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_robin.jpg"
+        },
+        {
+          "id": "char_silver_wolf",
+          "name": "银狼 (Silver Wolf)",
+          "tags": "1girl, solo, silver wolf (honkai: star rail), grey hair, drill hair, side ponytail, grey eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_silver_wolf.jpg"
+        }
+      ]
+    },
+    {
+      "id": "03_明日方舟",
+      "name": "🛡️ 明日方舟（Arknights）",
+      "items": [
+        {
+          "id": "char_texas",
+          "name": "德克萨斯 (Texas)",
+          "tags": "1girl, solo, texas (arknights), black hair, long hair, orange eyes, wolf ears, wolf tail",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_texas.jpg"
+        },
+        {
+          "id": "char_skadi",
+          "name": "斯卡蒂 (Skadi)",
+          "tags": "1girl, solo, skadi (arknights), white hair, very long hair, red eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_skadi.jpg"
+        },
+        {
+          "id": "char_surtr",
+          "name": "史尔特尔·42姐 (Surtr)",
+          "tags": "1girl, solo, surtr (arknights), red hair, very long hair, purple eyes, horns",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_surtr.jpg"
+        },
+        {
+          "id": "char_lappland",
+          "name": "拉普兰德 (Lappland)",
+          "tags": "1girl, solo, lappland (arknights), white hair, grey hair, long hair, grey eyes, wolf ears, wolf tail",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_lappland.jpg"
+        },
+        {
+          "id": "char_amiya",
+          "name": "阿米娅 (Amiya)",
+          "tags": "1girl, solo, amiya (arknights), brown hair, medium hair, blue eyes, rabbit ears",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_amiya.jpg"
+        },
+        {
+          "id": "char_w_arknights",
+          "name": "W (Arknights)",
+          "tags": "1girl, solo, w (arknights), white hair, colored inner hair, long hair, red eyes, demon horns",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_w_arknights.jpg"
+        }
+      ]
+    },
+    {
+      "id": "04_蔚蓝档案",
+      "name": "🏫 蔚蓝档案（Blue Archive）",
+      "items": [
+        {
+          "id": "char_hoshino",
+          "name": "小鸟游星野 (Hoshino)",
+          "tags": "1girl, solo, hoshino (blue archive), pink hair, long hair, ahoge, heterochromia, blue eyes, yellow eyes, halo",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_hoshino.jpg"
+        },
+        {
+          "id": "char_shiroko",
+          "name": "砂狼白子 (Shiroko)",
+          "tags": "1girl, solo, shiroko (blue archive), grey hair, short hair, blue eyes, wolf ears, halo",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_shiroko.jpg"
+        },
+        {
+          "id": "char_yuuka",
+          "name": "早濑优香 (Yuuka)",
+          "tags": "1girl, solo, yuuka (blue archive), blue hair, twintails, purple eyes, halo",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_yuuka.jpg"
+        },
+        {
+          "id": "char_asuna",
+          "name": "一之濑明日奈 (Asuna)",
+          "tags": "1girl, solo, asuna (blue archive), blonde hair, very long hair, blue eyes, halo",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_asuna.jpg"
+        },
+        {
+          "id": "char_hina",
+          "name": "空崎日奈 (Hina)",
+          "tags": "1girl, solo, hina (blue archive), white hair, very long hair, purple eyes, demon horns, halo",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_hina.jpg"
+        },
+        {
+          "id": "char_mika",
+          "name": "圣园未花 (Mika)",
+          "tags": "1girl, solo, mika (blue archive), pink hair, long hair, yellow eyes, angel wings, halo",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_mika.jpg"
+        }
+      ]
+    },
+    {
+      "id": "05_鸣潮",
+      "name": "🌊 鸣潮（Wuthering Waves）",
+      "items": [
+        {
+          "id": "char_changli",
+          "name": "长离 (Changli)",
+          "tags": "1girl, solo, changli (wuthering waves), pink hair, long hair, yellow eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_changli.jpg"
+        },
+        {
+          "id": "char_jinhsi",
+          "name": "今汐 (Jinhsi)",
+          "tags": "1girl, solo, jinhsi (wuthering waves), white hair, very long hair, yellow eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_jinhsi.jpg"
+        },
+        {
+          "id": "char_yinlin",
+          "name": "吟霖 (Yinlin)",
+          "tags": "1girl, solo, yinlin (wuthering waves), red hair, long hair, green eyes, pointy ears",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_yinlin.jpg"
+        },
+        {
+          "id": "char_camellya",
+          "name": "椿 (Camellya)",
+          "tags": "1girl, solo, camellya (wuthering waves), white hair, gradient hair, twintails, red eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_camellya.jpg"
+        }
+      ]
+    },
+    {
+      "id": "06_热门番剧与经典",
+      "name": "🎬 热门番剧与经典角色",
+      "items": [
+        {
+          "id": "char_frieren",
+          "name": "芙莉莲 (Frieren)",
+          "tags": "1girl, solo, frieren, white hair, twintails, green eyes, pointy ears",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_frieren.jpg"
+        },
+        {
+          "id": "char_fern",
+          "name": "菲伦 (Fern)",
+          "tags": "1girl, solo, fern (sousou no frieren), purple hair, very long hair, purple eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_fern.jpg"
+        },
+        {
+          "id": "char_bocchi",
+          "name": "后藤一里·波奇酱 (Gotoh Hitori)",
+          "tags": "1girl, solo, gotoh hitori, pink hair, long hair, blue eyes, cube hair ornament",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_bocchi.jpg"
+        },
+        {
+          "id": "char_makima",
+          "name": "玛奇玛 (Makima)",
+          "tags": "1girl, solo, makima (chainsaw man), red hair, braid, yellow eyes, ringed eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_makima.jpg"
+        },
+        {
+          "id": "char_yor",
+          "name": "约尔·福杰 (Yor Briar)",
+          "tags": "1girl, solo, yor briar, black hair, long hair, red eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_yor.jpg"
+        },
+        {
+          "id": "char_saber",
+          "name": "阿尔托莉雅·Saber (Artoria)",
+          "tags": "1girl, solo, artoria pendragon (fate), blonde hair, hair bun, ahoge, green eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_saber.jpg"
+        },
+        {
+          "id": "char_rem",
+          "name": "雷姆 (Rem)",
+          "tags": "1girl, solo, rem (re:zero), blue hair, short hair, hair over one eye, blue eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_rem.jpg"
+        },
+        {
+          "id": "char_miku",
+          "name": "初音未来 (Hatsune Miku)",
+          "tags": "1girl, solo, hatsune miku, aqua hair, very long hair, twintails, aqua eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_miku.jpg"
+        },
+        {
+          "id": "char_reimu",
+          "name": "博丽灵梦 (Hakurei Reimu)",
+          "tags": "1girl, solo, hakurei reimu, brown hair, long hair, brown eyes, red ribbon, hair ribbon",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_reimu.jpg"
+        },
+        {
+          "id": "char_marisa",
+          "name": "雾雨魔理沙 (Kirisame Marisa)",
+          "tags": "1girl, solo, kirisame marisa, blonde hair, long hair, braid, yellow eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_marisa.jpg"
+        },
+        {
+          "id": "char_tokai_teio",
+          "name": "东海帝王 (Tokai Teio)",
+          "tags": "1girl, solo, tokai teio (umamusume), brown hair, ponytail, blue eyes, horse ears, horse tail",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/char_tokai_teio.jpg"
+        }
+      ]
+    },
+    {
+      "id": "06A_通用男伴与气质模板",
+      "name": "🧑 通用男伴 / 气质原型（男女同框）",
+      "gender": "male",
+      "items": [
+        {
+          "id": "male_faceless_youth",
+          "name": "无脸男主 / 留白少年 (Faceless Male)",
+          "gender": "male",
+          "tags": "1boy, faceless male, black hair, short hair, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_faceless_youth.jpg"
+        },
+        {
+          "id": "male_pov_hands",
+          "name": "第一人称 / 镜头外男伴 (POV Male)",
+          "gender": "male",
+          "tags": "1boy, pov, pov hands, faceless male, head out of frame",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_pov_hands.jpg"
+        },
+        {
+          "id": "male_cool_black",
+          "name": "清冷黑发少年 / 学长 (Cool Black-Haired Youth)",
+          "gender": "male",
+          "tags": "1boy, solo, bishounen, black hair, short hair, black eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_cool_black.jpg"
+        },
+        {
+          "id": "male_silver_noble",
+          "name": "银发贵公子 / 异世骑士 (Silver-Haired Noble)",
+          "gender": "male",
+          "tags": "1boy, solo, bishounen, silver hair, medium hair, blue eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_silver_noble.jpg"
+        },
+        {
+          "id": "male_blonde_knight",
+          "name": "金发阳光青年 / 骑士 (Blonde Knight)",
+          "gender": "male",
+          "tags": "1boy, solo, bishounen, blonde hair, short hair, blue eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_blonde_knight.jpg"
+        },
+        {
+          "id": "male_glasses_gent",
+          "name": "高冷眼镜绅士 / 学者 (Glasses Gentleman)",
+          "gender": "male",
+          "tags": "1boy, solo, bishounen, black hair, short hair, glasses, black eyes, tall male, mature male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_glasses_gent.jpg"
+        },
+        {
+          "id": "male_brown_gentle",
+          "name": "褐发温柔学长 (Warm Brown-Haired Guy)",
+          "gender": "male",
+          "tags": "1boy, solo, bishounen, brown hair, short hair, brown eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_brown_gentle.jpg"
+        },
+        {
+          "id": "male_white_red",
+          "name": "白发红瞳暗黑少年 (White Hair Red Eyes)",
+          "gender": "male",
+          "tags": "1boy, solo, bishounen, white hair, medium hair, red eyes, pale skin, tsurime",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_white_red.jpg"
+        },
+        {
+          "id": "male_muscular_tall",
+          "name": "高大健硕型男 (Muscular Tall Male)",
+          "gender": "male",
+          "tags": "1boy, muscular male, broad shoulders, tall male, black hair, short hair, mature male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_muscular_tall.jpg"
+        },
+        {
+          "id": "male_dark_muscular",
+          "name": "黑皮健硕男伴 (Dark-Skinned Muscular)",
+          "gender": "male",
+          "tags": "1boy, dark-skinned male, muscular male, tall male, broad shoulders, black hair, short hair",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_dark_muscular.jpg"
+        },
+        {
+          "id": "male_mature_stubble",
+          "name": "成熟大叔 / 粗犷胡茬 (Mature Man)",
+          "gender": "male",
+          "tags": "1boy, mature male, stubble, black hair, short hair, tall male, broad shoulders, facial hair",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_mature_stubble.jpg"
+        },
+        {
+          "id": "male_blonde_delinquent",
+          "name": "金发不良 / 痞帅黄毛 (Blonde Delinquent)",
+          "gender": "male",
+          "tags": "1boy, blonde hair, messy hair, tan, dark-skinned male, earrings, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_blonde_delinquent.jpg"
+        }
+      ]
+    },
+    {
+      "id": "06B_热门二游与番剧男角",
+      "name": "⚔️ 热门二游与番剧男角色（免 LoRA）",
+      "gender": "male",
+      "items": [
+        {
+          "id": "male_zhongli",
+          "name": "钟离 (Zhongli · 原神)",
+          "gender": "male",
+          "tags": "1boy, solo, zhongli (genshin impact), brown hair, low ponytail, gradient hair, yellow eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_zhongli.jpg"
+        },
+        {
+          "id": "male_neuvillette",
+          "name": "那维莱特 (Neuvillette · 原神)",
+          "gender": "male",
+          "tags": "1boy, solo, neuvillette (genshin impact), white hair, long hair, blue streaks, purple eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_neuvillette.jpg"
+        },
+        {
+          "id": "male_aether",
+          "name": "空·旅行者 (Aether · 原神)",
+          "gender": "male",
+          "tags": "1boy, solo, aether (genshin impact), blonde hair, long braid, yellow eyes, single earring",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_aether.jpg"
+        },
+        {
+          "id": "male_tartaglia",
+          "name": "达达利亚·公子 (Tartaglia · 原神)",
+          "gender": "male",
+          "tags": "1boy, solo, tartaglia (genshin impact), orange hair, short hair, blue eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_tartaglia.jpg"
+        },
+        {
+          "id": "male_dan_heng",
+          "name": "丹恒 (Dan Heng · 星铁)",
+          "gender": "male",
+          "tags": "1boy, solo, dan heng (honkai: star rail), black hair, short hair, aqua eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_dan_heng.jpg"
+        },
+        {
+          "id": "male_aventurine",
+          "name": "砂金 (Aventurine · 星铁)",
+          "gender": "male",
+          "tags": "1boy, solo, aventurine (honkai: star rail), blonde hair, short hair, multicolored eyes, blue eyes, pink pupils",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_aventurine.jpg"
+        },
+        {
+          "id": "male_caelus",
+          "name": "穹·开拓者 (Caelus · 星铁)",
+          "gender": "male",
+          "tags": "1boy, solo, caelus (honkai: star rail), grey hair, short hair, yellow eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_caelus.jpg"
+        },
+        {
+          "id": "male_sensei_ba",
+          "name": "老师 (Sensei · 蔚蓝档案)",
+          "gender": "male",
+          "tags": "1boy, sensei (blue archive), black hair, short hair, tall male, mature male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_sensei_ba.jpg"
+        },
+        {
+          "id": "male_doctor_ak",
+          "name": "博士 (Doctor · 明日方舟)",
+          "gender": "male",
+          "tags": "1boy, male doctor (arknights), faceless male, hood, mask",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_doctor_ak.jpg"
+        },
+        {
+          "id": "male_rover_m",
+          "name": "男漂泊者 (Male Rover · 鸣潮)",
+          "gender": "male",
+          "tags": "1boy, solo, male rover (wuthering waves), black hair, short hair, yellow eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_rover_m.jpg"
+        },
+        {
+          "id": "male_gojo",
+          "name": "五条悟 (Gojo Satoru · 咒术回战)",
+          "gender": "male",
+          "tags": "1boy, solo, gojou satoru, white hair, short hair, blue eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_gojo.jpg"
+        },
+        {
+          "id": "male_himmel",
+          "name": "辛美尔 (Himmel · 葬送的芙莉莲)",
+          "gender": "male",
+          "tags": "1boy, solo, himmel (sousou no frieren), blue hair, short hair, blue eyes, mole under eye",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_himmel.jpg"
+        },
+        {
+          "id": "male_levi",
+          "name": "利威尔 (Levi · 进击的巨人)",
+          "gender": "male",
+          "tags": "1boy, solo, levi (shingeki no kyojin), black hair, undercut, grey eyes, narrowed eyes",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_levi.jpg"
+        },
+        {
+          "id": "male_lelouch",
+          "name": "鲁路修 (Lelouch · 反叛的鲁路修)",
+          "gender": "male",
+          "tags": "1boy, solo, lelouch vi britannia, black hair, short hair, purple eyes, tall male",
+          "lora_name": "",
+          "extra_neg": "",
+          "preview": "/char_preview/male_lelouch.jpg"
+        }
+      ]
+    },
+    {
+      "id": "07_自定义收藏角色",
+      "name": "⭐ 我的自定义角色",
+      "items": []
+    }
+  ]
+}

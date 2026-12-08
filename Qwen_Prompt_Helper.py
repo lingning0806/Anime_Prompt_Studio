@@ -562,7 +562,10 @@ def _build_github_submit_urls(repo: str, pack_id: str, name: str, version: str, 
     return issue_url, feature_url
 
 _PROTECTED_USER_FILES = {"studio_config.json", "models.json", "characters.json", "studio_state.json"}
-_MERGEABLE_PRESET_JSONS = {"服装部件库.json", "角色预设库.json", "姿势与镜头库.json", "画风配方库.json", "场景库.json"}
+_MERGEABLE_PRESET_JSONS = {
+    "服装部件库.json", "角色预设库.json", "姿势与镜头库.json", "画风配方库.json", "场景库.json",
+    "data/服装部件库.json", "data/角色预设库.json", "data/姿势与镜头库.json", "data/画风配方库.json", "data/场景库.json",
+}
 
 
 def _parse_ver_tuple(v: str):
@@ -866,10 +869,15 @@ def apply_incremental_patch(patch_url: str, expected_sha256: str = ""):
 
             data = zf.read(info)
             if rel in _MERGEABLE_PRESET_JSONS:
+                # Preserve legacy root preset path if an older installation has not migrated to data/
+                legacy_dst = _safe_subpath(BASE_DIR, base_name)
+                if not os.path.isfile(dst) and legacy_dst and os.path.isfile(legacy_dst):
+                    dst = legacy_dst
                 if os.path.isfile(dst):
                     b_dst = os.path.join(backup_dir, rel)
                     os.makedirs(os.path.dirname(b_dst), exist_ok=True)
                     shutil.copy2(dst, b_dst)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
                 status = _merge_preset_json(dst, data)
                 merged_presets.append(f"{rel}:{status}")
                 continue
@@ -1065,19 +1073,30 @@ CLOTHING_STRIP_RE = re.compile(
     re.IGNORECASE,
 )
 
+def _resolve_repo_path(new_rel: str, legacy_rel: str) -> str:
+    """Prefer organized subdir (assets/data/docs), transparently falling back to legacy root path."""
+    p_new = os.path.join(BASE_DIR, *new_rel.split("/"))
+    p_old = os.path.join(BASE_DIR, *legacy_rel.split("/"))
+    if os.path.exists(p_new):
+        return p_new
+    if os.path.exists(p_old):
+        return p_old
+    return p_new
+
+
 PORT = int(STUDIO_CONFIG.get("port", 8199))
-MANUAL_PATH = os.path.join(BASE_DIR, "NoobAI_Danbooru_提示词手册.md")
-WARDROBE_PATH = os.path.join(BASE_DIR, "服装部件库.json")
-STYLES_PATH = os.path.join(BASE_DIR, "画风配方库.json")
-STYLE_PREVIEW_DIR = os.path.join(BASE_DIR, "style_previews")
-WARDROBE_PREVIEW_DIR = os.path.join(BASE_DIR, "wardrobe_previews")
-CHAR_PREVIEW_DIR = os.path.join(BASE_DIR, "char_previews")
-POSE_LIB_PATH = os.path.join(BASE_DIR, "姿势与镜头库.json")
-SCENE_LIB_PATH = os.path.join(BASE_DIR, "场景库.json")
-CHAR_LIB_PATH = os.path.join(BASE_DIR, "角色预设库.json")
-POSE_PREVIEW_DIR = os.path.join(BASE_DIR, "pose_previews")
-SCENE_PREVIEW_DIR = os.path.join(BASE_DIR, "scene_previews")
-POSE_SKELETON_DIR = os.path.join(BASE_DIR, "pose_skeletons")
+MANUAL_PATH = _resolve_repo_path("docs/NoobAI_Danbooru_提示词手册.md", "NoobAI_Danbooru_提示词手册.md")
+WARDROBE_PATH = _resolve_repo_path("data/服装部件库.json", "服装部件库.json")
+STYLES_PATH = _resolve_repo_path("data/画风配方库.json", "画风配方库.json")
+STYLE_PREVIEW_DIR = _resolve_repo_path("assets/style_previews", "style_previews")
+WARDROBE_PREVIEW_DIR = _resolve_repo_path("assets/wardrobe_previews", "wardrobe_previews")
+CHAR_PREVIEW_DIR = _resolve_repo_path("assets/char_previews", "char_previews")
+POSE_LIB_PATH = _resolve_repo_path("data/姿势与镜头库.json", "姿势与镜头库.json")
+SCENE_LIB_PATH = _resolve_repo_path("data/场景库.json", "场景库.json")
+CHAR_LIB_PATH = _resolve_repo_path("data/角色预设库.json", "角色预设库.json")
+POSE_PREVIEW_DIR = _resolve_repo_path("assets/pose_previews", "pose_previews")
+SCENE_PREVIEW_DIR = _resolve_repo_path("assets/scene_previews", "scene_previews")
+POSE_SKELETON_DIR = _resolve_repo_path("assets/pose_skeletons", "pose_skeletons")
 STUDIO_WEB_DIR = os.path.join(BASE_DIR, "studio_web")
 STUDIO_STATE_PATH = os.path.join(BASE_DIR, "studio_state.json")
 STUDIO_LAST_REF_PATH = os.path.join(BASE_DIR, "studio_last_ref.jpg")
@@ -1936,7 +1955,7 @@ POSE_TAG_KEEP_RE = re.compile(
 
 
 # ── RuiC-PoseAtlas 3D Multi-Angle Index & Thumbnails ──
-POSE_ATLAS_DIR = os.path.join(BASE_DIR, "pose_atlas")
+POSE_ATLAS_DIR = _resolve_repo_path("assets/pose_atlas", "pose_atlas")
 POSE_ATLAS_THUMBS_DIR = os.path.join(POSE_ATLAS_DIR, "thumbs")
 POSE_ATLAS_INDEX_FILE = os.path.join(POSE_ATLAS_DIR, "poses.json")
 _POSE_ATLAS_CACHE = None
@@ -2287,7 +2306,7 @@ def build_studio_api_schema():
         "version": APP_VERSION,
         "base_url": f"http://127.0.0.1:{PORT}",
         "mcp_server": "studio_mcp.py",
-        "diy_guide": "AI_DIY_GUIDE.md",
+        "diy_guide": "docs/AI_DIY_GUIDE.md",
         "endpoints": [
             {"method": "GET", "path": "/api/health", "desc": "Check ComfyUI / Ollama / Camie / library counts"},
             {"method": "GET", "path": "/api/schema", "desc": "Return this self-describing API & pack specification"},
@@ -3254,7 +3273,7 @@ def load_danbooru_vocab():
     global _DANBOORU_VOCAB, _DANBOORU_VOCAB_LIST
     if _DANBOORU_VOCAB is None:
         vocab = set(KNOWN_GOOD_EXTRAS)
-        candidates = [os.path.join(BASE_DIR, "selected_tags.csv")]
+        candidates = [_resolve_repo_path("data/selected_tags.csv", "selected_tags.csv")]
         if wardrobe_extractor is not None and getattr(wardrobe_extractor, "WD14_CSV", ""):
             candidates.append(wardrobe_extractor.WD14_CSV)
         loaded_csv = False

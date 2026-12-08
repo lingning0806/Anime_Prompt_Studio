@@ -87,7 +87,7 @@
    - **macOS（Apple Silicon M1–M4 MPS）**：双击 `一键启动_Mac.command`（或终端执行 `bash start_studio.sh`）
    - **Linux**：`bash start_studio.sh`
 
-*(或者直接把仓库目录交给 Claude Code / Cursor / Antigravity / Codex，让它阅读 `AI_SETUP_GUIDE.md` 一键帮你对接环境。)*
+*(或者直接把仓库目录交给 Claude Code / Cursor / Antigravity / Codex，让它阅读 `docs/AI_SETUP_GUIDE.md` 一键帮你对接环境。)*
 
 ### 最小可运行 `studio_config.json` 示例
 
@@ -149,7 +149,7 @@
 }
 ```
 
-内置 15 个工具（详见 [AI_DIY_GUIDE.md](AI_DIY_GUIDE.md)）：
+内置 15 个工具（详见 [docs/AI_DIY_GUIDE.md](docs/AI_DIY_GUIDE.md)）：
 - **环境与查询**：`studio_health` · `studio_get_schema` · `studio_list_loras` · `studio_list_assets`
 - **资产增改删**：`studio_add_character` · `studio_add_wardrobe` · `studio_add_pose` · `studio_add_scene` · `studio_add_style` · `studio_update_asset` · `studio_delete_asset`
 - **出图与打包**：`studio_assemble_prompt` · `studio_generate_image` · `studio_bind_preview` · `studio_export_pack`
@@ -172,15 +172,14 @@
 | 文件 / 目录 | 说明 |
 | --- | --- |
 | `Qwen_Prompt_Helper.py` + `studio_packs.py` | 8199 后端主程序与 `packs/` 扩展包热插拔加载器（含 `--doctor` 与 `/api/schema`） |
-| `studio_mcp.py` + `AI_DIY_GUIDE.md` | 零依赖官方 MCP Server（15 工具）与 AI 助手 DIY 协同指南 |
+| `studio_mcp.py` | 零依赖官方 MCP Server（15 个内置工具） |
 | `studio_web/` | Studio v2 多页面前端（总览 / 工作台 / 积木台 / 画廊 / 四大资产馆） |
+| `assets/` | 角色 / 服设 / 姿势 / 骨架 / 3D 图鉴 / 画风预览资产目录 |
+| `data/` | 核心预设库 JSON（角色 / 服设 / 姿势 / 场景 / 画风）与 Danbooru 词表 `selected_tags.csv` |
+| `docs/` | 界面演示素材、[AI 协同 DIY 指南](docs/AI_DIY_GUIDE.md)、[AI 自动化安装指南](docs/AI_SETUP_GUIDE.md)、[提示词手册](docs/NoobAI_Danbooru_提示词手册.md) 与 [Roadmap](docs/ROADMAP.md) |
 | `packs/` | 热插拔扩展包目录（开源仓仅含协议文档 `README.md` 与 `_example_pack/` 模板） |
-| `studio_config.example.json` + `models.example.json` | 路径、端口与模型自动映射配置模板 |
-| `characters.example.json` | 默认通用模式 + 2 个干净示例角色模板 |
-| `community_registry.json` + `.github/` | 社区扩展市场索引、一键投稿 Issue 表单与自动校验 CI |
-| `announcements.json` | 软件内公告清单（支持多语、自动过期与离线优雅回退） |
-| `ROADMAP.md` | 社区共创规划（含 Plan A/B 已落地与 Plan C 后续记录） |
-| `AI_SETUP_GUIDE.md` | 给 AI 编程助手的自动化对接指南 |
+| `scripts/` + `.github/` | 分平台自动发版打包脚本、社区扩展校验 CI 与投稿 Issue 模板 |
+| `*.example.json` + `announcements.json` + `community_registry.json` | 配置/模型/示例角色模板、应用内公告清单与社区扩展市场索引 |
 
 ---
 

@@ -36,7 +36,6 @@ UNIX_LAUNCHERS = {
 FORBIDDEN_TOP_DIRS = {
     ".git",
     ".github",
-    "docs",
     "dist",
     "_backup",
     "__pycache__",
@@ -55,6 +54,7 @@ FORBIDDEN_BASENAMES = {
 
 # Heavy media dirs included in full packages but omitted from lightweight incremental patch
 FULL_ONLY_DIRS = {
+    "assets",
     "char_previews",
     "wardrobe_previews",
     "pose_atlas",
@@ -105,13 +105,16 @@ def iter_repo_files(mode: str):
             if fn in FORBIDDEN_BASENAMES or fn.endswith((".pyc", ".pyo", ".log")):
                 continue
             rel = f"{rel_dir}/{fn}" if rel_dir else fn
+            if rel_dir == "docs" and fn.lower().endswith((".png", ".gif", ".jpg", ".jpeg", ".webp")):
+                # Skip README showcase images/GIFs in release zips to keep archives lean
+                continue
             if not rel_dir:
                 if mode == "windows" and fn in UNIX_LAUNCHERS:
                     continue
                 if mode == "macos" and fn in WIN_LAUNCHERS:
                     continue
-                if mode == "patch" and fn == "selected_tags.csv":
-                    continue
+            if mode == "patch" and fn == "selected_tags.csv":
+                continue
             yield rel
 
 

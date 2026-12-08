@@ -87,7 +87,7 @@
    - **macOS（Apple Silicon M1–M4 MPS）**：`一键启动_Mac.command` をダブルクリック、または `bash start_studio.sh`
    - **Linux**：`bash start_studio.sh`
 
-*(Claude Code / Cursor / Antigravity / Codex にリポジトリを渡し、`AI_SETUP_GUIDE.md` を読ませて自動セットアップさせることも可能です。)*
+*(Claude Code / Cursor / Antigravity / Codex にリポジトリを渡し、`docs/AI_SETUP_GUIDE.md` を読ませて自動セットアップさせることも可能です。)*
 
 ### 最小構成の `studio_config.json`
 
@@ -149,7 +149,7 @@ Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio の MCP 設定に�
 }
 ```
 
-内蔵 15 ツール（詳細は [AI_DIY_GUIDE.md](AI_DIY_GUIDE.md)）：
+内蔵 15 ツール（詳細は [docs/AI_DIY_GUIDE.md](docs/AI_DIY_GUIDE.md)）：
 - **状態・参照**：`studio_health` · `studio_get_schema` · `studio_list_loras` · `studio_list_assets`
 - **資産操作**：`studio_add_character` · `studio_add_wardrobe` · `studio_add_pose` · `studio_add_scene` · `studio_add_style` · `studio_update_asset` · `studio_delete_asset`
 - **生成・出力**：`studio_assemble_prompt` · `studio_generate_image` · `studio_bind_preview` · `studio_export_pack`
@@ -172,15 +172,14 @@ Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio の MCP 設定に�
 | ファイル / フォルダ | 説明 |
 | --- | --- |
 | `Qwen_Prompt_Helper.py` + `studio_packs.py` | 8199 バックエンド本体と `packs/` 拡張ローダー（`--doctor` / `/api/schema`） |
-| `studio_mcp.py` + `AI_DIY_GUIDE.md` | 標準ライブラリ製 MCP サーバー（15 ツール）と AI DIY 連携ガイド |
+| `studio_mcp.py` | 標準ライブラリ製 MCP サーバー（15 ツール） |
 | `studio_web/` | Studio v2 マルチページ UI（概要 / ワークベンチ / ブロック / 画廊 / 4 資産館） |
+| `assets/` | キャラ / 衣装 / ポーズ / DWPose 骨格 / 3D 図鑑 / 画風プレビュー画像群 |
+| `data/` | コアプリセット JSON ライブラリ群と Danbooru タグ辞書 `selected_tags.csv` |
+| `docs/` | 画面デモ素材・[AI DIY ガイド](docs/AI_DIY_GUIDE.md)・[AI 自動導入ガイド](docs/AI_SETUP_GUIDE.md)・[プロンプト手引き](docs/NoobAI_Danbooru_提示词手册.md)・[Roadmap](docs/ROADMAP.md) |
 | `packs/` | ホットプラグ拡張ディレクトリ（公開版には `README.md` と `_example_pack/` のみ同梱） |
-| `studio_config.example.json` + `models.example.json` | パス・ポート・モデル自動マッピング設定テンプレート |
-| `characters.example.json` | 汎用モード ＋ クリーンなサンプルキャラ 2 種 |
-| `community_registry.json` + `.github/` | コミュニティ拡張インデックス・投稿テンプレート・自動検証 CI |
-| `announcements.json` | 多言語対応のアプリ内お知らせマニフェスト |
-| `ROADMAP.md` | コミュニティ共創ロードマップ |
-| `AI_SETUP_GUIDE.md` | AI コーディングアシスタント向け自動導入ガイド |
+| `scripts/` + `.github/` | Windows / macOS 分割リリース生成スクリプト・自動リリース Workflow・検証 CI |
+| `*.example.json` + `announcements.json` + `community_registry.json` | 設定・モデル・サンプルキャラ雛形、アプリ内お知らせ・コミュニティ市場インデックス |
 
 ---
 

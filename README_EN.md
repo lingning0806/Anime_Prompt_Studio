@@ -87,7 +87,7 @@ A **100% local, zero-VRAM-resident anime darkroom workbench for ComfyUI** (suppo
    - **macOS (Apple Silicon M1–M4 MPS)**: double-click `一键启动_Mac.command` or run `bash start_studio.sh`
    - **Linux**: run `bash start_studio.sh`
 
-*(Or point Claude Code / Cursor / Antigravity / Codex at this repo and ask it to follow `AI_SETUP_GUIDE.md`.)*
+*(Or point Claude Code / Cursor / Antigravity / Codex at this repo and ask it to follow `docs/AI_SETUP_GUIDE.md`.)*
 
 ### Minimal `studio_config.json`
 
@@ -149,7 +149,7 @@ Add to Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio (pure Pytho
 }
 ```
 
-15 built-in tools (see [AI_DIY_GUIDE.md](AI_DIY_GUIDE.md)):
+15 built-in tools (see [docs/AI_DIY_GUIDE.md](docs/AI_DIY_GUIDE.md)):
 - **Inspect**: `studio_health` · `studio_get_schema` · `studio_list_loras` · `studio_list_assets`
 - **Manage Assets**: `studio_add_character` · `studio_add_wardrobe` · `studio_add_pose` · `studio_add_scene` · `studio_add_style` · `studio_update_asset` · `studio_delete_asset`
 - **Generate & Pack**: `studio_assemble_prompt` · `studio_generate_image` · `studio_bind_preview` · `studio_export_pack`
@@ -172,15 +172,14 @@ Add to Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio (pure Pytho
 | File / Folder | Description |
 | --- | --- |
 | `Qwen_Prompt_Helper.py` + `studio_packs.py` | 8199 backend server & hot-pluggable `packs/` loader (`--doctor`, `/api/schema`) |
-| `studio_mcp.py` + `AI_DIY_GUIDE.md` | Pure-stdlib MCP server (15 tools) & AI DIY guide |
+| `studio_mcp.py` | Pure-stdlib MCP server (15 built-in tools) |
 | `studio_web/` | Studio v2 multi-page frontend (Dashboard / Workbench / Composer / Gallery / 4 Asset Galleries) |
+| `assets/` | Preview thumbnails, DWPose skeletons & 3D pose atlas assets |
+| `data/` | Core preset JSON libraries (characters / wardrobe / poses / scenes / styles) & `selected_tags.csv` |
+| `docs/` | UI tour media, [AI DIY Guide](docs/AI_DIY_GUIDE.md), [AI Setup Guide](docs/AI_SETUP_GUIDE.md), [Prompt Manual](docs/NoobAI_Danbooru_提示词手册.md) & [Roadmap](docs/ROADMAP.md) |
 | `packs/` | Hot-pluggable extension packs (public repo ships `README.md` + `_example_pack/` only) |
-| `studio_config.example.json` + `models.example.json` | Config & auto-discovery model mapping templates |
-| `characters.example.json` | Universal mode + 2 clean starter example characters |
-| `community_registry.json` + `.github/` | Community marketplace index, Issue submission templates & validation CI |
-| `announcements.json` | Multi-language in-app notices with expiration & offline fallback |
-| `ROADMAP.md` | Community co-creation roadmap |
-| `AI_SETUP_GUIDE.md` | Automated environment setup guide for AI coding assistants |
+| `scripts/` + `.github/` | Split Windows/macOS-Linux release packager, auto-release workflow & validation CI |
+| `*.example.json` + `announcements.json` + `community_registry.json` | Config/model/starter character templates, in-app notices & community marketplace index |
 
 ---
 

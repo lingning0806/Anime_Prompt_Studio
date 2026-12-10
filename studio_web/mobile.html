@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-mobile-page="1">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1320" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="星映遥控" />
+  <title>星映 · 手机遥控台</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/static/brand/xingying_logo_v2_favicon.svg" />
+  <link rel="apple-touch-icon" href="/static/brand/xingying_logo_v2_badge.svg" />
+  <link rel="stylesheet" href="/static/mobile.css" />
+</head>
+<body>
+  <header class="m-header">
+    <div class="m-brand">
+      <img class="m-brand-logo" src="/static/brand/xingying_logo_v2_badge.svg" alt="星映" />
+      <div class="m-brand-text">
+        <div class="m-brand-title">星映遥控</div>
+        <div class="m-brand-sub">
+          <span class="m-dot" id="mDotComfy"></span>
+          <span id="mConnText">连接检测中...</span>
+        </div>
+      </div>
+    </div>
+    <div class="m-hdr-right">
+      <div class="m-cf-pill" id="mCfPill" style="display:none;" title="内容分级筛选">
+        <button type="button" data-cf="sfw" onclick="mSetContentFilter('sfw')">安全</button>
+        <button type="button" data-cf="all" onclick="mSetContentFilter('all')">全显</button>
+        <button type="button" data-cf="nsfw" onclick="mSetContentFilter('nsfw')">NSFW</button>
+      </div>
+      <button type="button" class="m-hdr-btn" id="mPrivacyBtn" onclick="mTogglePrivacyBlur()" title="老板键防社死">🔒</button>
+      <a class="m-hdr-btn" href="/workbench.html" title="切换到桌面工作台">🖥️</a>
+    </div>
+  </header>
+
+  <main class="m-main" id="mMain">
+    <div id="mWipBanner" style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.42);color:#fde68a;font-size:12px;line-height:1.45;text-align:center;">🚧 手机端连接功能测试中，当前版本暂时不可用（仅限内部调试预览）</div>
+    <!-- Tab 1: 创作与出图 -->
+    <section class="m-tab-pane active" id="mPaneCreate">
+      <div class="m-hero-card">
+        <div class="m-hero-img-wrap" onclick="mOpenHeroLightbox()">
+          <img id="mHeroImg" class="m-hero-img" alt="成图预览" />
+          <div id="mHeroEmpty" class="m-hero-empty">
+            <div class="ico">🎨</div>
+            <div class="t">准备就绪，随时召唤显卡出图</div>
+            <div class="s">在下方挑选方案/角色/服装，点「立即生成」即可实时预览进度与成图。</div>
+          </div>
+        </div>
+        <div class="m-progress-overlay" id="mProgressBox">
+          <div class="m-progress-top">
+            <div class="m-progress-left">
+              <span class="m-spinner"></span>
+              <span id="mProgressLbl">ComfyUI 渲染中...</span>
+            </div>
+            <span class="m-progress-pct" id="mProgressPct">0%</span>
+            <button type="button" class="m-btn danger sm" id="mProgressStopBtn" onclick="event.stopPropagation();mStopRender()">⏹ 停止</button>
+          </div>
+          <div class="m-progress-track">
+            <div class="m-progress-fill" id="mProgressFill"></div>
+          </div>
+        </div>
+        <div class="m-hero-bar">
+          <span class="m-hero-meta" id="mHeroMeta">尚未出图</span>
+          <div class="m-hero-actions">
+            <a id="mHeroSaveBtn" class="m-btn sm gold" style="display:none;" download="studio_output.png">💾 保存原图</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2x3 Loadout Quick Chips -->
+      <div class="m-loadout-grid">
+        <button type="button" class="m-slot-chip" id="mChipPreset" onclick="mOpenSheet('preset')">
+          <span class="m-slot-k"><span>⭐ 方案预设</span><span>▾</span></span>
+          <span class="m-slot-v" id="mValPreset">一键套用/保存</span>
+        </button>
+        <button type="button" class="m-slot-chip" id="mChipChar" onclick="mOpenSheet('char')">
+          <span class="m-slot-k"><span>👤 角色</span><span>▾</span></span>
+          <span class="m-slot-v" id="mValChar">通用 Danbooru</span>
+        </button>
+        <button type="button" class="m-slot-chip" id="mChipWardrobe" onclick="mOpenSheet('wardrobe')">
+          <span class="m-slot-k"><span>👗 服装</span><span>▾</span></span>
+          <span class="m-slot-v" id="mValWardrobe">未选</span>
+        </button>
+        <button type="button" class="m-slot-chip" id="mChipPose" onclick="mOpenSheet('pose')">
+          <span class="m-slot-k"><span>🎭 姿势</span><span>▾</span></span>
+          <span class="m-slot-v" id="mValPose">未选</span>
+        </button>
+        <button type="button" class="m-slot-chip" id="mChipStyle" onclick="mOpenSheet('style')">
+          <span class="m-slot-k"><span>🎨 画风</span><span>▾</span></span>
+          <span class="m-slot-v" id="mValStyle">默认</span>
+        </button>
+        <button type="button" class="m-slot-chip" id="mChipScene" onclick="mOpenSheet('scene')">
+          <span class="m-slot-k"><span>🏞️ 场景</span><span>▾</span></span>
+          <span class="m-slot-v" id="mValScene">未选</span>
+        </button>
+      </div>
+
+      <!-- Render Params -->
+      <div class="m-card">
+        <div class="m-params-row">
+          <div class="m-field">
+            <label for="mRenderSize">画幅尺寸</label>
+            <select class="m-select" id="mRenderSize" onchange="StudioStore.set({renderSize:this.value})">
+              <option value="832x1216">竖屏 832×1216</option>
+              <option value="1024x1024">方图 1024×1024</option>
+              <option value="1216x832">横屏 1216×832</option>
+              <option value="768x1344">修长 768×1344</option>
+            </select>
+          </div>
+          <div class="m-field">
+            <label for="mRenderQuality">采样品质</label>
+            <select class="m-select" id="mRenderQuality" onchange="StudioStore.set({renderQuality:this.value})">
+              <option value="draft">Draft（极速出图）</option>
+              <option value="high">High（高步数精修）</option>
+              <option value="2k">2K HiresFix（高清）</option>
+            </select>
+          </div>
+        </div>
+        <div class="m-field">
+          <label for="mRenderSeed">种子控制（留空 = 每次随机，填入数字 = 锁定种子）</label>
+          <div class="m-seed-row">
+            <input type="number" inputmode="numeric" class="m-input" id="mRenderSeed" placeholder="随机种子 (0)" oninput="StudioStore.set({renderSeed:this.value.trim()})" />
+            <button type="button" class="m-btn sm" onclick="mClearSeed()">🎲 随机</button>
+            <button type="button" class="m-btn sm" id="mLockLastSeedBtn" onclick="mUseLastSeed()" style="display:none;">🔒 用本张</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Prompt Card -->
+      <div class="m-card">
+        <div class="m-card-head">
+          <span class="m-card-title">📝 当前提示词</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="m-btn sm gold" onclick="mInstantAssemble()">⚡ 0秒直拼</button>
+            <button type="button" class="m-btn sm" id="mTogglePromptBtn" onclick="mTogglePromptEditor()">展开编辑</button>
+          </div>
+        </div>
+        <div class="m-prompt-preview" id="mPromptPreview">尚未装配，点击「0秒直拼」或直接在 AI 助手生词</div>
+        <div id="mPromptEditorWrap" style="display:none;flex-direction:column;gap:8px;">
+          <div class="m-field">
+            <label for="mPosPrompt">正向提示词</label>
+            <textarea class="m-textarea" id="mPosPrompt" rows="4" oninput="mOnPromptInput()"></textarea>
+          </div>
+          <div class="m-field">
+            <label for="mNegPrompt">负向提示词</label>
+            <textarea class="m-textarea" id="mNegPrompt" rows="2" placeholder="可留空使用默认负向词" oninput="StudioStore.set({negPrompt:this.value})"></textarea>
+          </div>
+          <div style="display:flex;gap:6px;justify-content:flex-end;">
+            <button type="button" class="m-btn sm" onclick="copyTextSafe(document.getElementById('mPosPrompt').value,'已复制提示词')">📋 复制</button>
+            <button type="button" class="m-btn sm danger" onclick="mClearPrompt()">清空</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: AI 助手 (Harness 同步) -->
+    <section class="m-tab-pane" id="mPaneAi">
+      <div class="m-card">
+        <div class="m-card-head">
+          <span class="m-card-title">✨ AI 引擎（与工作台同步）</span>
+          <span class="m-cap-tag" id="mAiStatusTag">检测中...</span>
+        </div>
+        <div class="m-seg2" id="mAiProvSeg">
+          <button type="button" data-prov="openai_compat" onclick="mSwitchAiProvider('openai_compat')">☁️ 云端 / 兼容 API</button>
+          <button type="button" data-prov="ollama" onclick="mSwitchAiProvider('ollama')">🖥️ 本地 Ollama</button>
+        </div>
+
+        <!-- Cloud API Harness Controls -->
+        <div id="mAiCloudWrap" style="display:none;flex-direction:column;gap:8px;">
+          <div class="m-field">
+            <label for="mAiSlotSel">API 槽位</label>
+            <select class="m-select" id="mAiSlotSel" onchange="mSwitchAiProfile(this.value)"></select>
+          </div>
+          <div class="m-field">
+            <label>模型选择（支持搜索 &amp; 拉取 /models）</label>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="m-model-trigger" onclick="mOpenSheet('ai_model')">
+                <span class="mid" id="mAiModelName">选择模型...</span>
+                <span id="mAiModelCaps" style="display:inline-flex;gap:3px;"></span>
+                <span style="color:#7f91ad;font-size:11px;">▾</span>
+              </button>
+              <button type="button" class="m-btn" id="mAiFetchModelsBtn" onclick="mFetchAiModels()" title="从 /models 拉取">↻</button>
+            </div>
+          </div>
+          <div class="m-field">
+            <label>推理强度（思考深度）</label>
+            <div class="m-effort-seg" id="mAiEffortSeg">
+              <button type="button" data-eff="auto" onclick="mSetAiEffort('auto')">自动</button>
+              <button type="button" data-eff="none" onclick="mSetAiEffort('none')">关</button>
+              <button type="button" data-eff="low" onclick="mSetAiEffort('low')">低</button>
+              <button type="button" data-eff="medium" onclick="mSetAiEffort('medium')">中</button>
+              <button type="button" data-eff="high" onclick="mSetAiEffort('high')">高</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Local Ollama Controls -->
+        <div id="mAiOllamaWrap" style="display:none;flex-direction:column;gap:8px;">
+          <div class="m-field">
+            <label for="mOllamaModelSel">本地 Ollama 模型</label>
+            <select class="m-select" id="mOllamaModelSel" onchange="StudioStore.set({modelName:this.value})"></select>
+          </div>
+          <div id="mOllamaOfflineHint" style="display:none;font-size:12px;color:#fbbf24;background:rgba(251,191,36,0.08);border:1px dashed rgba(251,191,36,0.35);border-radius:9px;padding:8px 10px;">
+            本地 Ollama 未运行，建议切到上方「☁️ 云端 / 兼容 API」，免占显存直接改词。
+          </div>
+        </div>
+      </div>
+
+      <!-- ① 中文一句话生词 -->
+      <div class="m-card">
+        <div class="m-card-head">
+          <span class="m-card-title">① 中文一句话生词</span>
+          <span style="font-size:11px;color:var(--m-muted);" id="mRewriteStatus"></span>
+        </div>
+        <textarea class="m-textarea" id="mZhInst" rows="3" oninput="StudioStore.set({zhInst:this.value})" placeholder="例如：黄昏图书馆窗边回眸微笑，丁达尔逆光，柔和景深..."></textarea>
+        <div class="m-chips-scroll">
+          <button type="button" class="m-chip" onclick="mSetZhInst('人换成当前角色，动作和构图不变')">换角色·动作不动</button>
+          <button type="button" class="m-chip" onclick="mSetZhInst('黄昏教室窗边回头看镜头，温柔微笑，丁达尔夕阳光影')">黄昏窗边回眸</button>
+          <button type="button" class="m-chip" onclick="mSetZhInst('雨夜古典书房，暖色台灯逆光，柔和景深虚化')">雨夜书房</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="m-btn primary" style="flex:1;height:40px;" id="mRewriteBtn" onclick="mRunRewrite()">✨ AI 生成提示词</button>
+          <button type="button" class="m-btn gold" style="height:40px;" onclick="mGoCreateAndRender()">🚀 去生图</button>
+        </div>
+      </div>
+
+      <!-- ② 多轮局部精修 -->
+      <div class="m-card">
+        <div class="m-card-head">
+          <span class="m-card-title">② 基于当前词局部精修</span>
+          <span style="font-size:11px;color:var(--m-muted);" id="mRefineStatus"></span>
+        </div>
+        <textarea class="m-textarea" id="mFeedbackInput" rows="2" oninput="StudioStore.set({feedbackInput:this.value})" placeholder="只改你想调整的局部，如：换已选服设、眼神更温柔、拉远七分身..."></textarea>
+        <div class="m-chips-scroll">
+          <button type="button" class="m-chip" onclick="mAppendFb('把衣服替换为当前选择的服设，保持动作和背景不变')">换已选服设</button>
+          <button type="button" class="m-chip" onclick="mAppendFb('镜头拉远到七分身(cowboy shot)')">七分身</button>
+          <button type="button" class="m-chip" onclick="mAppendFb('简化手部动作防崩坏')">简化手部</button>
+          <button type="button" class="m-chip" onclick="mAppendFb('加强逆光轮廓光和景深虚化')">强逆光</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="m-btn gold" style="flex:1;height:40px;" id="mRefineBtn" onclick="mRunRefine()">🔄 AI 局部精修</button>
+          <button type="button" class="m-btn primary" style="height:40px;" onclick="mGoCreateAndRender()">🚀 新词生图</button>
+        </div>
+        <div class="m-diff-box" id="mDiffBox"></div>
+      </div>
+
+      <!-- Live Prompt Box -->
+      <div class="m-card">
+        <div class="m-card-head">
+          <span class="m-card-title">📋 当前结果预览</span>
+          <button type="button" class="m-btn sm" onclick="copyTextSafe(document.getElementById('mAiCurPrompt').value,'已复制提示词')">复制</button>
+        </div>
+        <textarea class="m-textarea" id="mAiCurPrompt" rows="4" oninput="mOnAiPromptEdit()"></textarea>
+      </div>
+    </section>
+
+    <!-- Tab 3: 画廊 -->
+    <section class="m-tab-pane" id="mPaneGallery">
+      <div class="m-card" style="flex-direction:row;align-items:center;justify-content:space-between;padding:9px 12px;">
+        <div>
+          <span class="m-card-title">🖼️ 电脑输出画廊</span>
+          <span style="font-size:11.5px;color:var(--m-muted);margin-left:6px;" id="mGalCount">0 张</span>
+        </div>
+        <button type="button" class="m-btn sm" onclick="mLoadGallery(true)">🔄 刷新</button>
+      </div>
+      <div class="m-gal-grid" id="mGalGrid"></div>
+    </section>
+  </main>
+
+  <!-- Sticky Thumb CTA (Create Tab) -->
+  <div class="m-cta-bar" id="mCtaBar">
+    <div class="m-cta-inner">
+      <button type="button" class="m-btn-gen" id="mGenBtn" onclick="mStartRender(false)">✨ 立即生成</button>
+      <button type="button" class="m-btn-sq" id="mRerollBtn" onclick="mStartRender(true)">🎲 再抽</button>
+      <button type="button" class="m-btn-sq stop" id="mStopBtn" onclick="mStopRender()" disabled>⏹</button>
+    </div>
+  </div>
+
+  <!-- Bottom Tab Navigation -->
+  <nav class="m-bottom-nav" aria-label="手机端主导航">
+    <button type="button" class="m-nav-btn active" data-tab="create" onclick="mSwitchTab('create')">
+      <span class="ico">🎨</span><span class="lbl">创作</span>
+    </button>
+    <button type="button" class="m-nav-btn" data-tab="ai" onclick="mSwitchTab('ai')">
+      <span class="ico">✨</span><span class="lbl">AI 助手</span>
+    </button>
+    <button type="button" class="m-nav-btn" data-tab="gallery" onclick="mSwitchTab('gallery')">
+      <span class="ico">🖼️</span><span class="lbl">画廊</span>
+    </button>
+  </nav>
+
+  <!-- Shared Slide-Up Bottom Sheet -->
+  <div class="m-sheet-backdrop" id="mSheetBackdrop" onclick="mCloseSheet()">
+    <div class="m-sheet" onclick="event.stopPropagation()">
+      <div class="m-sheet-head">
+        <div class="m-sheet-title" id="mSheetTitle">选择</div>
+        <button type="button" class="m-btn sm" onclick="mCloseSheet()">✕</button>
+      </div>
+      <div class="m-sheet-tools" id="mSheetTools">
+        <input type="text" class="m-input" id="mSheetSearch" placeholder="搜索名称或关键词..." oninput="mRenderSheetList()" />
+        <div class="m-cat-row" id="mSheetCats" style="display:none;"></div>
+      </div>
+      <div class="m-sheet-body" id="mSheetBody"></div>
+      <div class="m-sheet-foot" id="mSheetFoot">
+        <button type="button" class="m-btn danger" id="mSheetClearBtn" onclick="mClearCurrentSheet()">清除本项</button>
+        <button type="button" class="m-btn primary" style="flex:1;" onclick="mCloseSheet()">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Lightbox -->
+  <div class="m-lightbox" id="mLightbox" onclick="mCloseLightbox()">
+    <div class="m-lb-top" onclick="event.stopPropagation()">
+      <span style="font-size:12.5px;font-weight:700;color:#eef3ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="mLbTitle">成图详情</span>
+      <button type="button" class="m-btn sm" onclick="mCloseLightbox()">关闭 ✕</button>
+    </div>
+    <div class="m-lb-img-box" onclick="mCloseLightbox()">
+      <img id="mLbImg" alt="大图预览" onclick="event.stopPropagation()" />
+    </div>
+    <div class="m-lb-meta" id="mLbMeta" onclick="event.stopPropagation()">读取元数据中...</div>
+    <div class="m-lb-actions" onclick="event.stopPropagation()">
+      <a class="m-btn gold" id="mLbDownloadBtn" download="studio_output.png">💾 原图</a>
+      <button type="button" class="m-btn" id="mLbLoadPromptBtn" onclick="mLbLoadPrompt()">📋 载入词</button>
+      <button type="button" class="m-btn primary" id="mLbRerollBtn" onclick="mLbReroll()">🎲 再抽</button>
+      <button type="button" class="m-btn danger" id="mLbDeleteBtn" onclick="mLbDelete()">🗑️ 删除</button>
+    </div>
+  </div>
+
+  <div class="toast" id="studioToast"></div>
+  <script src="/static/store.js"></script>
+  <script>
+  let _mTab = 'create';
+  let _mActivePid = null;
+  let _mPollTimer = null;
+  let _mRenderT0 = 0;
+  let _mLastPreviewSeq = 0;
+  let _mHeroUrl = '';
+  let _mHeroInfo = null;
+  let _mSheetKind = '';
+  let _mSheetCatId = 'all';
+  let _mLib = { wardrobe: null, poses: null, styles: null, scenes: null };
+  let _mGalItems = [];
+  let _mLbItem = null;
+  let _mLbPrompt = '';
+  let _mLbNeg = '';
+  let _mLbDeleteArm = '';
+  let _mAiHealth = {
+    comfy: false,
+    ollama: false,
+    ollamaModels: [],
+    aiProvider: 'ollama',
+    aiActiveProfileId: 'gemini',
+    aiApiModel: '',
+    aiReasoningEffort: 'auto',
+    aiProfiles: [],
+  };
+
+  function _mEsc(s) {
+    return typeof escapeHtml === 'function' ? escapeHtml(s) : String(s || '');
+  }
+
+  function _mMatchesCf(item) {
+    const cf = StudioStore.getContentFilter();
+    const isN = !!(item && item.nsfw);
+    if (cf === 'sfw') return !isN;
+    if (cf === 'nsfw') return isN;
+    return true;
+  }
+
+  function mTogglePrivacyBlur() {
+    if (typeof togglePrivacyBlur === 'function') togglePrivacyBlur();
+    else {
+      const next = localStorage.getItem('studio_blur_all') === '1' ? '0' : '1';
+      localStorage.setItem('studio_blur_all', next);
+      document.documentElement.classList.toggle('blur-all-media', next === '1');
+    }
+  }
+
+  function mSetContentFilter(mode) {
+    const m = (mode === 'sfw' || mode === 'nsfw') ? mode : 'all';
+    StudioStore.set({ contentFilter: m });
+    _mRenderHeaderCf();
+    if (_mTab === 'gallery') mLoadGallery(false);
+    if (_mSheetKind) mRenderSheetList();
+  }
+
+  function _mRenderHeaderCf() {
+    const seg = document.getElementById('mCfPill');
+    if (!seg) return;
+    const enabled = !!(typeof STUDIO_PACK_CAPS !== 'undefined' && STUDIO_PACK_CAPS.enablesNsfwFilter);
+    seg.style.display = enabled ? 'inline-flex' : 'none';
+    if (!enabled) return;
+    const cur = StudioStore.getContentFilter();
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.cf === cur));
+  }
+
+  function mSwitchTab(tab) {
+    _mTab = tab;
+    document.querySelectorAll('.m-tab-pane').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.m-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    const paneMap = { create: 'mPaneCreate', ai: 'mPaneAi', gallery: 'mPaneGallery' };
+    const pane = document.getElementById(paneMap[tab] || 'mPaneCreate');
+    if (pane) pane.classList.add('active');
+    const cta = document.getElementById('mCtaBar');
+    const main = document.getElementById('mMain');
+    if (cta) cta.style.display = (tab === 'create') ? 'flex' : 'none';
+    if (main) main.classList.toggle('no-cta', tab !== 'create');
+    if (tab === 'gallery') mLoadGallery(false);
+    if (tab === 'ai') mRefreshAiState();
+  }
+
+  function _mSyncFromStoreUI() {
+    const st = StudioStore.get();
+    const chLbl = (typeof CHAR_LABELS !== 'undefined' && CHAR_LABELS[st.charMode])
+      ? String(CHAR_LABELS[st.charMode]).replace(/（.*?）/g, '')
+      : (st.charMode || '通用');
+    const wNames = StudioStore.getWardrobeNames();
+    const pNames = StudioStore.getPoseNames();
+    const scName = StudioStore.getSceneDisplayName();
+    const stName = st.selectedStyleName || st.selectedStyleId || '默认';
+
+    const setChip = (valId, chipId, txt, hasVal) => {
+      const vEl = document.getElementById(valId);
+      const cEl = document.getElementById(chipId);
+      if (vEl) vEl.textContent = txt;
+      if (cEl) cEl.classList.toggle('has-val', !!hasVal);
+    };
+    const presets = Array.isArray(st.customFullPresets) ? st.customFullPresets : [];
+    setChip('mValPreset', 'mChipPreset', presets.length ? `共 ${presets.length} 套方案` : '保存/套用方案', presets.length > 0);
+    setChip('mValChar', 'mChipChar', chLbl, st.charMode && st.charMode !== 'general');
+    setChip('mValWardrobe', 'mChipWardrobe', wNames.length ? wNames.join(' + ') : '未选', wNames.length > 0);
+    setChip('mValPose', 'mChipPose', pNames.length ? pNames.join(' + ') : '未选', pNames.length > 0);
+    setChip('mValStyle', 'mChipStyle', stName, !!(st.selectedStyleId && st.selectedStyleId !== 'none'));
+    setChip('mValScene', 'mChipScene', scName || '未选', !!scName);
+
+    const rs = document.getElementById('mRenderSize');
+    if (rs && st.renderSize) rs.value = st.renderSize;
+    const rq = document.getElementById('mRenderQuality');
+    if (rq && st.renderQuality) rq.value = st.renderQuality;
+    const rseed = document.getElementById('mRenderSeed');
+    if (rseed && document.activeElement !== rseed) rseed.value = st.renderSeed || '';
+
+    const pos = st.currentPrompt || '';
+    const prev = document.getElementById('mPromptPreview');
+    if (prev) prev.textContent = pos || '尚未装配，点击「0秒直拼」或直接在 AI 助手生词';
+    const posEl = document.getElementById('mPosPrompt');
+    if (posEl && document.activeElement !== posEl) posEl.value = pos;
+    const negEl = document.getElementById('mNegPrompt');
+    if (negEl && document.activeElement !== negEl) negEl.value = st.negPrompt || '';
+    const aiCurEl = document.getElementById('mAiCurPrompt');
+    if (aiCurEl && document.activeElement !== aiCurEl) aiCurEl.value = pos;
+    const zhEl = document.getElementById('mZhInst');
+    if (zhEl && document.activeElement !== zhEl) zhEl.value = st.zhInst || '';
+    const fbEl = document.getElementById('mFeedbackInput');
+    if (fbEl && document.activeElement !== fbEl) fbEl.value = st.feedbackInput || '';
+
+    _mRenderHeaderCf();
+  }
+
+  function mTogglePromptEditor() {
+    const wrap = document.getElementById('mPromptEditorWrap');
+    const btn = document.getElementById('mTogglePromptBtn');
+    if (!wrap || !btn) return;
+    const open = wrap.style.display === 'none';
+    wrap.style.display = open ? 'flex' : 'none';
+    btn.textContent = open ? '收起' : '展开编辑';
+  }
+
+  function mOnPromptInput() {
+    const val = document.getElementById('mPosPrompt')?.value || '';
+    StudioStore.set({ currentPrompt: val });
+    const prev = document.getElementById('mPromptPreview');
+    if (prev) prev.textContent = val || '尚未装配';
+    const aiCurEl = document.getElementById('mAiCurPrompt');
+    if (aiCurEl) aiCurEl.value = val;
+  }
+
+  function mOnAiPromptEdit() {
+    const val = document.getElementById('mAiCurPrompt')?.value || '';
+    StudioStore.set({ currentPrompt: val });
+    const posEl = document.getElementById('mPosPrompt');
+    if (posEl) posEl.value = val;
+    const prev = document.getElementById('mPromptPreview');
+    if (prev) prev.textContent = val || '尚未装配';
+  }
+
+  function mClearPrompt() {
+    StudioStore.set({ currentPrompt: '' });
+    _mSyncFromStoreUI();
+    showToast('已清空正向提示词');
+  }
+
+  function mClearSeed() {
+    const inp = document.getElementById('mRenderSeed');
+    if (inp) inp.value = '';
+    StudioStore.set({ renderSeed: '' });
+    showToast('已设为每次随机种子');
+  }
+
+  function mUseLastSeed() {
+    const st = StudioStore.get();
+    const s = (st.lastRenderInfo && st.lastRenderInfo.seed) || st.renderSeed || '';
+    if (!s) return;
+    const inp = document.getElementById('mRenderSeed');
+    if (inp) inp.value = String(s);
+    StudioStore.set({ renderSeed: String(s) });
+    showToast('已锁定种子：' + s);
+  }
+
+  function mInstantAssemble(silent) {
+    const st = StudioStore.get();
+    const hdr = StudioStore.buildComposedCharHeader();
+    const wTags = StudioStore.getWardrobeTags();
+    const secW = StudioStore.getSecondWardrobeTags();
+    const secExtra = StudioStore.getSecondCharExtraTags();
+    const pTags = StudioStore.getPoseTags();
+    const scTags = StudioStore.getSceneTags();
+    const stTags = st.selectedStyleTags || '';
+    const baseTags = st.baseTags || '';
+    const parts = [hdr, wTags, secW, secExtra, pTags, scTags, baseTags, stTags].filter(Boolean);
+    const out = [];
+    const seen = new Set();
+    parts.forEach(seg => {
+      String(seg).split(',').map(x => x.trim()).filter(Boolean).forEach(tok => {
+        const k = tok.toLowerCase();
+        if (!seen.has(k)) { seen.add(k); out.push(tok); }
+      });
+    });
+    const prompt = out.join(', ');
+    const stack = Array.isArray(st.versionStack) ? [...st.versionStack] : [];
+    if (prompt && (!stack.length || stack[stack.length - 1] !== prompt)) stack.push(prompt);
+    StudioStore.set({ currentPrompt: prompt, versionStack: stack.slice(-15) });
+    _mSyncFromStoreUI();
+    if (!silent) showToast('0秒直拼完成');
+    return prompt;
+  }
+
+  function _mSetBusyUI(busy) {
+    const gen = document.getElementById('mGenBtn');
+    const reroll = document.getElementById('mRerollBtn');
+    const stop = document.getElementById('mStopBtn');
+    if (gen) {
+      gen.disabled = !!busy;
+      gen.textContent = busy ? '⏳ 出图中...' : '✨ 立即生成';
+    }
+    if (reroll) reroll.disabled = !!busy;
+    if (stop) {
+      stop.disabled = !busy;
+      stop.classList.toggle('active', !!busy);
+    }
+    if (!busy) {
+      const pbox = document.getElementById('mProgressBox');
+      if (pbox) pbox.classList.remove('show');
+    }
+  }
+
+  function _mSetProgressUI(label, pct) {
+    const pbox = document.getElementById('mProgressBox');
+    const lbl = document.getElementById('mProgressLbl');
+    const pctEl = document.getElementById('mProgressPct');
+    const fill = document.getElementById('mProgressFill');
+    if (pbox) pbox.classList.add('show');
+    if (lbl && label) lbl.textContent = label;
+    if (typeof pct === 'number' && !Number.isNaN(pct)) {
+      const c = Math.max(0, Math.min(100, Math.round(pct)));
+      if (pctEl) pctEl.textContent = c + '%';
+      if (fill) fill.style.width = c + '%';
+    }
+  }
+
+  function _mDisplayHero(url, info, metaText) {
+    _mHeroUrl = url;
+    _mHeroInfo = info || null;
+    const img = document.getElementById('mHeroImg');
+    const empty = document.getElementById('mHeroEmpty');
+    const save = document.getElementById('mHeroSaveBtn');
+    const meta = document.getElementById('mHeroMeta');
+    if (img) {
+      img.src = url;
+      img.style.display = 'block';
+      img.classList.remove('live-preview');
+    }
+    if (empty) empty.style.display = 'none';
+    if (save) {
+      save.href = url;
+      save.download = (info && info.filename) ? info.filename : 'studio_output.png';
+      save.style.display = 'inline-flex';
+    }
+    if (meta && metaText) meta.textContent = metaText;
+    const lockBtn = document.getElementById('mLockLastSeedBtn');
+    if (lockBtn && StudioStore.get().renderSeed) lockBtn.style.display = 'inline-flex';
+  }
+
+  function _mAttachPolling(pid, t0) {
+    _mActivePid = pid;
+    _mRenderT0 = t0 || Date.now();
+    _mLastPreviewSeq = 0;
+    _mSetBusyUI(true);
+    if (_mPollTimer) clearInterval(_mPollTimer);
+    _mPollTimer = setInterval(async () => {
+      try {
+        const sr = await fetch('/api/comfy/status?prompt_id=' + encodeURIComponent(pid), { cache: 'no-store' });
+        const sd = await sr.json();
+        const sec = ((Date.now() - _mRenderT0) / 1000).toFixed(1);
+        if (!sd.done) {
+          const stateLbl = sd.progress_label || (sd.state === 'queued' ? '排队等待中' : 'ComfyUI 渲染中');
+          _mSetProgressUI(`${stateLbl} · ${sec}s`, typeof sd.progress_pct === 'number' ? sd.progress_pct : null);
+          if (sd.preview_seq && sd.preview_seq !== _mLastPreviewSeq) {
+            _mLastPreviewSeq = sd.preview_seq;
+            const img = document.getElementById('mHeroImg');
+            const empty = document.getElementById('mHeroEmpty');
+            if (img) {
+              img.src = '/api/comfy/live_preview?seq=' + sd.preview_seq + '&t=' + Date.now();
+              img.style.display = 'block';
+              img.classList.add('live-preview');
+            }
+            if (empty) empty.style.display = 'none';
+          }
+          return;
+        }
+        clearInterval(_mPollTimer);
+        _mPollTimer = null;
+        _mActivePid = null;
+        _mSetBusyUI(false);
+        if (sd.interrupted) {
+          document.getElementById('mHeroMeta').textContent = `已停止生成 (${sec}s)`;
+          return;
+        }
+        if (sd.error) {
+          document.getElementById('mHeroMeta').textContent = sd.error;
+          showToast('出图失败：' + sd.error);
+          return;
+        }
+        if (sd.images && sd.images.length) {
+          const im = sd.images[sd.images.length - 1];
+          const info = { filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output' };
+          const url = `/api/comfy/image?filename=${encodeURIComponent(im.filename)}&subfolder=${encodeURIComponent(info.subfolder)}&type=${encodeURIComponent(info.type)}&t=${Date.now()}`;
+          _mDisplayHero(url, info, `出图完成 · ${sec}s`);
+          showToast(`出图完成 (${sec}s)`);
+          if (_mTab === 'gallery') mLoadGallery(false);
+        }
+      } catch (e) {
+        clearInterval(_mPollTimer);
+        _mPollTimer = null;
+        _mActivePid = null;
+        _mSetBusyUI(false);
+      }
+    }, 500);
+  }
+
+  async function mResumeActiveRender() {
+    try {
+      const d = await fetch('/api/comfy/active', { cache: 'no-store' }).then(r => r.json());
+      if (!d) return;
+      if (d.active && d.prompt_id) {
+        const t0 = d.started_at ? Math.round(d.started_at * 1000) : Date.now();
+        _mSetProgressUI(d.progress_label || '已接续电脑后台渲染...', d.progress_pct || 10);
+        if (_mActivePid !== d.prompt_id) _mAttachPolling(d.prompt_id, t0);
+      } else if (!_mActivePid && d.done && Array.isArray(d.images) && d.images.length) {
+        const im = d.images[d.images.length - 1];
+        const info = { filename: im.filename, subfolder: im.subfolder || '', type: im.type || 'output' };
+        const url = `/api/comfy/image?filename=${encodeURIComponent(im.filename)}&subfolder=${encodeURIComponent(info.subfolder)}&type=${encodeURIComponent(info.type)}`;
+        if (!_mHeroInfo || _mHeroInfo.filename !== info.filename) {
+          _mDisplayHero(url, info, d.meta_badge || '最近成图');
+        }
+      }
+    } catch (e) {}
+  }
+
+  async function mStartRender(forceRandom) {
+    let st = StudioStore.get();
+    let pos = (st.currentPrompt || '').trim();
+    if (!pos) pos = mInstantAssemble(true);
+    if (!pos) { showToast('请先装配或输入提示词'); return; }
+
+    const sizeStr = document.getElementById('mRenderSize')?.value || st.renderSize || '832x1216';
+    const [w, h] = sizeStr.split('x').map(Number);
+    const quality = document.getElementById('mRenderQuality')?.value || st.renderQuality || 'draft';
+    const seedVal = forceRandom ? 0 : (parseInt((document.getElementById('mRenderSeed')?.value || '').trim(), 10) || 0);
+
+    _mSetBusyUI(true);
+    _mSetProgressUI('提交至 ComfyUI...', 4);
+    try {
+      const res = await fetch('/api/comfy/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_id: 'mobile_' + Math.random().toString(36).slice(2, 10),
+          positive: pos,
+          negative: (st.negPrompt || '').trim(),
+          style_id: st.selectedStyleId || 'twitter_cel_crisp',
+          width: w || 832,
+          height: h || 1216,
+          seed: seedVal,
+          quality_mode: quality,
+          char_mode: st.charMode || 'general',
+          person_mode: st.personMode || 'solo',
+          duo_gender: st.duoGender || 'auto',
+          second_char_mode: (st.personMode && st.personMode !== 'solo') ? (st.secondCharMode || '') : '',
+          wardrobe_tags: StudioStore.getWardrobeTags(),
+          second_wardrobe_tags: StudioStore.getSecondWardrobeTags(),
+          second_char_extra: StudioStore.getSecondCharExtraTags(),
+          second_char_side: StudioStore.getSecondCharSide(),
+          regional_split: st.dualRegionalSplit !== false,
+          use_pose_cn: !!st.usePoseCn,
+          pose_cn_type: st.poseCnType || 'openpose',
+          pose_skeleton_file: StudioStore.getPoseSkeletonFile(),
+          pose_atlas_thumb: StudioStore.getPoseAtlasThumb(),
+          checkpoint_name: st.checkpointName || '',
+          pose_cn_strength: st.poseCnStrength || 0.65,
+          pose_cn_end: st.poseCnEnd || 0.70,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || d.error) throw new Error(d.error || '提交失败');
+      StudioStore.set({ renderSeed: String(d.seed || '') });
+      _mSyncFromStoreUI();
+      document.getElementById('mHeroMeta').textContent = `已提交 · 种子 ${d.seed}`;
+      _mAttachPolling(d.prompt_id, Date.now());
+    } catch (e) {
+      _mSetBusyUI(false);
+      showToast('出图失败：' + e.message);
+    }
+  }
+
+  async function mStopRender() {
+    try {
+      const r = await fetch('/api/comfy/interrupt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clear_queue: true }),
+      }).then(x => x.json());
+      if (r.error) throw new Error(r.error);
+      if (_mPollTimer) { clearInterval(_mPollTimer); _mPollTimer = null; }
+      _mActivePid = null;
+      _mSetBusyUI(false);
+      document.getElementById('mHeroMeta').textContent = '已手动停止';
+      showToast('已停止当前生成');
+    } catch (e) {
+      showToast('停止失败：' + e.message);
+    }
+  }
+
+  // ── Shared Slide-Up Bottom Sheet ──
+  async function _mEnsureLib(kind) {
+    if (kind === 'wardrobe' && !_mLib.wardrobe) _mLib.wardrobe = await fetch('/api/wardrobe').then(r => r.json());
+    if (kind === 'poses' && !_mLib.poses) _mLib.poses = await fetch('/api/poses').then(r => r.json());
+    if (kind === 'styles' && !_mLib.styles) _mLib.styles = await fetch('/api/styles').then(r => r.json());
+    if (kind === 'scenes' && !_mLib.scenes) _mLib.scenes = await fetch('/api/scenes').then(r => r.json());
+  }
+
+  async function mOpenSheet(kind) {
+    _mSheetKind = kind;
+    _mSheetCatId = 'all';
+    const titleMap = {
+      preset: '⭐ 方案预设（保存 / 一键套用）',
+      char: '👤 选择角色',
+      wardrobe: '👗 选择服装与配饰',
+      pose: '🎭 选择姿势与镜头',
+      style: '🎨 选择画风预设',
+      scene: '🏞️ 选择背景场景',
+      ai_model: '🧠 选择 AI 模型',
+    };
+    document.getElementById('mSheetTitle').textContent = titleMap[kind] || '选择';
+    const searchEl = document.getElementById('mSheetSearch');
+    if (searchEl) searchEl.value = '';
+    const clearBtn = document.getElementById('mSheetClearBtn');
+    if (clearBtn) {
+      clearBtn.style.display = (kind === 'char' || kind === 'preset' || kind === 'ai_model') ? 'none' : 'inline-flex';
+    }
+    document.getElementById('mSheetBackdrop').classList.add('open');
+    document.getElementById('mSheetBody').innerHTML = '<div style="padding:20px;text-align:center;color:var(--m-muted);">加载中...</div>';
+    if (kind === 'wardrobe') await _mEnsureLib('wardrobe');
+    else if (kind === 'pose') await _mEnsureLib('poses');
+    else if (kind === 'style') await _mEnsureLib('styles');
+    else if (kind === 'scene') await _mEnsureLib('scenes');
+    _mRenderSheetCats();
+    mRenderSheetList();
+  }
+
+  function mCloseSheet() {
+    _mSheetKind = '';
+    document.getElementById('mSheetBackdrop').classList.remove('open');
+  }
+
+  function _mRenderSheetCats() {
+    const catsEl = document.getElementById('mSheetCats');
+    if (!catsEl) return;
+    let cats = [];
+    if (_mSheetKind === 'wardrobe' && _mLib.wardrobe) cats = _mLib.wardrobe.categories || [];
+    else if (_mSheetKind === 'pose' && _mLib.poses) cats = _mLib.poses.categories || [];
+    else if (_mSheetKind === 'scene' && _mLib.scenes) cats = _mLib.scenes.categories || [];
+    else if (_mSheetKind === 'char') {
+      const seen = new Set();
+      (PRESET_CHARACTERS_LIST || []).filter(_mMatchesCf).forEach(c => {
+        const g = c.group || '精选角色';
+        if (!seen.has(g)) { seen.add(g); cats.push({ id: g, name: g }); }
+      });
+    }
+    if (!cats.length) { catsEl.style.display = 'none'; catsEl.innerHTML = ''; return; }
+    catsEl.style.display = 'flex';
+    const visibleCats = cats.filter(c => _mMatchesCf(c));
+    catsEl.innerHTML = `<button type="button" class="m-cat-pill ${_mSheetCatId === 'all' ? 'active' : ''}" onclick="_mSheetCatId='all';_mRenderSheetCats();mRenderSheetList();">全部</button>` +
+      visibleCats.map(c => `<button type="button" class="m-cat-pill ${_mSheetCatId === c.id ? 'active' : ''}" onclick="_mSheetCatId='${_mEsc(c.id)}';_mRenderSheetCats();mRenderSheetList();">${_mEsc(String(c.name || '').replace(/^\d+_/, ''))}</button>`).join('');
+  }
+
+  function mRenderSheetList() {
+    const body = document.getElementById('mSheetBody');
+    const q = (document.getElementById('mSheetSearch')?.value || '').trim().toLowerCase();
+    const st = StudioStore.get();
+    if (!body) return;
+
+    if (_mSheetKind === 'preset') {
+      const list = Array.isArray(st.customFullPresets) ? st.customFullPresets : [];
+      const saveRow = `
+        <div style="display:flex;gap:6px;margin-bottom:4px;">
+          <input type="text" class="m-input" id="mNewPresetName" placeholder="输入方案名（可选）..." />
+          <button type="button" class="m-btn gold" onclick="mSaveFullPreset()">💾 存为新方案</button>
+        </div>`;
+      const filtered = list.filter(p => !q || (p.name + ' ' + (p.summary || '')).toLowerCase().includes(q));
+      if (!filtered.length) {
+        body.innerHTML = saveRow + '<div style="padding:18px;text-align:center;color:var(--m-muted);font-size:12.5px;">暂无已保存方案，点击上方按钮把当前装配存成一套方案，以后躺着 1 秒切换！</div>';
+        return;
+      }
+      body.innerHTML = saveRow + filtered.map((p) => `
+        <div class="m-sheet-item" onclick="mApplyFullPreset('${_mEsc(p.id)}')">
+          <div class="m-sheet-meta">
+            <div class="m-sheet-name">⭐ ${_mEsc(p.name)}</div>
+            <div class="m-sheet-sub">${_mEsc(p.summary || '')}</div>
+          </div>
+          <span class="m-btn sm primary">套用</span>
+        </div>`).join('');
+      return;
+    }
+
+    if (_mSheetKind === 'char') {
+      const list = (typeof CHARACTERS_LIST !== 'undefined' ? CHARACTERS_LIST : []).filter(_mMatchesCf).filter(c => {
+        if (_mSheetCatId !== 'all' && (c.group || '精选角色') !== _mSheetCatId && c.is_char_mode) return false;
+        if (q && !(String(c.label || '') + ' ' + String(c.header || '')).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      body.innerHTML = list.map(c => {
+        const act = st.charMode === c.id;
+        const img = c.preview ? `<img class="m-sheet-thumb" src="${_mEsc(c.preview)}" loading="lazy" alt="" />` : '';
+        return `<button type="button" class="m-sheet-item ${act ? 'active' : ''}" onclick="mSelectChar('${_mEsc(c.id)}')">${img}<div class="m-sheet-meta"><div class="m-sheet-name">${_mEsc(c.label || c.id)}</div><div class="m-sheet-sub">${_mEsc(c.header || '')}</div></div></button>`;
+      }).join('') || '<div style="padding:18px;text-align:center;color:var(--m-muted);">无匹配角色</div>';
+      return;
+    }
+
+    if (_mSheetKind === 'wardrobe' || _mSheetKind === 'pose' || _mSheetKind === 'scene') {
+      const lib = _mSheetKind === 'wardrobe' ? _mLib.wardrobe : (_mSheetKind === 'pose' ? _mLib.poses : _mLib.scenes);
+      const cats = ((lib && lib.categories) || []).filter(_mMatchesCf).filter(c => _mSheetCatId === 'all' || c.id === _mSheetCatId);
+      const rows = [];
+      cats.forEach(cat => {
+        (cat.items || []).filter(_mMatchesCf).forEach(it => {
+          if (q && !(String(it.name || '') + ' ' + String(it.tags || '')).toLowerCase().includes(q)) return;
+          let act = false;
+          if (_mSheetKind === 'wardrobe') act = !!(st.selectedWardrobe && st.selectedWardrobe[it.id]);
+          else if (_mSheetKind === 'pose') act = !!(st.selectedPoses && st.selectedPoses[it.id]);
+          else if (_mSheetKind === 'scene') act = !!(st.selectedScene && st.selectedScene.id === it.id);
+          const pRaw = it.preview ? String(it.preview) : '';
+          const prefix = _mSheetKind === 'wardrobe' ? '/wardrobe_preview/' : (_mSheetKind === 'pose' ? '/pose_preview/' : '/scene_preview/');
+          const thumbSrc = pRaw ? ((pRaw.startsWith('/') || /^https?:\/\//i.test(pRaw)) ? pRaw : (prefix + encodeURIComponent(pRaw))) : '';
+          const img = thumbSrc ? `<img class="m-sheet-thumb" src="${_mEsc(thumbSrc)}" loading="lazy" alt="" onerror="this.style.display='none'" />` : '';
+          rows.push(`<button type="button" class="m-sheet-item ${act ? 'active' : ''}" onclick="mSelectLibItem('${_mSheetKind}','${_mEsc(cat.id)}','${_mEsc(it.id)}')">${img}<div class="m-sheet-meta"><div class="m-sheet-name">${_mEsc(it.name)}</div><div class="m-sheet-sub">${_mEsc(it.tags || '')}</div></div></button>`);
+        });
+      });
+      body.innerHTML = rows.join('') || '<div style="padding:18px;text-align:center;color:var(--m-muted);">无匹配项</div>';
+      return;
+    }
+
+    if (_mSheetKind === 'style') {
+      const list = ((_mLib.styles && _mLib.styles.styles) || []).filter(_mMatchesCf).filter(s => {
+        return !q || (String(s.name || '') + ' ' + String(s.tags || '') + ' ' + String(s.use_case || '')).toLowerCase().includes(q);
+      });
+      body.innerHTML = list.map(s => {
+        const act = st.selectedStyleId === s.id;
+        const pRaw = s.preview ? String(s.preview) : '';
+        const thumbSrc = pRaw ? ((pRaw.startsWith('/') || /^https?:\/\//i.test(pRaw)) ? pRaw : ('/style_preview/' + encodeURIComponent(pRaw))) : '';
+        const img = thumbSrc ? `<img class="m-sheet-thumb" src="${_mEsc(thumbSrc)}" loading="lazy" alt="" onerror="this.style.display='none'" />` : '';
+        return `<button type="button" class="m-sheet-item ${act ? 'active' : ''}" onclick="mSelectStyle('${_mEsc(s.id)}')">${img}<div class="m-sheet-meta"><div class="m-sheet-name">${_mEsc(s.name)}</div><div class="m-sheet-sub">${_mEsc(s.use_case || s.tags || '')}</div></div></button>`;
+      }).join('') || '<div style="padding:18px;text-align:center;color:var(--m-muted);">无匹配画风</div>';
+      return;
+    }
+
+    if (_mSheetKind === 'ai_model') {
+      const prof = _mGetActiveProfile();
+      const activeM = (prof && prof.model) || _mAiHealth.aiApiModel || '';
+      const recList = (prof && Array.isArray(prof.recommended_models)) ? prof.recommended_models : [];
+      const recMap = new Map(recList.map(m => [m.id, m]));
+      const fetched = (prof && Array.isArray(prof.fetched_models)) ? prof.fetched_models : [];
+      const rawQ = (document.getElementById('mSheetSearch')?.value || '').trim();
+      const list = [];
+      fetched.filter(id => !q || id.toLowerCase().includes(q)).slice(0, 80).forEach(id => {
+        const meta = recMap.get(id) || { id, vision: /vl|vision|gemini|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|sonnet|opus/i.test(id), reasoning: /reasoner|r1|o1|o3|o4|thinking|2\.5-pro|gemini-3/i.test(id) };
+        list.push(meta);
+      });
+      const fSet = new Set(fetched);
+      recList.filter(m => !fSet.has(m.id) && (!q || m.id.toLowerCase().includes(q))).forEach(m => list.push(m));
+      let html = list.map(m => `
+        <button type="button" class="m-sheet-item ${m.id === activeM ? 'active' : ''}" data-model="${_mEsc(m.id)}" onclick="mSelectAiModel(this.dataset.model)">
+          <div class="m-sheet-meta">
+            <div class="m-sheet-name" style="font-family:monospace;">${_mEsc(m.id)}</div>
+          </div>
+          ${m.vision ? '<span class="m-cap-tag">👁</span>' : ''}${m.reasoning ? '<span class="m-cap-tag">🧠</span>' : ''}
+        </button>`).join('');
+      if (rawQ && !list.some(m => m.id === rawQ)) {
+        html = `<button type="button" class="m-sheet-item" data-model="${_mEsc(rawQ)}" onclick="mSelectAiModel(this.dataset.model)"><div class="m-sheet-meta"><div class="m-sheet-name">使用自定义模型：${_mEsc(rawQ)}</div></div><span class="m-cap-tag">点击确认</span></button>` + html;
+      }
+      body.innerHTML = html || '<div style="padding:18px;text-align:center;color:var(--m-muted);">输入模型 ID 或点外部 ↻ 拉取</div>';
+    }
+  }
+
+  function mSelectChar(charId) {
+    const prevMode = StudioStore.get().charMode;
+    StudioStore.set({ charMode: charId });
+    _mSyncFromStoreUI();
+    mCloseSheet();
+    if ((StudioStore.get().currentPrompt || '').trim()) {
+      StudioStore.autoSyncPrompt({ prevMode }).then(() => _mSyncFromStoreUI());
+    }
+    showToast('已切换角色');
+  }
+
+  function mSelectLibItem(kind, catId, itemId) {
+    const lib = kind === 'wardrobe' ? _mLib.wardrobe : (kind === 'pose' ? _mLib.poses : _mLib.scenes);
+    const cat = ((lib && lib.categories) || []).find(c => c.id === catId);
+    const it = cat && (cat.items || []).find(x => x.id === itemId);
+    if (!cat || !it) return;
+    const st = StudioStore.get();
+
+    if (kind === 'wardrobe') {
+      const next = { ...(st.selectedWardrobe || {}) };
+      if (next[it.id]) {
+        delete next[it.id];
+      } else {
+        if (!cat.multi) {
+          Object.keys(next).forEach(k => { if (next[k] && next[k].catId === catId) delete next[k]; });
+        }
+        next[it.id] = { catId, name: it.name, tags: it.tags || '' };
+      }
+      StudioStore.set({ selectedWardrobe: next });
+      _mSyncFromStoreUI();
+      mRenderSheetList();
+      if ((st.currentPrompt || '').trim()) StudioStore.autoSyncPrompt({ swapClothes: true }).then(() => _mSyncFromStoreUI());
+    } else if (kind === 'pose') {
+      const next = { ...(st.selectedPoses || {}) };
+      if (next[it.id]) delete next[it.id];
+      else {
+        Object.keys(next).forEach(k => { if (next[k] && next[k].catId === catId) delete next[k]; });
+        next[it.id] = { catId, name: it.name, tags: it.tags || '', skeleton_file: it.skeleton_file || '' };
+      }
+      StudioStore.set({ selectedPoses: next, usePoseCn: it.skeleton_file ? true : st.usePoseCn });
+      _mSyncFromStoreUI();
+      mCloseSheet();
+    } else if (kind === 'scene') {
+      const prevSceneTags = StudioStore.getSceneTags();
+      StudioStore.set({ selectedScene: { id: it.id, catId, name: it.name, tags: it.tags || '', preview: it.preview || '' } });
+      _mSyncFromStoreUI();
+      mCloseSheet();
+      if ((st.currentPrompt || '').trim()) StudioStore.autoSyncPrompt({ swapScene: true, prevSceneTags }).then(() => _mSyncFromStoreUI());
+    }
+  }
+
+  function mSelectStyle(styleId) {
+    const s = ((_mLib.styles && _mLib.styles.styles) || []).find(x => x.id === styleId);
+    if (!s) return;
+    StudioStore.set({ selectedStyleId: s.id, selectedStyleName: s.name, selectedStyleTags: s.tags || '' });
+    _mSyncFromStoreUI();
+    mCloseSheet();
+    if ((StudioStore.get().currentPrompt || '').trim()) StudioStore.autoSyncPrompt().then(() => _mSyncFromStoreUI());
+    showToast('已切换画风：' + s.name);
+  }
+
+  function mClearCurrentSheet() {
+    if (_mSheetKind === 'wardrobe') StudioStore.set({ selectedWardrobe: {} });
+    else if (_mSheetKind === 'pose') StudioStore.set({ selectedPoses: {} });
+    else if (_mSheetKind === 'scene') StudioStore.set({ selectedScene: null });
+    else if (_mSheetKind === 'style') StudioStore.set({ selectedStyleId: 'none', selectedStyleName: '无画风预设（原生态）', selectedStyleTags: '' });
+    _mSyncFromStoreUI();
+    mCloseSheet();
+    showToast('已清除选择');
+  }
+
+  function mSaveFullPreset() {
+    const st = StudioStore.get();
+    const nameInp = document.getElementById('mNewPresetName');
+    const name = (nameInp?.value || '').trim() || `方案_${new Date().toTimeString().slice(0, 5)}`;
+    const entry = {
+      id: 'full_' + Date.now(),
+      name,
+      summary: `${StudioStore.getWardrobeNames().join('+') || '默认服装'} · ${st.selectedStyleName || '默认画风'}`,
+      charMode: st.charMode,
+      personMode: st.personMode || 'solo',
+      duoGender: st.duoGender || 'auto',
+      secondCharMode: st.secondCharMode || '',
+      secondWardrobe: st.secondWardrobe || {},
+      secondCharNote: st.secondCharNote || '',
+      secondCharSide: st.secondCharSide || '',
+      selectedWardrobe: st.selectedWardrobe || {},
+      selectedPoses: st.selectedPoses || {},
+      selectedScene: st.selectedScene || null,
+      sceneEnv: st.sceneEnv || null,
+      selectedStyleId: st.selectedStyleId || 'none',
+      selectedStyleName: st.selectedStyleName || '无画风预设（原生态）',
+      selectedStyleTags: st.selectedStyleTags || '',
+      renderSize: st.renderSize || '832x1216',
+      renderQuality: st.renderQuality || 'draft',
+      usePoseCn: !!st.usePoseCn,
+      poseCnType: st.poseCnType || 'openpose',
+      checkpointName: st.checkpointName || '',
+    };
+    const list = [entry, ...(Array.isArray(st.customFullPresets) ? st.customFullPresets : [])];
+    StudioStore.set({ customFullPresets: list });
+    if (nameInp) nameInp.value = '';
+    mRenderSheetList();
+    _mSyncFromStoreUI();
+    showToast('已保存方案：' + name);
+  }
+
+  function mApplyFullPreset(presetId) {
+    const st = StudioStore.get();
+    const p = (st.customFullPresets || []).find(x => x.id === presetId);
+    if (!p) return;
+    StudioStore.set({
+      charMode: p.charMode || DEFAULT_CHAR_MODE,
+      personMode: p.personMode || 'solo',
+      duoGender: p.duoGender || 'auto',
+      secondCharMode: p.secondCharMode || '',
+      secondWardrobe: p.secondWardrobe || {},
+      secondCharNote: p.secondCharNote || '',
+      secondCharSide: p.secondCharSide || '',
+      selectedWardrobe: p.selectedWardrobe || {},
+      selectedPoses: p.selectedPoses || {},
+      selectedScene: p.selectedScene || null,
+      sceneEnv: p.sceneEnv || null,
+      selectedStyleId: p.selectedStyleId || 'none',
+      selectedStyleName: p.selectedStyleName || '无画风预设（原生态）',
+      selectedStyleTags: p.selectedStyleTags || '',
+      renderSize: p.renderSize || '832x1216',
+      renderQuality: p.renderQuality || 'draft',
+      usePoseCn: !!p.usePoseCn,
+      poseCnType: p.poseCnType || 'openpose',
+      checkpointName: p.checkpointName || '',
+    });
+    mInstantAssemble(true);
+    mCloseSheet();
+    showToast('已套用方案：' + p.name);
+  }
+
+  // ── Harness AI Tab ──
+  function _mGetActiveProfile() {
+    const list = Array.isArray(_mAiHealth.aiProfiles) ? _mAiHealth.aiProfiles : [];
+    return list.find(p => p.id === _mAiHealth.aiActiveProfileId) || list[0] || null;
+  }
+
+  function _mRenderAiUI() {
+    const isCloud = _mAiHealth.aiProvider === 'openai_compat';
+    document.querySelectorAll('#mAiProvSeg button').forEach(b => b.classList.toggle('active', b.dataset.prov === _mAiHealth.aiProvider));
+    const cw = document.getElementById('mAiCloudWrap');
+    const ow = document.getElementById('mAiOllamaWrap');
+    if (cw) cw.style.display = isCloud ? 'flex' : 'none';
+    if (ow) ow.style.display = isCloud ? 'none' : 'flex';
+
+    const tag = document.getElementById('mAiStatusTag');
+    const sel = document.getElementById('mAiSlotSel');
+    const list = Array.isArray(_mAiHealth.aiProfiles) ? _mAiHealth.aiProfiles : [];
+    if (sel) {
+      sel.innerHTML = list.map(p => `<option value="${_mEsc(p.id)}">${_mEsc(p.name)}${p.configured ? '' : '（未填 Key）'}</option>`).join('');
+      if (_mAiHealth.aiActiveProfileId) sel.value = _mAiHealth.aiActiveProfileId;
+    }
+    const prof = _mGetActiveProfile();
+    const mName = (prof && prof.model) || _mAiHealth.aiApiModel || '选择模型...';
+    const mEl = document.getElementById('mAiModelName');
+    if (mEl) mEl.textContent = mName;
+    const capsEl = document.getElementById('mAiModelCaps');
+    if (capsEl) {
+      const caps = prof && (prof.recommended_models || []).find(x => x.id === mName);
+      const v = caps ? caps.vision : /vl|vision|gemini|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|sonnet|opus/i.test(mName);
+      const r = caps ? caps.reasoning : /reasoner|r1|o1|o3|o4|thinking|2\.5-pro|gemini-3/i.test(mName);
+      capsEl.innerHTML = `${v ? '<span class="m-cap-tag">👁</span>' : ''}${r ? '<span class="m-cap-tag">🧠</span>' : ''}`;
+    }
+    const eff = _mAiHealth.aiReasoningEffort || 'auto';
+    document.querySelectorAll('#mAiEffortSeg button').forEach(b => b.classList.toggle('active', b.dataset.eff === eff));
+
+    const osel = document.getElementById('mOllamaModelSel');
+    if (osel) {
+      const oms = _mAiHealth.ollamaModels || [];
+      osel.innerHTML = oms.length
+        ? oms.map(m => `<option value="${_mEsc(m)}">${_mEsc(m)}</option>`).join('')
+        : '<option value="">未检测到 Ollama 模型</option>';
+      const curM = StudioStore.get().modelName;
+      if (curM && oms.includes(curM)) osel.value = curM;
+    }
+    const ohint = document.getElementById('mOllamaOfflineHint');
+    if (ohint) ohint.style.display = (!_mAiHealth.ollama && !isCloud) ? 'block' : 'none';
+
+    if (tag) {
+      if (isCloud) tag.textContent = prof && prof.configured ? `☁️ ${prof.name}` : '☁️ 待填 Key';
+      else tag.textContent = _mAiHealth.ollama ? '🖥️ Ollama 在线' : '🖥️ Ollama 离线';
+    }
+  }
+
+  async function mRefreshAiState() {
+    try {
+      const [h, ai] = await Promise.all([
+        fetch('/api/health', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+        fetch('/api/ai/config', { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+      ]);
+      if (h) {
+        _mAiHealth.comfy = !!(h.comfy ?? h.comfyui);
+        _mAiHealth.ollama = !!h.ollama;
+        _mAiHealth.ollamaModels = Array.isArray(h.ollama_models) ? h.ollama_models : [];
+        const dot = document.getElementById('mDotComfy');
+        const txt = document.getElementById('mConnText');
+        if (dot) dot.className = 'm-dot ' + (_mAiHealth.comfy ? 'on' : 'off');
+        if (txt) txt.textContent = _mAiHealth.comfy ? 'ComfyUI 就绪' : 'ComfyUI 未连接';
+      }
+      if (ai) {
+        _mAiHealth.aiProvider = ai.ai_provider || 'ollama';
+        _mAiHealth.aiActiveProfileId = ai.ai_active_profile_id || 'gemini';
+        _mAiHealth.aiApiModel = ai.ai_api_model || '';
+        _mAiHealth.aiReasoningEffort = ai.ai_reasoning_effort || 'auto';
+        _mAiHealth.aiProfiles = Array.isArray(ai.ai_profiles) ? ai.ai_profiles : [];
+      }
+      _mRenderAiUI();
+    } catch (e) {}
+  }
+
+  async function mSwitchAiProvider(prov) {
+    _mAiHealth.aiProvider = prov === 'openai_compat' ? 'openai_compat' : 'ollama';
+    _mRenderAiUI();
+    await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ai_provider: _mAiHealth.aiProvider }),
+    }).catch(() => {});
+    await mRefreshAiState();
+  }
+
+  async function mSwitchAiProfile(pid) {
+    await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'switch_profile', profile_id: pid, ai_provider: 'openai_compat' }),
+    });
+    await mRefreshAiState();
+    showToast('已切换 API 槽位');
+  }
+
+  async function mSelectAiModel(modelId) {
+    const m = String(modelId || '').trim();
+    if (!m) return;
+    mCloseSheet();
+    await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_profile', profile_id: _mAiHealth.aiActiveProfileId, ai_provider: 'openai_compat', ai_api_model: m }),
+    });
+    await mRefreshAiState();
+    showToast('模型已切换：' + m);
+  }
+
+  async function mFetchAiModels() {
+    const btn = document.getElementById('mAiFetchModelsBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch('/api/ai/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile_id: _mAiHealth.aiActiveProfileId, save: true }),
+      }).then(x => x.json());
+      if (!r.ok) throw new Error(r.error || '拉取失败');
+      await mRefreshAiState();
+      showToast(`已拉取 ${r.count} 个模型`);
+      mOpenSheet('ai_model');
+    } catch (e) {
+      showToast('拉取失败：' + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function mSetAiEffort(eff) {
+    _mAiHealth.aiReasoningEffort = eff;
+    _mRenderAiUI();
+    await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'update_profile', profile_id: _mAiHealth.aiActiveProfileId, ai_reasoning_effort: eff }),
+    });
+    await mRefreshAiState();
+  }
+
+  function mSetZhInst(txt) {
+    const el = document.getElementById('mZhInst');
+    if (el) el.value = txt;
+    StudioStore.set({ zhInst: txt });
+  }
+
+  function mAppendFb(txt) {
+    const el = document.getElementById('mFeedbackInput');
+    if (!el) return;
+    el.value = el.value.trim() ? (el.value.trim() + '；' + txt) : txt;
+    StudioStore.set({ feedbackInput: el.value });
+  }
+
+  async function mRunRewrite() {
+    const st = StudioStore.get();
+    const btn = document.getElementById('mRewriteBtn');
+    const stEl = document.getElementById('mRewriteStatus');
+    const zh = (document.getElementById('mZhInst')?.value || '').trim();
+    const poseTags = StudioStore.getPoseTags();
+    const fullZh = poseTags && !zh.includes(poseTags) ? (zh ? `${zh}；姿势参考：${poseTags}` : `姿势：${poseTags}`) : zh;
+    if (btn) btn.disabled = true;
+    if (stEl) stEl.textContent = '生成中...';
+    try {
+      const res = await fetch('/api/rewrite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base_tags: st.baseTags || '',
+          chinese_instruction: fullZh,
+          wardrobe_tags: StudioStore.getWardrobeTags(),
+          mode: st.charMode || DEFAULT_CHAR_MODE,
+          person_mode: st.personMode || 'solo',
+          duo_gender: st.duoGender || 'auto',
+          second_char_mode: st.secondCharMode || '',
+          second_wardrobe_tags: StudioStore.getSecondWardrobeTags(),
+          second_char_extra: StudioStore.getSecondCharExtraTags(),
+          second_char_side: StudioStore.getSecondCharSide(),
+          model: st.modelName || 'gemma3:12b',
+          style_preset: st.selectedStyleId || 'twitter_cel_crisp',
+          cpu_only: !!st.cpuOnly,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || d.error) throw new Error(d.error || '生成失败');
+      const stack = Array.isArray(st.versionStack) ? [...st.versionStack, d.result].slice(-15) : [d.result];
+      StudioStore.set({ currentPrompt: d.result, versionStack: stack });
+      _mSyncFromStoreUI();
+      if (stEl) stEl.textContent = `${d.model_used} (${d.elapsed}s)`;
+      showToast('AI 已生成提示词');
+    } catch (e) {
+      if (stEl) stEl.textContent = '失败：' + e.message;
+      showToast('生词失败：' + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function mRunRefine() {
+    const st = StudioStore.get();
+    const cur = (document.getElementById('mAiCurPrompt')?.value || st.currentPrompt || '').trim();
+    const fb = (document.getElementById('mFeedbackInput')?.value || '').trim();
+    if (!cur || !fb) { showToast('请先有提示词并填写精修意见'); return; }
+    const btn = document.getElementById('mRefineBtn');
+    const stEl = document.getElementById('mRefineStatus');
+    const diff = document.getElementById('mDiffBox');
+    if (btn) btn.disabled = true;
+    if (stEl) stEl.textContent = '精修中...';
+    try {
+      const res = await fetch('/api/refine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          current_prompt: cur,
+          feedback: fb,
+          prev_feedbacks: [],
+          mode: st.charMode || DEFAULT_CHAR_MODE,
+          person_mode: st.personMode || 'solo',
+          duo_gender: st.duoGender || 'auto',
+          second_char_mode: st.secondCharMode || '',
+          second_wardrobe_tags: StudioStore.getSecondWardrobeTags(),
+          second_char_extra: StudioStore.getSecondCharExtraTags(),
+          second_char_side: StudioStore.getSecondCharSide(),
+          model: st.modelName || 'gemma3:12b',
+          style_preset: st.selectedStyleId || 'twitter_cel_crisp',
+          cpu_only: !!st.cpuOnly,
+          wardrobe_tags: StudioStore.getWardrobeTags(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || d.error) throw new Error(d.error || '精修失败');
+      const stack = Array.isArray(st.versionStack) ? [...st.versionStack, d.result].slice(-15) : [d.result];
+      StudioStore.set({ currentPrompt: d.result, versionStack: stack });
+      _mSyncFromStoreUI();
+      if (diff) {
+        let html = '';
+        if (d.reason) html += `<div style="color:#d4baff;"><b>${_mEsc(d.model_used)}：</b>${_mEsc(d.reason)}</div>`;
+        if (d.added && d.added.length) html += `<div style="color:var(--m-green);">＋ ${_mEsc(d.added.join(', '))}</div>`;
+        if (d.removed && d.removed.length) html += `<div style="color:var(--m-red);text-decoration:line-through;">－ ${_mEsc(d.removed.join(', '))}</div>`;
+        diff.innerHTML = html || '词条已同步';
+        diff.classList.add('show');
+      }
+      if (stEl) stEl.textContent = `完成 (${d.elapsed}s)`;
+      showToast('局部精修完成');
+    } catch (e) {
+      if (stEl) stEl.textContent = '失败：' + e.message;
+      showToast('精修失败：' + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function mGoCreateAndRender() {
+    mSwitchTab('create');
+    mStartRender(false);
+  }
+
+  // ── Gallery & Lightbox ──
+  async function mLoadGallery(showMsg) {
+    const grid = document.getElementById('mGalGrid');
+    const cnt = document.getElementById('mGalCount');
+    try {
+      const sfw = StudioStore.getContentFilter() === 'sfw' ? '&sfw=1' : '';
+      const d = await fetch(`/api/gallery?limit=60${sfw}`, { cache: 'no-store' }).then(r => r.json());
+      _mGalItems = Array.isArray(d.items) ? d.items : [];
+      if (cnt) cnt.textContent = `${_mGalItems.length} 张`;
+      if (grid) {
+        if (!_mGalItems.length) {
+          grid.innerHTML = '<div style="grid-column:1/-1;padding:32px;text-align:center;color:var(--m-muted);">暂无历史成图</div>';
+        } else {
+          grid.innerHTML = _mGalItems.map((it, idx) => `
+            <div class="m-gal-card" onclick="mOpenGalleryLightbox(${idx})">
+              <img src="${_mEsc(it.url)}" loading="lazy" alt="${_mEsc(it.filename)}" />
+              <span class="m-gal-time">${_mEsc(it.mtime_str || '')}</span>
+            </div>`).join('');
+        }
+      }
+      if (showMsg) showToast('画廊已刷新');
+    } catch (e) {
+      if (grid) grid.innerHTML = '<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--m-red);">加载画廊失败</div>';
+    }
+  }
+
+  function mOpenHeroLightbox() {
+    if (!_mHeroUrl) return;
+    _mOpenLightbox(_mHeroUrl, _mHeroInfo || { filename: 'studio_output.png', subfolder: '' }, false);
+  }
+
+  function mOpenGalleryLightbox(idx) {
+    const it = _mGalItems[idx];
+    if (!it) return;
+    _mOpenLightbox(it.url, { filename: it.filename, subfolder: it.subfolder || '' }, true);
+  }
+
+  async function _mOpenLightbox(url, info, allowDelete) {
+    _mLbItem = { ...info, url };
+    _mLbPrompt = '';
+    _mLbNeg = '';
+    _mLbDeleteArm = '';
+    document.getElementById('mLbTitle').textContent = info.filename || '成图详情';
+    document.getElementById('mLbImg').src = url;
+    const dl = document.getElementById('mLbDownloadBtn');
+    if (dl) { dl.href = url; dl.download = info.filename || 'studio_output.png'; }
+    const delBtn = document.getElementById('mLbDeleteBtn');
+    if (delBtn) {
+      delBtn.style.display = (allowDelete && info.filename && info.filename !== 'studio_output.png') ? 'inline-flex' : 'none';
+      delBtn.textContent = '🗑️ 删除';
+    }
+    const metaBox = document.getElementById('mLbMeta');
+    metaBox.textContent = '正在读取 PNG 元数据...';
+    document.getElementById('mLightbox').classList.add('open');
+    if (info && info.filename && info.filename !== 'studio_output.png') {
+      try {
+        const m = await fetch(`/api/gallery/meta?filename=${encodeURIComponent(info.filename)}&subfolder=${encodeURIComponent(info.subfolder || '')}`).then(r => r.json());
+        _mLbPrompt = m.positive || '';
+        _mLbNeg = m.negative || '';
+        metaBox.textContent = _mLbPrompt
+          ? `正向词：${_mLbPrompt}`
+          : (m.found === false ? '未找到元数据文件' : '该图片无内嵌生成参数');
+      } catch (e) {
+        metaBox.textContent = '读取元数据失败';
+      }
+    } else {
+      metaBox.textContent = StudioStore.get().currentPrompt || '当前工作台最新预览';
+      _mLbPrompt = StudioStore.get().currentPrompt || '';
+    }
+  }
+
+  function mCloseLightbox() {
+    document.getElementById('mLightbox').classList.remove('open');
+    _mLbDeleteArm = '';
+  }
+
+  function mLbLoadPrompt() {
+    if (!_mLbPrompt) { showToast('此图无内嵌正向词'); return; }
+    StudioStore.set({ currentPrompt: _mLbPrompt, negPrompt: _mLbNeg || StudioStore.get().negPrompt });
+    _mSyncFromStoreUI();
+    mCloseLightbox();
+    mSwitchTab('create');
+    showToast('已载入图片提示词');
+  }
+
+  function mLbReroll() {
+    if (_mLbPrompt) StudioStore.set({ currentPrompt: _mLbPrompt, negPrompt: _mLbNeg || StudioStore.get().negPrompt });
+    _mSyncFromStoreUI();
+    mCloseLightbox();
+    mSwitchTab('create');
+    mStartRender(true);
+  }
+
+  async function mLbDelete() {
+    if (!_mLbItem || !_mLbItem.filename) return;
+    const btn = document.getElementById('mLbDeleteBtn');
+    if (_mLbDeleteArm !== _mLbItem.filename) {
+      _mLbDeleteArm = _mLbItem.filename;
+      if (btn) btn.textContent = '⚠️ 确认删';
+      return;
+    }
+    try {
+      const r = await fetch('/api/gallery/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: [{ filename: _mLbItem.filename, subfolder: _mLbItem.subfolder || '' }] }),
+      }).then(x => x.json());
+      if (r.error) throw new Error(r.error);
+      mCloseLightbox();
+      mLoadGallery(false);
+      showToast('已移入回收站');
+    } catch (e) {
+      showToast('删除失败：' + e.message);
+    }
+  }
+
+  async function _initMobilePage() {
+    await StudioStore.ready;
+    _mSyncFromStoreUI();
+    mRefreshAiState();
+    mResumeActiveRender();
+    setInterval(() => { mRefreshAiState(); }, 15000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        mRefreshAiState();
+        mResumeActiveRender();
+      }
+    });
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === STORE_KEY) {
+        StudioStore.reloadFromLocal();
+        _mSyncFromStoreUI();
+      }
+    });
+  }
+
+  _initMobilePage();
+  </script>
+</body>
+</html>

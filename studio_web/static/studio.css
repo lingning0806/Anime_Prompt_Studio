@@ -1052,3 +1052,115 @@ body.gallery-select-mode .gallery-quick-actions { display: none; }
   flex-direction: column; gap: 9px;
 }
 .share-result-box.show { display: flex; }
+
+/* Desktop One-Click Mobile Remote QR Modal */
+.agy-qr-backdrop {
+  position: fixed; inset: 0; z-index: 1600;
+  background: rgba(5, 8, 15, 0.78); backdrop-filter: blur(8px);
+  display: none; align-items: center; justify-content: center; padding: 18px;
+}
+.agy-qr-backdrop.open { display: flex; }
+.agy-qr-card {
+  width: min(460px, 94vw); max-height: 92vh; overflow-y: auto;
+  background: #101624; border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 16px; box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72);
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 11px;
+  color: #e6ecf7;
+}
+.agy-qr-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.agy-qr-title { font-size: 15px; font-weight: 700; color: #f8fafc; }
+.agy-qr-sub { font-size: 11.5px; color: #94a3b8; margin-top: 2px; line-height: 1.45; }
+.agy-qr-status {
+  padding: 8px 10px; border-radius: 9px; font-size: 12px; font-weight: 600;
+  background: rgba(148, 163, 184, 0.1); border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+.agy-qr-status.ok {
+  background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.4); color: #6ee7b7;
+}
+.agy-qr-status.warn {
+  background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.42); color: #fde68a;
+}
+.agy-qr-hint {
+  font-size: 11.5px; color: #fcd34d; line-height: 1.5;
+  background: rgba(251, 191, 36, 0.08); border: 1px dashed rgba(251, 191, 36, 0.35);
+  border-radius: 8px; padding: 7px 9px;
+}
+.agy-qr-hint code {
+  background: rgba(0, 0, 0, 0.35); padding: 1px 5px; border-radius: 4px;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11px;
+}
+.agy-qr-ip-pills {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.agy-qr-ip-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 8px; cursor: pointer;
+  background: #151d30; border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1; font-size: 11.5px; transition: all 0.14s ease;
+}
+.agy-qr-ip-pill:hover { border-color: rgba(96, 165, 250, 0.5); color: #fff; }
+.agy-qr-ip-pill.active {
+  background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.55); color: #e0f2fe;
+}
+.agy-qr-ip-pill .k { color: #94a3b8; font-size: 10.5px; }
+.agy-qr-ip-pill b { font-family: "Cascadia Code", Consolas, monospace; }
+.agy-qr-stage {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 12px; border-radius: 12px;
+  background: #0b0f18; border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.agy-qr-frame {
+  width: 220px; height: 220px; padding: 10px; border-radius: 12px;
+  background: #ffffff; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.agy-qr-frame img {
+  width: 100%; height: 100%; display: block; image-rendering: pixelated;
+}
+.agy-qr-url-row {
+  width: 100%; display: flex; align-items: center; gap: 8px;
+  background: #121827; border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px; padding: 5px 8px;
+}
+.agy-qr-url-row code {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; color: #93c5fd;
+  user-select: all;
+}
+.agy-qr-custom-row {
+  display: flex; gap: 6px; align-items: center;
+}
+.agy-qr-custom-row input {
+  flex: 1; min-width: 0; height: 30px; padding: 0 9px; border-radius: 7px;
+  background: #0b0f18; border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e6ecf7; font-size: 11.5px; outline: none;
+}
+.agy-qr-custom-row input:focus { border-color: rgba(56, 189, 248, 0.55); }
+.agy-qr-actions {
+  display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;
+}
+.agy-qr-foot-tip {
+  font-size: 11px; color: #8fa1bd; line-height: 1.55;
+  padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.agy-btn-wip { opacity: 0.62; position: relative; }
+.agy-btn-wip:hover { opacity: 0.92; }
+.agy-btn-wip::after {
+  content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
+  border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 1.5px #0f1523;
+}
+.agy-qr-wip-badge {
+  display: inline-flex; align-items: center; margin-left: 7px; padding: 2px 8px;
+  border-radius: 999px; font-size: 11px; font-weight: 600;
+  background: rgba(251, 191, 36, 0.16); color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.42); vertical-align: middle;
+}
+.agy-qr-wip-box {
+  padding: 14px 15px; border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #fde68a; font-size: 12.5px; line-height: 1.65;
+}
+.agy-qr-wip-box .wip-h { font-size: 13.5px; font-weight: 700; color: #fef3c7; margin-bottom: 6px; }

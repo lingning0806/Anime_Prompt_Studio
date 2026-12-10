@@ -3,6 +3,24 @@
   "updated_at": "2026-12-10",
   "announcements": [
     {
+      "id": "v2.3.0-release",
+      "level": "release",
+      "pinned": true,
+      "date": "2026-12-10",
+      "expires_at": "2027-06-30",
+      "min_version": "2.1.0",
+      "title": "v2.3.0 上线：Harness 多槽位 AI 控制台、ComfyUI Desktop 自动识别与云端生图引擎",
+      "title_en": "v2.3.0 Released: Harness Multi-Slot AI Console, ComfyUI Desktop Detection & Cloud Image Engine",
+      "title_ja": "v2.3.0 リリース：Harness型マルチスロットAI・ComfyUI Desktop自動検出・クラウド画像生成",
+      "body": "本次重点升级：\n- **Harness 风格多槽位 AI API 控制台**：支持任意新建/删改多个自定义槽位、`/models` 自动拉取与快速选模型、5 档推理强度（`auto / off / low / medium / high`）一键切换\n- **ComfyUI Desktop 自动识别 ＋ `/v1` 对外生图桥接**：开箱自动读取 ComfyUI Desktop `config.json`、`extra_model_paths.yaml` 与 `:8000 / :8188` 端口探测；开放 OpenAI 兼容 `GET /v1/models` 与 `POST /v1/images/generations`，可被外部 Agent/客户端直接驱动出图\n- **内置云端生图 API 引擎**：支持魔搭 ModelScope（异步轮询）、硅基流动 SiliconFlow 与 OpenAI 兼容 `/images/generations`，工作台左侧一键切换「🖥️ 本地 ComfyUI / ☁️ 云端生图 API」，成图自动写入兼容 PNG 元数据并进入本地画廊\n- **版本检测提示升级**：版本说明弹窗新增 `✅ 已是最新` 状态徽标与手动检查回执\n- **状态说明**：手机端连接功能当前标记为 **测试中 · 暂时不可用**，将在后续版本完成跨设备适配后开放",
+      "body_en": "Highlights in v2.3.0:\n- **Harness-Style Multi-Slot AI API Console**: Create/edit/delete arbitrary custom slots, discover `/models` on demand, pick models quickly, and switch 5 reasoning-effort stops (`auto / off / low / medium / high`)\n- **ComfyUI Desktop Auto-Detection + `/v1` Images Bridge**: Automatically detects ComfyUI Desktop `config.json`, `extra_model_paths.yaml`, and `:8000 / :8188` ports; exposes OpenAI-compatible `GET /v1/models` & `POST /v1/images/generations` so external agents/apps can drive local rendering\n- **Built-In Cloud Image Generation Engine**: Supports ModelScope (async polling), SiliconFlow, and OpenAI-compatible `/images/generations`, toggleable in the Workbench with ComfyUI-compatible PNG metadata saved straight into your local gallery\n- **Updater UX Polish**: Version modal now displays an `✅ Up to date` badge and explicit manual check timestamp receipt\n- **Notice**: Mobile Remote Connection is currently marked as **Testing · Temporarily Unavailable** while cross-device compatibility is refined",
+      "body_ja": "v2.3.0 の主な変更点：\n- **Harness 風マルチスロット AI API コンソール**：カスタムスロットの作成・編集・削除、`/models` 自動取得、クイックモデル選択、5段階推論強度（`auto / off / low / medium / high`）に対応\n- **ComfyUI Desktop 自動検出 ＋ `/v1` 画像生成ブリッジ**：ComfyUI Desktop の `config.json`・`extra_model_paths.yaml`・`:8000 / :8188` ポートを自動検出し、OpenAI 互換の `GET /v1/models` / `POST /v1/images/generations` を公開\n- **クラウド画像生成 API エンジン内蔵**：ModelScope（非同期ポーリング）・SiliconFlow・OpenAI 互換 `/images/generations` をワークベンチからワンクリック切替し、メタデータ付き PNG をローカルギャラリーへ保存\n- **更新確認表示の改善**：バージョンモーダルに `✅ 最新です` バッジと手動チェック通知を追加\n- **ご注意**：モバイル接続機能は現在 **テスト中・一時利用不可** としてマークされています",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_label": "查看 Release 详情",
+      "link_label_en": "View Release",
+      "link_label_ja": "リリースを見る"
+    },
+    {
       "id": "v2.2.1-release",
       "level": "release",
       "pinned": true,

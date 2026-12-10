@@ -1091,6 +1091,88 @@ html.blur-all-media .wb2-canvas-stage::after {
 }
 .wb2-ai-dot.on { background: #34d399; box-shadow: 0 0 6px rgba(52,211,153,0.65); }
 .wb2-ai-dot.off { background: #94a3b8; }
+.wb2-harness-bar { display: flex; flex-direction: column; gap: 6px; }
+.wb2-harness-row { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.wb2-slot-sel {
+  flex: 1; min-width: 0; height: 27px; padding: 0 7px; font-size: 11.5px;
+  background: #0b0f17; border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 7px; color: #e6ecf7; outline: none; cursor: pointer;
+}
+.wb2-slot-sel:focus { border-color: rgba(56,189,248,0.55); }
+.wb2-icon-btn {
+  height: 27px; min-width: 27px; padding: 0 7px; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  border-radius: 7px; background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.12); color: #cbd5e1; cursor: pointer;
+}
+.wb2-icon-btn:hover { background: rgba(255,255,255,0.10); border-color: rgba(255,255,255,0.22); color: #f8fafc; }
+.wb2-icon-btn.active { background: rgba(56,189,248,0.18); border-color: rgba(56,189,248,0.48); color: #bae6fd; }
+.wb2-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wb2-model-picker-wrap { position: relative; flex: 1; min-width: 0; }
+.wb2-model-trigger {
+  width: 100%; height: 28px; padding: 0 8px; display: flex; align-items: center; gap: 6px;
+  background: #0b0f17; border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 7px; color: #e6ecf7; font-size: 11.5px; cursor: pointer; text-align: left;
+}
+.wb2-model-trigger:hover { border-color: rgba(96,165,250,0.42); }
+.wb2-model-trigger .mname {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.wb2-model-pop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 120;
+  background: #0e1422; border: 1px solid rgba(96,165,250,0.38); border-radius: 9px;
+  box-shadow: 0 12px 28px rgba(0,0,0,0.62); display: none; flex-direction: column;
+  max-height: 270px; overflow: hidden;
+}
+.wb2-model-pop.open { display: flex; }
+.wb2-model-pop-head {
+  padding: 6px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  display: flex; gap: 5px; align-items: center; background: #0b101b;
+}
+.wb2-model-search {
+  flex: 1; min-width: 0; height: 25px; padding: 0 8px; font-size: 11.5px;
+  background: #070b13; border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 6px; color: #e6ecf7; outline: none;
+}
+.wb2-model-search:focus { border-color: rgba(56,189,248,0.55); }
+.wb2-model-list { overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.wb2-model-sec {
+  padding: 4px 6px 2px; font-size: 10px; font-weight: 700; color: #7f91ad;
+  letter-spacing: 0.03em; user-select: none;
+}
+.wb2-model-opt {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 7px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: #dbe5f5; font-size: 11px; cursor: pointer; text-align: left;
+}
+.wb2-model-opt:hover { background: rgba(255,255,255,0.06); }
+.wb2-model-opt.active {
+  background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.40); color: #f0f9ff;
+}
+.wb2-model-opt .mid {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.wb2-cap-tag {
+  font-size: 10px; padding: 0 4px; border-radius: 4px; line-height: 1.45;
+  background: rgba(255,255,255,0.08); color: #9fb2ce; flex-shrink: 0;
+}
+.wb2-effort-row { display: flex; align-items: center; gap: 6px; }
+.wb2-effort-lbl { font-size: 11px; color: #8ea1be; flex-shrink: 0; user-select: none; }
+.wb2-effort-seg {
+  flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 2px;
+  border-radius: 7px; background: rgba(7,11,20,0.75); border: 1px solid rgba(255,255,255,0.09);
+}
+.wb2-effort-seg button {
+  height: 22px; border: 0; border-radius: 5px; background: transparent;
+  color: #8fa2bf; font-size: 10.5px; font-weight: 600; cursor: pointer; padding: 0;
+}
+.wb2-effort-seg button:hover { color: #e2e8f0; background: rgba(255,255,255,0.05); }
+.wb2-effort-seg button.active {
+  background: rgba(56,189,248,0.22); color: #e0f2fe;
+  box-shadow: inset 0 0 0 1px rgba(56,189,248,0.45);
+}
 
 /* ── Slide-Over Quick Asset Picker Drawer ── */
 .wb2-drawer-backdrop {

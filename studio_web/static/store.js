@@ -4070,6 +4070,7 @@ const _AGY_SVGS = {
   back: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>`,
   forward: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`,
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.2" y2="16.2"/></svg>`,
+  phone: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><line x1="10.5" y1="18" x2="13.5" y2="18"/></svg>`,
 };
 
 const _AGY_PAGE_LABELS = {
@@ -4098,6 +4099,14 @@ window.StudioUiScale = (function () {
       if (document.querySelector(".manga-topbar-left")) return true;
       if (document.body && document.body.classList.contains("manga-body")) return true;
       if (typeof location !== "undefined" && /\/manga\.html(?:$|[?#])/i.test(String(location.pathname || ""))) return true;
+    } catch {}
+    return false;
+  }
+
+  function _isMobilePage() {
+    try {
+      if (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.mobilePage === "1") return true;
+      if (typeof location !== "undefined" && /\/mobile\.html(?:$|[?#])/i.test(String(location.pathname || ""))) return true;
     } catch {}
     return false;
   }
@@ -4278,6 +4287,14 @@ window.StudioUiScale = (function () {
   }
 
   function apply() {
+    if (_isMobilePage()) {
+      _currentZoom = 1;
+      if (typeof document !== "undefined" && document.documentElement) {
+        if (document.documentElement.style.zoom) document.documentElement.style.zoom = "";
+        document.documentElement.style.setProperty("--studio-ui-zoom", "1");
+      }
+      return 1;
+    }
     const mode = getMode();
     const z = resolveZoom(mode);
     _currentZoom = z;
@@ -4324,6 +4341,7 @@ window.StudioUiScale = (function () {
   if (typeof window !== "undefined") {
     apply();
     window.addEventListener("resize", () => {
+      if (_isMobilePage()) return;
       if (getMode() === "auto") {
         clearTimeout(_resizeTimer);
         _resizeTimer = setTimeout(() => apply(), 140);
@@ -4332,6 +4350,7 @@ window.StudioUiScale = (function () {
       }
     });
     window.addEventListener("storage", (ev) => {
+      if (_isMobilePage()) return;
       if (ev && ev.key === STUDIO_UI_ZOOM_KEY) apply();
     });
     document.addEventListener("click", (e) => {
@@ -4342,6 +4361,7 @@ window.StudioUiScale = (function () {
       pop.classList.remove("open");
     });
     window.addEventListener("keydown", (e) => {
+      if (_isMobilePage()) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key;
       const code = e.code;
@@ -4357,6 +4377,7 @@ window.StudioUiScale = (function () {
       }
     });
     window.addEventListener("wheel", (e) => {
+      if (_isMobilePage()) return;
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (_isMangaPage()) return;
       e.preventDefault();
@@ -4396,6 +4417,7 @@ function _buildAgyNavClusterHtml() {
       <button type="button" class="agy-btn" onclick="openGlobalSearch()" title="全局快搜页面与资产 (Ctrl+K)" aria-label="全局快搜">${_AGY_SVGS.search}</button>
       <button type="button" class="agy-btn agy-lang-btn" id="agyLangToggle" data-i18n-ignore="1" data-lang="${_lang}" onclick="event.stopPropagation();if(window.StudioI18n)StudioI18n.cycleLang();" title="切换语言 / Switch Language (中文 · EN · 日本語)" aria-label="Switch Language">${_langLbl}</button>
       <button type="button" class="agy-btn agy-lang-btn agy-zoom-btn" id="agyZoomToggle" data-i18n-ignore="1" onclick="event.stopPropagation();if(window.StudioUiScale)StudioUiScale.togglePopover();" title="界面缩放 · 点击拖动挡位 / Ctrl+滚轮 / Ctrl +/-" aria-label="UI Scale">${_zoomLbl}</button>
+      <button type="button" class="agy-btn agy-btn-wip" id="agyMobileRemoteBtn" onclick="event.stopPropagation();openMobileRemoteModal();" title="手机端连接（测试中 · 暂时不可用）" aria-label="手机端连接（测试中 · 暂时不可用）">${_AGY_SVGS.phone}</button>
     </div>`;
 }
 
@@ -4638,6 +4660,9 @@ function _renderDlcNavSlots(activeKey) {
 let _SETUP_POLL_TIMER = null;
 let _SETUP_USE_MIRROR = true;
 let _SETUP_LAST_DIAG = null;
+let _SETUP_API_CREATING = false;
+let _SETUP_API_DELETE_ARM = "";
+let _SETUP_API_EFFORT_DRAFT = "";
 
 function _startSetupPoll() {
   if (_SETUP_POLL_TIMER) return;
@@ -4752,7 +4777,7 @@ async function refreshSetupCenterModal(showToastOnScan) {
            ${missingRecIds.length ? `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupDownload(${JSON.stringify(missingRecIds)})' style="padding:5px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.22);border:1px solid rgba(56,189,248,0.52);color:#e0f2fe;">🚀 一键补齐全部推荐缺失 (${missingRecIds.length})</button>` : ""}
          </div>`
       : `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;border-radius:11px;background:rgba(244,63,94,0.13);border:1px solid rgba(251,113,133,0.38);flex-wrap:wrap;">
-           <span style="font-size:12.5px;font-weight:700;color:#fecdd3;">⚠️ 尚有必装项未就绪：${!d.comfy_root_valid ? "未定位 ComfyUI 目录" : (!d.comfy_online ? "ComfyUI (8188) 未启动" : "")}${!d.has_checkpoint ? " · 缺少二次元底模（下方任选 1 个一键下载即可出图）" : ""}</span>
+           <span style="font-size:12.5px;font-weight:700;color:#fecdd3;">⚠️ 尚有必装项未就绪：${!d.comfy_root_valid ? "未定位 ComfyUI 目录" : (!d.comfy_online ? `ComfyUI (${d.comfy_port || 8188}) 未启动` : "")}${!d.has_checkpoint ? " · 缺少二次元底模（下方任选 1 个一键下载即可出图）" : ""}</span>
          </div>`;
 
     const renderModelCard = (m) => {
@@ -4847,6 +4872,58 @@ async function refreshSetupCenterModal(showToastOnScan) {
         </div>
       </div>` : "";
     const isCloudAi = d.ai_provider === "openai_compat";
+    const setupEffMap = { auto: "自动", none: "关", low: "低", medium: "中", high: "高" };
+    const setupProfiles = Array.isArray(d.ai_profiles) ? d.ai_profiles : [];
+    const activeSetupProf = _SETUP_API_CREATING
+      ? null
+      : (setupProfiles.find(p => p.id === d.ai_active_profile_id) || setupProfiles[0] || null);
+    const setupEffort = _SETUP_API_CREATING
+      ? (_SETUP_API_EFFORT_DRAFT || "auto")
+      : (d.ai_reasoning_effort || (activeSetupProf && activeSetupProf.reasoning_effort) || "auto");
+    const setupModelOpts = (() => {
+      const ids = new Set();
+      if (activeSetupProf) {
+        (activeSetupProf.fetched_models || []).forEach(id => ids.add(id));
+        (activeSetupProf.recommended_models || []).forEach(m => { if (m && m.id) ids.add(m.id); });
+      }
+      return Array.from(ids).slice(0, 120).map(id => `<option value="${escapeHtml(id)}"></option>`).join("");
+    })();
+    const slotPillsHtml = setupProfiles.map(p => {
+      const active = !_SETUP_API_CREATING && activeSetupProf && p.id === activeSetupProf.id;
+      const dot = p.ready ? "● " : "";
+      const star = p.builtin ? "" : " ★";
+      return `<button type="button" onclick='_selectSetupApiProfile(${JSON.stringify(p.id)})' title="${escapeHtml(p.note || p.api_base || "")}" style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:${active ? "700" : "500"};cursor:pointer;background:${active ? "rgba(56,189,248,0.22)" : "rgba(255,255,255,0.06)"};border:1px solid ${active ? "rgba(56,189,248,0.55)" : "rgba(255,255,255,0.14)"};color:${active ? "#e0f2fe" : "#dbeafe"};">${escapeHtml(dot + p.name + star)}</button>`;
+    }).join("") + `<button type="button" onclick="_startCreateSetupApiSlot()" style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;background:${_SETUP_API_CREATING ? "rgba(56,189,248,0.24)" : "rgba(16,185,129,0.14)"};border:1px solid ${_SETUP_API_CREATING ? "rgba(56,189,248,0.60)" : "rgba(52,211,153,0.40)"};color:${_SETUP_API_CREATING ? "#e0f2fe" : "#a7f3d0"};">+ 新建自定义槽位</button>`;
+    const showNameInput = _SETUP_API_CREATING || (activeSetupProf && !activeSetupProf.builtin);
+    const valName = _SETUP_API_CREATING ? `自定义中转 #${setupProfiles.filter(p => !p.builtin).length + 1}` : ((activeSetupProf && activeSetupProf.name) || "");
+    const valBase = _SETUP_API_CREATING ? "" : ((activeSetupProf && activeSetupProf.api_base) || d.ai_api_base || "");
+    const valModel = _SETUP_API_CREATING ? "" : ((activeSetupProf && activeSetupProf.model) || d.ai_api_model || "");
+    const valVision = _SETUP_API_CREATING ? "" : ((activeSetupProf && activeSetupProf.vision_model) || d.ai_vision_model || "");
+    const hasKeyNow = _SETUP_API_CREATING ? false : (activeSetupProf ? !!activeSetupProf.has_api_key : !!d.ai_has_api_key);
+    const maskedKeyNow = _SETUP_API_CREATING ? "" : (activeSetupProf ? activeSetupProf.api_key_masked : (d.ai_api_key_masked || "••••"));
+
+    const imgProfiles = Array.isArray(d.image_api_profiles) ? d.image_api_profiles : [];
+    const activeImgProf = _SETUP_IMG_CREATING
+      ? null
+      : (imgProfiles.find(p => p.id === d.image_active_profile_id) || imgProfiles[0] || null);
+    const imgSlotPillsHtml = imgProfiles.map(p => {
+      const act = !_SETUP_IMG_CREATING && activeImgProf && p.id === activeImgProf.id;
+      const dot = p.configured ? "● " : "";
+      const star = p.builtin ? "" : " ★";
+      return `<button type="button" onclick='_selectSetupImgProfile(${JSON.stringify(p.id)})' title="${escapeHtml(p.note || p.api_base || "")}" style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:${act ? "700" : "500"};cursor:pointer;background:${act ? "rgba(56,189,248,0.22)" : "rgba(255,255,255,0.06)"};border:1px solid ${act ? "rgba(56,189,248,0.55)" : "rgba(255,255,255,0.14)"};color:${act ? "#e0f2fe" : "#dbeafe"};">${escapeHtml(dot + p.name + star)}</button>`;
+    }).join("") + `<button type="button" onclick="_startCreateSetupImgSlot()" style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;cursor:pointer;background:${_SETUP_IMG_CREATING ? "rgba(56,189,248,0.24)" : "rgba(16,185,129,0.14)"};border:1px solid ${_SETUP_IMG_CREATING ? "rgba(56,189,248,0.60)" : "rgba(52,211,153,0.40)"};color:${_SETUP_IMG_CREATING ? "#e0f2fe" : "#a7f3d0"};">+ 自定义云端生图</button>`;
+    const showImgName = _SETUP_IMG_CREATING || (activeImgProf && !activeImgProf.builtin);
+    const imgNameVal = _SETUP_IMG_CREATING ? `自定义生图 #${imgProfiles.filter(p => !p.builtin).length + 1}` : ((activeImgProf && activeImgProf.name) || "");
+    const imgBaseVal = _SETUP_IMG_CREATING ? "" : ((activeImgProf && activeImgProf.api_base) || "");
+    const imgModelVal = _SETUP_IMG_CREATING ? "" : ((activeImgProf && activeImgProf.model) || "");
+    const imgProtoVal = _SETUP_IMG_CREATING ? "openai_images" : ((activeImgProf && activeImgProf.protocol) || "openai_images");
+    const imgModelDatalist = (() => {
+      const lst = (activeImgProf && Array.isArray(activeImgProf.recommended_models)) ? activeImgProf.recommended_models : [];
+      return lst.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
+    })();
+    const desktopMetaNote = (d.comfy_data_root && d.comfy_data_root !== d.comfy_root)
+      ? `<div style="margin-top:6px;font-size:11px;color:#93c5fd;">已识别数据目录：<code>${escapeHtml(d.comfy_data_root)}</code>${d.extra_model_dirs_count ? ` · 含 ${d.extra_model_dirs_count} 处模型路径（含 extra_model_paths.yaml）` : ""}</div>`
+      : (d.extra_model_dirs_count ? `<div style="margin-top:6px;font-size:11px;color:#8fa1bd;">已挂载 ${d.extra_model_dirs_count} 处模型目录（含 extra_model_paths.yaml 自动扫描）</div>` : "");
 
     body.innerHTML = `
       ${summaryBanner}
@@ -4854,16 +4931,19 @@ async function refreshSetupCenterModal(showToastOnScan) {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <strong style="font-size:13.5px;color:#f8fafc;">0. ComfyUI 本体与目录定位</strong>
-            ${d.comfy_online ? pill(true, "🟢 服务在线 (8188)") : (d.comfy_root_valid ? pill(false, "🟡 已定位目录 · 请启动 ComfyUI", true) : pill(false, "🔴 未找到 ComfyUI"))}
+            ${d.comfy_online ? pill(true, `🟢 服务在线 (${d.comfy_port || 8188}${d.comfy_install_type === "desktop" ? " · Desktop" : ""})`) : (d.comfy_root_valid ? pill(false, "🟡 已定位目录 · 请启动 ComfyUI", true) : pill(false, "🔴 未找到 ComfyUI"))}
+            ${d.desktop_detected ? pill(true, "💻 ComfyUI Desktop 兼容") : ""}
             ${(d.platform === "darwin" || d.is_mps) ? pill(true, "🍎 Apple Silicon MPS 自动适配") : ""}
           </div>
           <a href="https://www.comfy.org/download" target="_blank" rel="noopener" style="font-size:11.5px;color:#93c5fd;text-decoration:none;border-bottom:1px dashed rgba(147,197,253,0.4);">尚未安装？下载 ComfyUI Desktop 官方一键版 ↗</a>
         </div>
         <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
-          <input type="text" id="setupComfyRootInput" value="${escapeHtml(d.comfy_root || "")}" placeholder="本机 ComfyUI 根目录路径（含 main.py 或 models/checkpoints）" style="flex:1;min-width:220px;padding:6px 10px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+          <input type="text" id="setupComfyRootInput" value="${escapeHtml(d.comfy_root || "")}" placeholder="本机 ComfyUI 根目录路径（支持官方 Desktop / 便携版）" style="flex:2;min-width:210px;padding:6px 10px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+          <input type="text" id="setupComfyUrlInput" value="${escapeHtml(d.comfy_url || "http://127.0.0.1:8188")}" placeholder="接口 URL（默认 :8188，Desktop 默认 :8000）" style="flex:1;min-width:170px;padding:6px 10px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
           <button type="button" onclick="_triggerSetupScanComfy(false)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.44);color:#bae6fd;">🔍 自动扫描</button>
-          <button type="button" onclick="_triggerSetupScanComfy(true)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">保存路径</button>
+          <button type="button" onclick="_triggerSetupScanComfy(true)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">保存路径/端口</button>
         </div>
+        ${desktopMetaNote}
       </div>
 
       <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
@@ -4914,20 +4994,33 @@ async function refreshSetupCenterModal(showToastOnScan) {
 
         <div style="padding:10px 12px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(96,165,250,0.22);display:${isCloudAi ? "block" : "none"};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
-            <span style="font-size:12px;font-weight:700;color:#bae6fd;">☁️ 方案 A（推荐 · 0 显存占用 · 8GB 显卡 / Mac 首选）：OpenAI 兼容 API</span>
+            <span style="font-size:12px;font-weight:700;color:#bae6fd;">☁️ 方案 A（推荐 · 0 显存占用 · 8GB 显卡 / Mac 首选）：OpenAI 兼容 API（多槽位 + 推理强度）</span>
             <span style="font-size:11px;color:#7f91ad;">Key 仅存本机 studio_config.json</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">
-            ${(d.ai_presets || []).map(p => `<button type="button" onclick='_applySetupApiPreset(${JSON.stringify(p.id)})' title="${escapeHtml(p.note || "")}" style="padding:3px 9px;border-radius:999px;font-size:11px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#dbeafe;">${escapeHtml(p.label)}</button>`).join("")}
+            ${slotPillsHtml}
           </div>
+          ${_SETUP_API_CREATING ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px;align-items:center;"><span style="font-size:11px;color:#93a4c2;">快速填模板：</span>${(d.ai_presets || []).map(p => `<button type="button" onclick='_applySetupApiPreset(${JSON.stringify(p.id)})' title="${escapeHtml(p.note || "")}" style="padding:2px 8px;border-radius:999px;font-size:10.5px;cursor:pointer;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);color:#cbd5e1;">${escapeHtml(p.short_name || p.label)}</button>`).join("")}</div>` : ""}
+          ${showNameInput ? `<div style="margin-bottom:7px;display:flex;gap:7px;align-items:center;"><input type="text" id="setupApiProfileName" value="${escapeHtml(valName)}" placeholder="自定义槽位名称（如：公司中转 / DeepSeek 备用）" style="flex:1;padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.14);color:#e6edf7;font-size:12px;" />${!_SETUP_API_CREATING && activeSetupProf && !activeSetupProf.builtin ? `<button type="button" onclick="_deleteSetupApiSlot()" style="padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.40);color:#fda4af;">${_SETUP_API_DELETE_ARM === activeSetupProf.id ? "确认删除?" : "🗑️ 删除此槽位"}</button>` : `<button type="button" onclick="_cancelCreateSetupApiSlot()" style="padding:6px 10px;border-radius:8px;font-size:11.5px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#cbd5e1;">取消新建</button>`}</div>` : ""}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
-            <input type="text" id="setupApiBase" value="${escapeHtml(d.ai_api_base || "")}" placeholder="API Base URL（如 https://api.deepseek.com/v1）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
-            <input type="password" id="setupApiKey" autocomplete="off" placeholder="${d.ai_has_api_key ? `已保存 (${escapeHtml(d.ai_api_key_masked || "••••")})，留空不变` : "API Key（本地 LM Studio 可留空）"}" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
-            <input type="text" id="setupApiModel" value="${escapeHtml(d.ai_api_model || "")}" placeholder="文本模型（如 gemini-2.5-flash / deepseek-chat）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
-            <input type="text" id="setupApiVisionModel" value="${escapeHtml(d.ai_vision_model || "")}" placeholder="视觉模型（可选，留空默认同文本模型）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="text" id="setupApiBase" value="${escapeHtml(valBase)}" placeholder="API Base URL（如 https://api.deepseek.com/v1）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="password" id="setupApiKey" autocomplete="off" placeholder="${hasKeyNow ? `已保存 (${escapeHtml(maskedKeyNow || "••••")})，留空不变` : "API Key（本地 LM Studio 可留空）"}" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <div style="display:flex;gap:5px;">
+              <input type="text" id="setupApiModel" list="setupApiModelDatalist" value="${escapeHtml(valModel)}" placeholder="文本模型（选择或输入，如 gemini-2.5-flash）" style="flex:1;min-width:0;padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+              <button type="button" id="setupApiFetchBtn" onclick="_fetchSetupApiModels()" title="从上游 /models 接口拉取可用模型" style="padding:0 10px;border-radius:8px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#bae6fd;flex-shrink:0;">↻ 拉取</button>
+            </div>
+            <input type="text" id="setupApiVisionModel" list="setupApiModelDatalist" value="${escapeHtml(valVision)}" placeholder="视觉模型（可选，留空默认同文本模型）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <datalist id="setupApiModelDatalist">${setupModelOpts}</datalist>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap;">
+            <span style="font-size:11.5px;color:#93a4c2;">推理强度：</span>
+            ${Object.entries(setupEffMap).map(([k, lbl]) => {
+              const on = setupEffort === k;
+              return `<button type="button" onclick='_setSetupApiEffort(${JSON.stringify(k)})' style="padding:3px 9px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;background:${on ? "rgba(56,189,248,0.22)" : "rgba(255,255,255,0.05)"};border:1px solid ${on ? "rgba(56,189,248,0.52)" : "rgba(255,255,255,0.12)"};color:${on ? "#e0f2fe" : "#cbd5e1"};">${escapeHtml(lbl)}</button>`;
+            }).join("")}
           </div>
           <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
-            <button type="button" onclick="_saveSetupApiConfig()" style="padding:6px 13px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.22);border:1px solid rgba(56,189,248,0.52);color:#e0f2fe;">💾 保存并启用 API</button>
+            <button type="button" onclick="_saveSetupApiConfig()" style="padding:6px 13px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.22);border:1px solid rgba(56,189,248,0.52);color:#e0f2fe;">${_SETUP_API_CREATING ? "💾 创建并启用" : "💾 保存槽位"}</button>
             <button type="button" id="setupApiTestBtn" onclick="_testSetupApiConfig()" style="padding:6px 12px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">⚡ 测试连通</button>
             <span id="setupApiTestMsg" style="font-size:11.5px;color:#93a4c2;"></span>
           </div>
@@ -4940,6 +5033,44 @@ async function refreshSetupCenterModal(showToastOnScan) {
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:8px;">${ollamaQuickCards}</div>
           ${extraOllamaHtml}
+        </div>
+      </div>
+
+      <div style="padding:12px 14px;border-radius:12px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px;flex-wrap:wrap;">
+          <strong style="font-size:13.5px;color:#f8fafc;">5. 外部 Agent 桥接（DeepSeek Harness）与云端生图 API</strong>
+          ${pill(true, d.image_engine === "cloud_api" ? "当前工作台：☁️ 云端生图" : "当前工作台：🖥️ 本地 ComfyUI")}
+        </div>
+        <div style="padding:9px 11px;border-radius:10px;background:rgba(15,23,42,0.48);border:1px solid rgba(148,163,184,0.18);margin-bottom:9px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:#e2e8f0;">🔌 对外提供 OpenAI Images 兼容接口（供 DeepSeek Harness / 外部客户端直调本机 5070）</span>
+            <button type="button" onclick="copyTextSafe('${escapeHtml(d.image_bridge_url || "http://127.0.0.1:8199/v1")}','已复制桥接地址')" style="padding:3px 9px;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;background:rgba(95,160,255,0.18);border:1px solid rgba(95,160,255,0.45);color:#dbeafe;">📋 复制 /v1 地址</button>
+          </div>
+          <div style="font-size:11.5px;color:#93a4c2;margin-top:5px;line-height:1.5;">
+            地址：<code>${escapeHtml(d.image_bridge_url || "http://127.0.0.1:8199/v1")}</code> · 可用模型：<code>xingying-draft</code> / <code>xingying-high</code> / <code>xingying-2k</code><br/>
+            在 DeepSeek Harness「设置 → 生图模型 → 切换为自定义 API」填入上述地址即可（API Key 可任意填）。
+          </div>
+        </div>
+        <div style="padding:9px 11px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(96,165,250,0.22);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:#bae6fd;">☁️ 工作台云端生图槽位（魔搭 ModelScope / 硅基流动 / OpenAI · 免显卡直接出图入库）</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;">${imgSlotPillsHtml}</div>
+          ${showImgName ? `<div style="margin-bottom:7px;display:flex;gap:7px;align-items:center;"><input type="text" id="setupImgProfileName" value="${escapeHtml(imgNameVal)}" placeholder="自定义生图槽位名称" style="flex:1;padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.14);color:#e6edf7;font-size:12px;" />${!_SETUP_IMG_CREATING && activeImgProf && !activeImgProf.builtin ? `<button type="button" onclick="_deleteSetupImgSlot()" style="padding:6px 10px;border-radius:8px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.40);color:#fda4af;">🗑️ 删除槽位</button>` : `<button type="button" onclick="_SETUP_IMG_CREATING=false;refreshSetupCenterModal(false)" style="padding:6px 10px;border-radius:8px;font-size:11.5px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#cbd5e1;">取消新建</button>`}</div>` : ""}
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+            <input type="text" id="setupImgBase" value="${escapeHtml(imgBaseVal)}" placeholder="API 地址（如 https://api-inference.modelscope.cn/v1）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="password" id="setupImgKey" autocomplete="off" placeholder="${activeImgProf && activeImgProf.has_api_key ? `已保存 (${escapeHtml(activeImgProf.api_key_masked || "••••")})，留空不变` : "API Key / ModelScope Token"}" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <input type="text" id="setupImgModel" list="setupImgModelDatalist" value="${escapeHtml(imgModelVal)}" placeholder="模型 ID（如 Qwen/Qwen-Image-2.1-Turbo）" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
+            <datalist id="setupImgModelDatalist">${imgModelDatalist}</datalist>
+            <select id="setupImgProto" style="padding:6px 9px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;">
+              <option value="modelscope_async" ${imgProtoVal === "modelscope_async" ? "selected" : ""}>魔搭异步协议 (ModelScope Async)</option>
+              <option value="openai_images" ${imgProtoVal !== "modelscope_async" ? "selected" : ""}>标准 OpenAI Images (/images/generations)</option>
+            </select>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
+            <button type="button" onclick="_saveSetupImgConfig()" style="padding:6px 13px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(56,189,248,0.22);border:1px solid rgba(56,189,248,0.52);color:#e0f2fe;">${_SETUP_IMG_CREATING ? "💾 创建生图槽位" : "💾 保存生图配置"}</button>
+            <span style="font-size:11px;color:#8fa1bd;">可在工作台左侧「画幅与渲染」随时切换本地/云端出图。</span>
+          </div>
         </div>
       </div>
     `;
@@ -4982,21 +5113,91 @@ async function _cancelSetupDownload() {
 
 async function _triggerSetupScanComfy(useInput) {
   const customRoot = useInput ? (document.getElementById("setupComfyRootInput")?.value || "").trim() : "";
+  const customUrl = useInput ? (document.getElementById("setupComfyUrlInput")?.value || "").trim() : "";
   try {
     const res = await fetch("/api/setup/scan_comfy", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ custom_root: customRoot }),
+      body: JSON.stringify({ custom_root: customRoot, custom_url: customUrl }),
     });
     const d = await res.json();
     if (!d.ok) {
       if (typeof showToast === "function") showToast(d.error || "未找到 ComfyUI 目录");
     } else if (typeof showToast === "function") {
-      showToast("已定位并保存 ComfyUI 目录：" + d.comfy_root);
+      showToast(`已定位并保存 ComfyUI：${d.comfy_root}${d.comfy_url ? " · " + d.comfy_url : ""}`);
     }
     await refreshSetupCenterModal(false);
   } catch (e) {
     if (typeof showToast === "function") showToast("扫描失败：" + (e.message || e));
+  }
+}
+
+let _SETUP_IMG_CREATING = false;
+
+async function _selectSetupImgProfile(pid) {
+  _SETUP_IMG_CREATING = false;
+  await fetch("/api/image_api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "switch_profile", profile_id: pid }),
+  }).catch(() => {});
+  await refreshSetupCenterModal(false);
+}
+
+function _startCreateSetupImgSlot() {
+  _SETUP_IMG_CREATING = true;
+  refreshSetupCenterModal(false);
+}
+
+async function _deleteSetupImgSlot() {
+  const prof = (_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.image_api_profiles || []).find(p => p.id === _SETUP_LAST_DIAG.image_active_profile_id);
+  if (!prof || prof.builtin) return;
+  try {
+    const res = await fetch("/api/image_api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_profile", profile_id: prof.id }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "删除失败");
+    if (typeof showToast === "function") showToast("已删除生图槽位：" + prof.name);
+    await refreshSetupCenterModal(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("删除失败：" + (e.message || e));
+  }
+}
+
+async function _saveSetupImgConfig() {
+  const nameVal = (document.getElementById("setupImgProfileName")?.value || "").trim();
+  const base = (document.getElementById("setupImgBase")?.value || "").trim();
+  const key = (document.getElementById("setupImgKey")?.value || "").trim();
+  const model = (document.getElementById("setupImgModel")?.value || "").trim();
+  const proto = (document.getElementById("setupImgProto")?.value || "openai_images").trim();
+  try {
+    const body = _SETUP_IMG_CREATING
+      ? { action: "create_profile", profile_name: nameVal || "自定义生图", api_base: base, api_key: key, model, protocol: proto }
+      : {
+          action: "update_profile",
+          profile_id: _SETUP_LAST_DIAG ? _SETUP_LAST_DIAG.image_active_profile_id : "modelscope",
+          ...(nameVal ? { profile_name: nameVal } : {}),
+          api_base: base,
+          ...(key ? { api_key: key } : {}),
+          model,
+          protocol: proto,
+        };
+    const res = await fetch("/api/image_api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "保存失败");
+    _SETUP_IMG_CREATING = false;
+    if (typeof showToast === "function") showToast("云端生图配置已保存");
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("保存失败：" + (e.message || e));
   }
 }
 
@@ -5011,6 +5212,124 @@ function _applySetupApiPreset(presetId) {
   if (mEl) mEl.value = p.text_model || "";
   if (vEl) vEl.value = p.vision_model || "";
   if (msgEl) { msgEl.style.color = "#93c5fd"; msgEl.textContent = p.note || ""; }
+}
+
+async function _selectSetupApiProfile(profileId) {
+  _SETUP_API_CREATING = false;
+  _SETUP_API_DELETE_ARM = "";
+  try {
+    const res = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "switch_profile", profile_id: profileId, ai_provider: "openai_compat" }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "切换槽位失败");
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("切换失败：" + (e.message || e));
+  }
+}
+
+async function _startCreateSetupApiSlot() {
+  _SETUP_API_CREATING = true;
+  _SETUP_API_DELETE_ARM = "";
+  _SETUP_API_EFFORT_DRAFT = "auto";
+  await refreshSetupCenterModal(false);
+  const nEl = document.getElementById("setupApiProfileName");
+  if (nEl) setTimeout(() => { nEl.focus(); nEl.select(); }, 20);
+}
+
+async function _cancelCreateSetupApiSlot() {
+  _SETUP_API_CREATING = false;
+  _SETUP_API_DELETE_ARM = "";
+  await refreshSetupCenterModal(false);
+}
+
+async function _deleteSetupApiSlot() {
+  const profs = (_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_profiles) || [];
+  const active = profs.find(p => p.id === _SETUP_LAST_DIAG.ai_active_profile_id);
+  if (!active || active.builtin) return;
+  if (_SETUP_API_DELETE_ARM !== active.id) {
+    _SETUP_API_DELETE_ARM = active.id;
+    await refreshSetupCenterModal(false);
+    return;
+  }
+  _SETUP_API_DELETE_ARM = "";
+  try {
+    const res = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "delete_profile", profile_id: active.id }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "删除失败");
+    if (typeof showToast === "function") showToast("已删除槽位：" + active.name);
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("删除失败：" + (e.message || e));
+  }
+}
+
+async function _setSetupApiEffort(eff) {
+  if (_SETUP_API_CREATING) {
+    _SETUP_API_EFFORT_DRAFT = eff;
+    await refreshSetupCenterModal(false);
+    return;
+  }
+  try {
+    const res = await fetch("/api/ai/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_profile",
+        profile_id: (_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_active_profile_id) || "",
+        ai_reasoning_effort: eff,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || "设置失败");
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("设置推理强度失败：" + (e.message || e));
+  }
+}
+
+async function _fetchSetupApiModels() {
+  const btn = document.getElementById("setupApiFetchBtn");
+  const msgEl = document.getElementById("setupApiTestMsg");
+  const base = (document.getElementById("setupApiBase")?.value || "").trim();
+  const key = (document.getElementById("setupApiKey")?.value || "").trim();
+  if (btn) btn.disabled = true;
+  if (msgEl) { msgEl.style.color = "#93c5fd"; msgEl.textContent = "正在拉取 /models ..."; }
+  try {
+    const body = {
+      profile_id: _SETUP_API_CREATING ? "__new__" : ((_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_active_profile_id) || ""),
+      ai_api_base: base,
+      save: !_SETUP_API_CREATING,
+    };
+    if (key) body.ai_api_key = key;
+    const res = await fetch("/api/ai/models", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || "拉取失败");
+    const dl = document.getElementById("setupApiModelDatalist");
+    if (dl && Array.isArray(d.models)) {
+      dl.innerHTML = d.models.slice(0, 120).map(m => `<option value="${escapeHtml(m.id)}"></option>`).join("");
+    }
+    if (msgEl) { msgEl.style.color = "#6ee7b7"; msgEl.textContent = `✅ 已拉取 ${d.count} 个模型，可在文本/视觉框下拉选择`; }
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
+  } catch (e) {
+    if (msgEl) { msgEl.style.color = "#fda4af"; msgEl.textContent = "⚠️ " + (e.message || e); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function _switchSetupAiProvider(prov) {
@@ -5031,6 +5350,7 @@ async function _switchSetupAiProvider(prov) {
 }
 
 async function _saveSetupApiConfig() {
+  const nameVal = (document.getElementById("setupApiProfileName")?.value || "").trim();
   const base = (document.getElementById("setupApiBase")?.value || "").trim();
   const key = (document.getElementById("setupApiKey")?.value || "").trim();
   const model = (document.getElementById("setupApiModel")?.value || "").trim();
@@ -5041,7 +5361,20 @@ async function _saveSetupApiConfig() {
     return;
   }
   try {
-    const body = { ai_provider: "openai_compat", ai_api_base: base, ai_api_model: model, ai_vision_model: vModel };
+    const body = {
+      action: _SETUP_API_CREATING ? "create_profile" : "update_profile",
+      ai_provider: "openai_compat",
+      ai_api_base: base,
+      ai_api_model: model,
+      ai_vision_model: vModel,
+    };
+    if (_SETUP_API_CREATING) {
+      if (nameVal) body.profile_name = nameVal;
+      body.ai_reasoning_effort = _SETUP_API_EFFORT_DRAFT || "auto";
+    } else if (_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_active_profile_id) {
+      body.profile_id = _SETUP_LAST_DIAG.ai_active_profile_id;
+      if (nameVal) body.profile_name = nameVal;
+    }
     if (key) body.ai_api_key = key;
     const res = await fetch("/api/ai/config", {
       method: "POST",
@@ -5050,7 +5383,9 @@ async function _saveSetupApiConfig() {
     });
     const d = await res.json();
     if (!res.ok || d.error) throw new Error(d.error || "保存失败");
-    if (typeof showToast === "function") showToast("已保存并启用 API：" + model);
+    _SETUP_API_CREATING = false;
+    _SETUP_API_DELETE_ARM = "";
+    if (typeof showToast === "function") showToast(`已保存并启用 ${d.ai_active_profile_name || ""} · ${model}`);
     await refreshSetupCenterModal(false);
     if (typeof refreshServiceHealth === "function") refreshServiceHealth(false);
   } catch (e) {
@@ -5065,16 +5400,23 @@ async function _testSetupApiConfig() {
   const key = (document.getElementById("setupApiKey")?.value || "").trim();
   const model = (document.getElementById("setupApiModel")?.value || "").trim();
   if (btn) btn.disabled = true;
-  if (msgEl) { msgEl.style.color = "#93c5fd"; msgEl.textContent = "正在测试连通性..."; }
+  if (msgEl) { msgEl.style.color = "#93c5fd"; msgEl.textContent = "正在测试连通性与推理参数..."; }
   try {
     const res = await fetch("/api/ai/test", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ai_api_base: base, ai_api_key: key, ai_api_model: model }),
+      body: JSON.stringify({
+        profile_id: _SETUP_API_CREATING ? "__new__" : ((_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_active_profile_id) || ""),
+        ai_api_base: base,
+        ai_api_key: key,
+        ai_api_model: model,
+        ai_reasoning_effort: _SETUP_API_CREATING ? (_SETUP_API_EFFORT_DRAFT || "auto") : ((_SETUP_LAST_DIAG && _SETUP_LAST_DIAG.ai_reasoning_effort) || "auto"),
+      }),
     });
     const d = await res.json();
     if (!res.ok || !d.ok) throw new Error(d.error || "连接失败");
-    if (msgEl) { msgEl.style.color = "#6ee7b7"; msgEl.textContent = `✅ 连通成功 (${d.latency_ms}ms) · ${d.model}`; }
+    const effNote = d.reasoning_fallback ? " · 推理参数已自动兼容降级" : "";
+    if (msgEl) { msgEl.style.color = "#6ee7b7"; msgEl.textContent = `✅ 连通成功 (${d.latency_ms}ms) · ${d.model}${effNote}`; }
   } catch (e) {
     if (msgEl) { msgEl.style.color = "#fda4af"; msgEl.textContent = "❌ " + (e.message || e); }
   } finally {
@@ -6109,12 +6451,13 @@ function _renderUpdatePill(info, announcements) {
   if (btn) btn.onclick = () => _openUpdateModal(_studioUpdateInfo, _studioAnnouncements);
 }
 
-function _openUpdateModal(info, announcements) {
+function _openUpdateModal(info, announcements, opts) {
   if (info) _studioUpdateInfo = info;
   if (Array.isArray(announcements)) _studioAnnouncements = announcements;
   const curInfo = _studioUpdateInfo || info || {};
   const notices = _studioAnnouncements || [];
   const lang = _getStudioUiLang();
+  const options = (opts && typeof opts === "object") ? opts : {};
 
   let modal = document.getElementById("studioUpdateModal");
   if (modal) modal.remove();
@@ -6125,9 +6468,13 @@ function _openUpdateModal(info, announcements) {
   const hasUpd = Boolean(curInfo.enabled && curInfo.has_update);
   const curVer = curInfo.current_version || "2.1.1";
   const latVer = curInfo.latest_version || curVer;
+  const isUpToDate = !hasUpd && !curInfo.error;
+  const latestBadge = isUpToDate
+    ? `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.4);color:#6ee7b7;vertical-align:middle;">✅ 已是最新</span>`
+    : "";
   const headerTitle = hasUpd
     ? `🔔 发现新版本 v${_escapeSafeHtml(latVer)}`
-    : `📋 版本说明与公告 · v${_escapeSafeHtml(curVer)}`;
+    : `📋 版本说明与公告 · v${_escapeSafeHtml(curVer)} ${latestBadge}`;
   const subText = hasUpd
     ? `当前版本：v${_escapeSafeHtml(curVer)} → 最新版本：v${_escapeSafeHtml(latVer)}（增量更新自动保留 studio_config.json 与自建角色）`
     : (curInfo.error
@@ -6191,6 +6538,40 @@ function _openUpdateModal(info, announcements) {
   document.getElementById("updCloseBtn").onclick = () => modal.remove();
 
   const refBtn = document.getElementById("updRefreshBtn");
+  const statusEl = document.getElementById("updStatusMsg");
+  if (options.manualChecked && statusEl) {
+    const nowStr = new Date().toTimeString().slice(0, 8);
+    if (hasUpd) {
+      statusEl.style.display = "block";
+      statusEl.style.color = "#7dd3fc";
+      statusEl.textContent = `🔔 发现新版本 v${latVer}，可点击下方按钮进行更新（检查于 ${nowStr}）`;
+      if (typeof showToast === "function") showToast(`发现新版本 v${latVer}`);
+    } else if (curInfo.error) {
+      statusEl.style.display = "block";
+      statusEl.style.color = "#fbbf24";
+      statusEl.textContent = `⚠️ 检查更新失败：${curInfo.error}`;
+      if (typeof showToast === "function") showToast("检查更新失败：" + curInfo.error);
+    } else {
+      statusEl.style.display = "block";
+      statusEl.style.color = "#4ade80";
+      statusEl.textContent = `✅ 检查完成（${nowStr}）：当前 v${curVer} 已是最新版本！`;
+      if (refBtn) {
+        refBtn.textContent = "✅ 已是最新";
+        refBtn.style.borderColor = "rgba(52,211,153,0.5)";
+        refBtn.style.background = "rgba(16,185,129,0.16)";
+        refBtn.style.color = "#6ee7b7";
+        setTimeout(() => {
+          if (refBtn && refBtn.isConnected && !refBtn.disabled) {
+            refBtn.textContent = "🔄 检查更新";
+            refBtn.style.borderColor = "rgba(255,255,255,.14)";
+            refBtn.style.background = "rgba(255,255,255,.04)";
+            refBtn.style.color = "#cbd5e1";
+          }
+        }, 3000);
+      }
+      if (typeof showToast === "function") showToast(`当前 v${curVer} 已是最新版本`);
+    }
+  }
   if (refBtn) {
     refBtn.onclick = async () => {
       refBtn.disabled = true;
@@ -6206,7 +6587,7 @@ function _openUpdateModal(info, announcements) {
           sessionStorage.setItem("studio_update_cache_v2", JSON.stringify({ info: uRes, announcements: nextNotices }));
         } catch (e) {}
         _renderUpdatePill(uRes, nextNotices);
-        _openUpdateModal(uRes, nextNotices);
+        _openUpdateModal(uRes, nextNotices, { manualChecked: true });
       } catch (e) {
         refBtn.disabled = false;
         refBtn.textContent = "🔄 检查更新";
@@ -6613,6 +6994,142 @@ function closeGlobalSearch() {
   if (modal) modal.classList.remove("open");
 }
 
+let _mobileRemoteActiveUrl = "";
+
+function _setMobileQrTarget(url) {
+  const cleanUrl = String(url || "").trim();
+  if (!cleanUrl) return;
+  _mobileRemoteActiveUrl = cleanUrl;
+  const img = document.getElementById("agyMobileQrImg");
+  if (img) img.src = "/api/qr.svg?text=" + encodeURIComponent(cleanUrl) + "&_t=" + Date.now();
+  const readout = document.getElementById("agyMobileQrUrlText");
+  if (readout) readout.textContent = cleanUrl;
+  const customInp = document.getElementById("agyMobileCustomUrl");
+  if (customInp && document.activeElement !== customInp) customInp.value = cleanUrl;
+  document.querySelectorAll("#agyMobileIpPills .agy-qr-ip-pill").forEach((el) => {
+    el.classList.toggle("active", el.dataset.url === cleanUrl);
+  });
+}
+
+function _applyCustomMobileQrUrl() {
+  const inp = document.getElementById("agyMobileCustomUrl");
+  if (!inp) return;
+  let val = inp.value.trim();
+  if (!val) return;
+  if (!/^https?:\/\//i.test(val)) {
+    if (val.includes(":")) val = "http://" + val;
+    else {
+      const port = (document.getElementById("agyMobileRemoteModal")?.dataset?.port) || "8199";
+      val = `http://${val}:${port}/mobile.html`;
+    }
+  }
+  if (!/\/mobile\.html(?:$|[?#])/i.test(val) && /^https?:\/\/[^/]+\/?$/i.test(val)) {
+    val = val.replace(/\/+$/, "") + "/mobile.html";
+  }
+  inp.value = val;
+  _setMobileQrTarget(val);
+}
+
+async function _refreshMobileRemoteInfo() {
+  const statusEl = document.getElementById("agyMobileLanStatus");
+  const hintEl = document.getElementById("agyMobileLanHint");
+  const pillsEl = document.getElementById("agyMobileIpPills");
+  const modal = document.getElementById("agyMobileRemoteModal");
+  if (statusEl) {
+    statusEl.className = "agy-qr-status";
+    statusEl.textContent = "正在检测局域网地址与监听状态...";
+  }
+  try {
+    const res = await fetch("/api/lan_info", { cache: "no-store" });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.error || "检测失败");
+    if (modal) modal.dataset.port = String(d.port || 8199);
+
+    if (statusEl) {
+      if (d.lan_enabled) {
+        statusEl.className = "agy-qr-status ok";
+        statusEl.textContent = `✅ 局域网监听中 (${d.bind_host}:${d.port}) · 同一 Wi-Fi / 私有内网可直连`;
+      } else {
+        statusEl.className = "agy-qr-status warn";
+        statusEl.textContent = `⚠️ 当前仅监听本机 (${d.bind_host}:${d.port})，手机暂时无法连入`;
+      }
+    }
+    if (hintEl) {
+      if (d.lan_enabled) {
+        hintEl.style.display = "none";
+      } else {
+        hintEl.style.display = "block";
+        hintEl.innerHTML = `请在启动命令加上 <code>--host 0.0.0.0</code>（或运行 <code>一键启动_浏览器版.bat</code>）重启星映，并确保 Windows 防火墙放行 TCP <code>${escapeHtml(String(d.port || 8199))}</code> 入站。`;
+      }
+    }
+    const ips = Array.isArray(d.ips) ? d.ips : [];
+    if (pillsEl) {
+      if (ips.length) {
+        pillsEl.innerHTML = ips.map((item) => `
+          <button type="button" class="agy-qr-ip-pill" data-url="${escapeHtml(item.url)}" onclick="_setMobileQrTarget(this.dataset.url)">
+            <span class="k">${escapeHtml(item.label)}</span>
+            <b>${escapeHtml(item.ip)}</b>
+          </button>
+        `).join("");
+      } else {
+        pillsEl.innerHTML = `<span style="font-size:12px;color:#94a3b8;">未检测到可用局域网 IP，可使用下方本机或自定义链接。</span>`;
+      }
+    }
+    const targetUrl = d.primary_url || d.local_url || `${location.origin}/mobile.html`;
+    _setMobileQrTarget(targetUrl);
+  } catch (e) {
+    if (statusEl) {
+      statusEl.className = "agy-qr-status warn";
+      statusEl.textContent = "检测局域网信息失败：" + e.message;
+    }
+    _setMobileQrTarget(`${location.origin}/mobile.html`);
+  }
+}
+
+function _ensureMobileRemoteModal() {
+  let modal = document.getElementById("agyMobileRemoteModal");
+  if (modal) return modal;
+  modal = document.createElement("div");
+  modal.id = "agyMobileRemoteModal";
+  modal.className = "agy-qr-backdrop";
+  modal.onclick = (e) => {
+    if (e.target === modal) closeMobileRemoteModal();
+  };
+  modal.innerHTML = `
+    <div class="agy-qr-card" onclick="event.stopPropagation()">
+      <div class="agy-qr-head">
+        <div>
+          <div class="agy-qr-title">📱 手机远程遥控<span class="agy-qr-wip-badge">测试中 · 暂时不可用</span></div>
+          <div class="agy-qr-sub">跨设备手机遥控功能仍在内测适配阶段</div>
+        </div>
+        <button type="button" class="agy-btn" onclick="closeMobileRemoteModal()" aria-label="关闭">✕</button>
+      </div>
+      <div class="agy-qr-wip-box" id="agyMobileWipNotice">
+        <div class="wip-h">🚧 当前状态：测试中，暂时不可用</div>
+        <div>手机端局域网扫码连接功能仍在跨设备适配与排查中（部分路由器隔离、iOS Safari 与代理 TUN 环境可能无法连通）。v2.3.0 暂不开放正式使用，请等待后续版本恢复。</div>
+      </div>
+      <div class="agy-qr-actions">
+        <button type="button" class="btn btn-primary btn-sm" onclick="closeMobileRemoteModal()">知道了</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  return modal;
+}
+
+function openMobileRemoteModal() {
+  if (window.StudioUiScale && typeof window.StudioUiScale.closePopover === "function") {
+    window.StudioUiScale.closePopover();
+  }
+  const modal = _ensureMobileRemoteModal();
+  modal.classList.add("open");
+}
+
+function closeMobileRemoteModal() {
+  const modal = document.getElementById("agyMobileRemoteModal");
+  if (modal) modal.classList.remove("open");
+}
+
 (function initAgyGlobalShortcuts() {
   if (typeof window === "undefined") return;
   window.addEventListener("keydown", (e) => {
@@ -6627,6 +7144,11 @@ function closeGlobalSearch() {
     } else if (e.key === "Escape") {
       if (window.StudioUiScale && typeof window.StudioUiScale.closePopover === "function") {
         window.StudioUiScale.closePopover();
+      }
+      const qm = document.getElementById("agyMobileRemoteModal");
+      if (qm && qm.classList.contains("open")) {
+        closeMobileRemoteModal();
+        return;
       }
       const m = document.getElementById("agySearchModal");
       if (m && m.classList.contains("open")) {

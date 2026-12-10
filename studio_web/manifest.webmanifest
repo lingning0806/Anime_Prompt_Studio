@@ -1,0 +1,24 @@
+{
+  "name": "星映 · 手机遥控台",
+  "short_name": "星映遥控",
+  "description": "连接本地电脑 GPU 与星映工作台，手机遥控选角换装、AI 改词、实时进度预览与画廊浏览。",
+  "start_url": "/mobile.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d16",
+  "theme_color": "#0d1320",
+  "icons": [
+    {
+      "src": "/static/brand/xingying_logo_v2_badge.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/brand/xingying_logo_v2_favicon.ico",
+      "sizes": "48x48 64x64 128x128",
+      "type": "image/x-icon"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try:
     import numpy as np
@@ -217,63 +218,352 @@ AI_API_BASE = str(STUDIO_CONFIG.get("ai_api_base", "") or "").strip()
 AI_API_KEY = str(STUDIO_CONFIG.get("ai_api_key", "") or "").strip()
 AI_API_MODEL = str(STUDIO_CONFIG.get("ai_api_model", "") or "").strip()
 AI_VISION_MODEL = str(STUDIO_CONFIG.get("ai_vision_model", "") or "").strip()
+AI_REASONING_EFFORT_VALUES = ("auto", "none", "low", "medium", "high")
+AI_REASONING_EFFORT = str(STUDIO_CONFIG.get("ai_reasoning_effort", "auto") or "auto").strip().lower()
+if AI_REASONING_EFFORT not in AI_REASONING_EFFORT_VALUES:
+    AI_REASONING_EFFORT = "auto"
+AI_API_PROFILES = []
+AI_ACTIVE_PROFILE_ID = str(STUDIO_CONFIG.get("ai_active_profile_id", "") or "").strip()
 ANIMA_WEIGHT_DTYPE = str(STUDIO_CONFIG.get("anima_weight_dtype", "auto") or "auto").strip().lower()
 _COMFY_DEVICE_TYPE = ""
 
 AI_API_PRESETS = [
     {
         "id": "gemini",
+        "short_name": "Gemini",
         "label": "Gemini (推荐·文本+看图)",
         "api_base": "https://generativelanguage.googleapis.com/v1beta/openai",
         "text_model": "gemini-2.5-flash",
         "vision_model": "gemini-2.5-flash",
+        "models": [
+            {"id": "gemini-2.5-flash", "vision": True, "reasoning": True},
+            {"id": "gemini-2.5-pro", "vision": True, "reasoning": True},
+            {"id": "gemini-2.5-flash-lite", "vision": True, "reasoning": False},
+            {"id": "gemini-2.0-flash", "vision": True, "reasoning": False},
+        ],
         "note": "官方 OpenAI 兼容端点，免费额度高，文字改词与视觉诊断一体搞定。",
     },
     {
         "id": "deepseek",
+        "short_name": "DeepSeek",
         "label": "DeepSeek (直连·极低价)",
         "api_base": "https://api.deepseek.com/v1",
         "text_model": "deepseek-chat",
         "vision_model": "",
+        "models": [
+            {"id": "deepseek-chat", "vision": False, "reasoning": False},
+            {"id": "deepseek-reasoner", "vision": False, "reasoning": True},
+        ],
         "note": "国内直连极速改词（注：deepseek-chat 为纯文本模型，看图诊断需配多模态模型或换用 Gemini/硅基流动）。",
     },
     {
         "id": "siliconflow",
+        "short_name": "硅基流动",
         "label": "硅基流动 (国内直连·图文全能)",
         "api_base": "https://api.siliconflow.cn/v1",
         "text_model": "Qwen/Qwen2.5-7B-Instruct",
         "vision_model": "Qwen/Qwen2.5-VL-72B-Instruct",
+        "models": [
+            {"id": "Qwen/Qwen2.5-7B-Instruct", "vision": False, "reasoning": False},
+            {"id": "Qwen/Qwen3-32B", "vision": False, "reasoning": True},
+            {"id": "deepseek-ai/DeepSeek-V3", "vision": False, "reasoning": False},
+            {"id": "deepseek-ai/DeepSeek-R1", "vision": False, "reasoning": True},
+            {"id": "Qwen/Qwen2.5-VL-72B-Instruct", "vision": True, "reasoning": False},
+        ],
         "note": "国内免代理直连，文本与视觉多模态模型齐全。",
     },
     {
         "id": "openrouter",
+        "short_name": "OpenRouter",
         "label": "OpenRouter (聚合多模型)",
         "api_base": "https://openrouter.ai/api/v1",
         "text_model": "google/gemini-2.5-flash",
         "vision_model": "google/gemini-2.5-flash",
+        "models": [
+            {"id": "google/gemini-2.5-flash", "vision": True, "reasoning": True},
+            {"id": "anthropic/claude-sonnet-4", "vision": True, "reasoning": True},
+            {"id": "openai/gpt-4.1-mini", "vision": True, "reasoning": False},
+            {"id": "openai/o4-mini", "vision": True, "reasoning": True},
+            {"id": "deepseek/deepseek-chat-v3-0324", "vision": False, "reasoning": False},
+        ],
         "note": "一个 Key 自由切换全球主流文本与视觉大模型。",
     },
     {
         "id": "openai",
+        "short_name": "OpenAI",
         "label": "OpenAI",
         "api_base": "https://api.openai.com/v1",
         "text_model": "gpt-4o-mini",
         "vision_model": "gpt-4o-mini",
+        "models": [
+            {"id": "gpt-4o-mini", "vision": True, "reasoning": False},
+            {"id": "gpt-4.1-mini", "vision": True, "reasoning": False},
+            {"id": "gpt-4.1", "vision": True, "reasoning": False},
+            {"id": "o4-mini", "vision": True, "reasoning": True},
+            {"id": "o3", "vision": True, "reasoning": True},
+            {"id": "gpt-5-mini", "vision": True, "reasoning": True},
+            {"id": "gpt-5", "vision": True, "reasoning": True},
+        ],
         "note": "官方标准接口，原生支持图文诊断。",
     },
     {
         "id": "lmstudio",
+        "short_name": "LM Studio",
         "label": "本地 LM Studio (免 Key)",
         "api_base": "http://127.0.0.1:1234/v1",
         "text_model": "local-model",
         "vision_model": "",
+        "models": [
+            {"id": "local-model", "vision": False, "reasoning": False},
+        ],
         "note": "本机 LM Studio / vLLM 等本地 OpenAI 兼容服务，API Key 可留空。",
     },
 ]
 COMFY_ROOT = _resolve_path(STUDIO_CONFIG.get("comfy_root"), "ComfyUI")
-COMFY_INPUT_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_input_dir"), os.path.join(COMFY_ROOT, "input"))
-COMFY_OUTPUT_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_output_dir"), os.path.join(COMFY_ROOT, "output"))
-COMFY_CONTROLNET_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_controlnet_dir"), os.path.join(COMFY_ROOT, "models", "controlnet"))
+COMFY_DATA_ROOT = _resolve_path(STUDIO_CONFIG.get("comfy_data_root"), COMFY_ROOT)
+COMFY_INSTALL_TYPE = str(
+    STUDIO_CONFIG.get("comfy_install_type")
+    or ("desktop" if os.path.abspath(COMFY_DATA_ROOT) != os.path.abspath(COMFY_ROOT) else "standard")
+).strip() or "standard"
+COMFY_INPUT_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_input_dir"), os.path.join(COMFY_DATA_ROOT, "input"))
+COMFY_OUTPUT_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_output_dir"), os.path.join(COMFY_DATA_ROOT, "output"))
+COMFY_CONTROLNET_DIR = _resolve_path(STUDIO_CONFIG.get("comfy_controlnet_dir"), os.path.join(COMFY_DATA_ROOT, "models", "controlnet"))
+
+
+def _get_effective_output_dir():
+    """Prefer ComfyUI output dir when ComfyUI exists; fallback to studio output/ for pure cloud-API users."""
+    if os.path.isdir(COMFY_OUTPUT_DIR) or _is_comfy_root_valid(COMFY_ROOT) or os.path.isdir(os.path.join(COMFY_DATA_ROOT, "models")):
+        return os.path.abspath(COMFY_OUTPUT_DIR)
+    return os.path.abspath(os.path.join(BASE_DIR, "output"))
+
+
+def _discover_comfy_desktop_meta(appdata_override=None, extra_drives=None):
+    """Discover official ComfyUI Desktop config.json, basePath, installPath, port, and candidate roots."""
+    cfg_dirs = []
+    if appdata_override:
+        cfg_dirs.append(os.path.abspath(appdata_override))
+    elif sys.platform == "win32":
+        ad = os.environ.get("APPDATA") or os.path.expanduser(r"~\AppData\Roaming")
+        cfg_dirs.append(os.path.join(ad, "ComfyUI"))
+    elif sys.platform == "darwin":
+        cfg_dirs.append(os.path.expanduser("~/Library/Application Support/ComfyUI"))
+    else:
+        cfg_dirs.append(os.path.expanduser("~/.config/ComfyUI"))
+
+    base_path = ""
+    code_root = ""
+    cfg_dir_hit = ""
+    extra_yaml = ""
+    port = 8000
+
+    for cdir in cfg_dirs:
+        if not os.path.isdir(cdir):
+            continue
+        cfg_file = os.path.join(cdir, "config.json")
+        if os.path.isfile(cfg_file):
+            cfg_dir_hit = cdir
+            try:
+                with open(cfg_file, "r", encoding="utf-8") as f:
+                    dcfg = json.load(f)
+                if isinstance(dcfg, dict):
+                    bp = str(dcfg.get("basePath") or dcfg.get("base_path") or "").strip()
+                    if bp:
+                        base_path = os.path.abspath(os.path.expanduser(bp))
+                    ip = str(dcfg.get("installPath") or dcfg.get("comfyUIRoot") or dcfg.get("comfyRoot") or "").strip()
+                    if ip:
+                        code_root = os.path.abspath(os.path.expanduser(ip))
+                    raw_p = dcfg.get("port") or dcfg.get("serverPort")
+                    if raw_p and str(raw_p).isdigit():
+                        port = int(raw_p)
+                    else:
+                        largs = dcfg.get("launchArgs")
+                        if isinstance(largs, dict) and str(largs.get("port") or "").isdigit():
+                            port = int(largs["port"])
+                        elif isinstance(largs, list):
+                            for idx, tok in enumerate(largs):
+                                ts = str(tok or "").strip()
+                                if ts == "--port" and idx + 1 < len(largs) and str(largs[idx + 1]).isdigit():
+                                    port = int(largs[idx + 1])
+                                elif ts.startswith("--port=") and ts.split("=", 1)[1].isdigit():
+                                    port = int(ts.split("=", 1)[1])
+            except Exception:
+                pass
+        for yname in ("extra_models_config.yaml", "extra_model_paths.yaml"):
+            yp = os.path.join(cdir, yname)
+            if os.path.isfile(yp):
+                extra_yaml = yp
+                break
+        if cfg_dir_hit or extra_yaml:
+            break
+
+    cands = []
+    if code_root:
+        cands.append(code_root)
+    if base_path:
+        cands.append(base_path)
+    if sys.platform == "win32":
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.expanduser(r"~\AppData\Local")
+        cands.append(os.path.join(local_app, "Programs", "@comfyorgcomfyui-electron", "resources", "ComfyUI"))
+        drives = list(extra_drives) if extra_drives else ["D:", "C:", "E:", "F:"]
+        for drv in drives:
+            droot = drv.rstrip("\\/") + "\\"
+            cands.extend([
+                os.path.join(droot, "Comfy-Desktop", "ComfyUI-Installs", "ComfyUI"),
+                os.path.join(droot, "ComfyUI-Desktop", "ComfyUI-Installs", "ComfyUI"),
+                os.path.join(droot, "Comfy-Desktop", "ComfyUI"),
+                os.path.join(droot, "ComfyUI-Desktop", "ComfyUI"),
+            ])
+    elif sys.platform == "darwin":
+        cands.extend([
+            "/Applications/ComfyUI.app/Contents/Resources/ComfyUI",
+            os.path.expanduser("~/Applications/ComfyUI.app/Contents/Resources/ComfyUI"),
+            os.path.expanduser("~/Documents/ComfyUI"),
+        ])
+
+    return {
+        "found": bool(cfg_dir_hit or base_path or extra_yaml),
+        "base_path": base_path,
+        "code_root": code_root,
+        "port": port,
+        "config_dir": cfg_dir_hit,
+        "extra_yaml": extra_yaml,
+        "candidates": cands,
+    }
+
+
+def _parse_extra_model_paths(yaml_paths):
+    """Zero-dependency parser for ComfyUI extra_model_paths.yaml / extra_models_config.yaml."""
+    out = {}
+    if isinstance(yaml_paths, str):
+        yaml_paths = [yaml_paths]
+    known_keys = {
+        "checkpoints", "diffusion_models", "unet", "loras", "controlnet",
+        "upscale_models", "vae", "text_encoders", "clip", "ultralytics",
+        "model_patches", "embeddings",
+    }
+
+    def _add_path(k, raw_p, base_dir):
+        rp = str(raw_p or "").strip().strip("'\"")
+        if not rp or rp.startswith("#"):
+            return
+        if base_dir and not os.path.isabs(rp):
+            cand = os.path.abspath(os.path.join(base_dir, rp))
+        else:
+            cand = os.path.abspath(os.path.expanduser(rp))
+        if os.path.isdir(cand):
+            lst = out.setdefault(k, [])
+            if cand not in lst:
+                lst.append(cand)
+
+    for yp in (yaml_paths or []):
+        if not yp or not os.path.isfile(yp):
+            continue
+        try:
+            with open(yp, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+        cur_base = ""
+        multiline_key = ""
+        multiline_indent = -1
+        for raw_line in lines:
+            no_comment = raw_line.split(" #", 1)[0].rstrip("\r\n")
+            stripped = no_comment.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            indent = len(no_comment) - len(no_comment.lstrip(" \t"))
+            if multiline_key:
+                if indent > multiline_indent and ":" not in stripped:
+                    _add_path(multiline_key, stripped.lstrip("- "), cur_base)
+                    continue
+                multiline_key = ""
+                multiline_indent = -1
+            if indent == 0 and stripped.endswith(":"):
+                cur_base = ""
+                continue
+            if ":" in stripped:
+                key_part, val_part = stripped.split(":", 1)
+                k = key_part.strip().lower()
+                v = val_part.strip()
+                if k == "base_path":
+                    bp = v.strip("'\"")
+                    if bp:
+                        cur_base = os.path.abspath(os.path.expanduser(bp))
+                    continue
+                if k in known_keys:
+                    if v in ("|", "|-", ">", ">-"):
+                        multiline_key = k
+                        multiline_indent = indent
+                    elif v:
+                        for part in re.split(r"[\n,;]+", v):
+                            _add_path(k, part, cur_base)
+    return out
+
+
+def _get_comfy_model_dirs(kind):
+    """Return deduplicated existing directories for a ComfyUI model category across root, Desktop basePath, and extra YAML."""
+    k = str(kind or "").strip().lower()
+    sub_kinds = [k]
+    if k == "checkpoints":
+        sub_kinds.append("diffusion_models")
+    elif k == "text_encoders":
+        sub_kinds.append("clip")
+    elif k == "model_patches":
+        sub_kinds.append("controlnet")
+
+    dirs = []
+    seen = set()
+
+    def _push(d):
+        if not d:
+            return
+        ad = os.path.abspath(d)
+        norm = os.path.normcase(ad)
+        if norm not in seen and os.path.isdir(ad):
+            seen.add(norm)
+            dirs.append(ad)
+
+    for base in (COMFY_DATA_ROOT, COMFY_ROOT):
+        if not base:
+            continue
+        for sk in sub_kinds:
+            _push(os.path.join(base, "models", sk))
+
+    dmeta = _discover_comfy_desktop_meta()
+    yaml_cands = [
+        os.path.join(COMFY_ROOT, "extra_model_paths.yaml"),
+        os.path.join(COMFY_DATA_ROOT, "extra_model_paths.yaml"),
+        dmeta.get("extra_yaml") or "",
+    ]
+    parsed = _parse_extra_model_paths(yaml_cands)
+    for sk in sub_kinds:
+        for yd in parsed.get(sk, []):
+            _push(yd)
+    return dirs
+
+
+def _probe_comfy_url(preferred_url="", desktop_port=8000):
+    """Check preferred ComfyUI URL; if local and offline, auto-probe common Desktop (8000) / standard (8188) ports."""
+    pref = str(preferred_url or COMFY_URL or "http://127.0.0.1:8188").strip().rstrip("/")
+    cands = [pref]
+    parsed = urllib.parse.urlparse(pref)
+    host = (parsed.hostname or "").lower()
+    if host in ("127.0.0.1", "localhost", "0.0.0.0", ""):
+        for p in (desktop_port, 8188, 8000):
+            if p:
+                u = f"http://127.0.0.1:{int(p)}"
+                if u not in cands:
+                    cands.append(u)
+    for u in cands:
+        try:
+            with _urlopen_local(f"{u}/system_stats", timeout=0.9) as r:
+                if r.status == 200:
+                    up = urllib.parse.urlparse(u)
+                    return u, True, (up.port or 8188)
+        except Exception:
+            pass
+    pp = parsed.port or 8188
+    return pref, False, pp
 CAMIE_ONNX_PATH = _resolve_path(STUDIO_CONFIG.get("camie_onnx_path"), os.path.join("models", "camie_tagger", "camie-tagger-v2.onnx"))
 CAMIE_META_PATH = _resolve_path(STUDIO_CONFIG.get("camie_meta_path"), os.path.join("models", "camie_tagger", "camie-tagger-v2-metadata.json"))
 CHECKPOINT_NAME = _resolve_model_slot(
@@ -328,7 +618,7 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.2.1"
+APP_VERSION = "2.3.0"
 UPDATE_REPO = str(STUDIO_CONFIG.get("update_repo", "") or "").strip()
 UPDATE_MIRROR = str(STUDIO_CONFIG.get("update_mirror", "") or "").strip()
 COMMUNITY_REGISTRY_URL = str(STUDIO_CONFIG.get("community_registry_url", "") or "").strip()
@@ -1102,6 +1392,8 @@ CLOTHING_STRIP_RE = re.compile(
 )
 
 PORT = int(STUDIO_CONFIG.get("port", 8199))
+RUNTIME_BIND_HOST = "127.0.0.1"
+RUNTIME_BIND_PORT = PORT
 MANUAL_PATH = _resolve_repo_path("docs/NoobAI_Danbooru_提示词手册.md", "NoobAI_Danbooru_提示词手册.md")
 WARDROBE_PATH = _resolve_repo_path("data/服装部件库.json", "服装部件库.json")
 STYLES_PATH = _resolve_repo_path("data/画风配方库.json", "画风配方库.json")
@@ -1292,15 +1584,16 @@ def _save_preview_jpg(preview_b64, dst_dir, item_id, url_prefix, max_size=(512, 
 
 
 def list_local_loras():
-    """List local LoRA model files under ComfyUI/models/loras/ (recursive, sorted)."""
+    """List local LoRA model files under ComfyUI models/loras (including Desktop basePath & extra_model_paths)."""
     found = set()
-    lora_root = os.path.join(COMFY_ROOT, "models", "loras")
-    if os.path.isdir(lora_root):
-        for r, _, fnames in os.walk(lora_root):
-            for fn in fnames:
-                if fn.lower().endswith((".safetensors", ".pt", ".ckpt")):
-                    rel = os.path.relpath(os.path.join(r, fn), lora_root).replace("\\", "/")
-                    found.add(rel)
+    lora_dirs = _get_comfy_model_dirs("loras") or [os.path.join(COMFY_DATA_ROOT, "models", "loras")]
+    for lora_root in lora_dirs:
+        if os.path.isdir(lora_root):
+            for r, _, fnames in os.walk(lora_root):
+                for fn in fnames:
+                    if fn.lower().endswith((".safetensors", ".pt", ".ckpt")):
+                        rel = os.path.relpath(os.path.join(r, fn), lora_root).replace("\\", "/")
+                        found.add(rel)
     if not found:
         try:
             caps = _refresh_comfy_caps()
@@ -2077,21 +2370,25 @@ def _get_available_checkpoints():
     if ckpts:
         out.extend(list(ckpts))
     else:
-        ckpt_dir = os.path.join(COMFY_ROOT, "models", "checkpoints")
-        if os.path.isdir(ckpt_dir):
-            out.extend(sorted(
-                f for f in os.listdir(ckpt_dir)
-                if f.lower().endswith((".safetensors", ".ckpt"))
-            ))
+        ckpt_dirs = [d for d in _get_comfy_model_dirs("checkpoints") if not d.lower().endswith("diffusion_models")]
+        if not ckpt_dirs:
+            ckpt_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints")]
+        for ckpt_dir in ckpt_dirs:
+            if os.path.isdir(ckpt_dir):
+                for f in sorted(os.listdir(ckpt_dir)):
+                    if f.lower().endswith((".safetensors", ".ckpt")) and f not in out:
+                        out.append(f)
     # Also surface locally installed Anima 2.9B DiT models from diffusion_models/ when TE+VAE are ready
     if _anima_aux_ready():
         unets = caps.get("unets")
         if unets is None:
-            dm_dir = os.path.join(COMFY_ROOT, "models", "diffusion_models")
-            unets = sorted(
-                f for f in os.listdir(dm_dir)
-                if f.lower().endswith(".safetensors")
-            ) if os.path.isdir(dm_dir) else []
+            dm_dirs = _get_comfy_model_dirs("diffusion_models") or [os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
+            unets = []
+            for dm_dir in dm_dirs:
+                if os.path.isdir(dm_dir):
+                    for f in sorted(os.listdir(dm_dir)):
+                        if f.lower().endswith(".safetensors") and f not in unets:
+                            unets.append(f)
         for u in unets:
             if _is_anima_checkpoint(u) and u not in out:
                 out.append(u)
@@ -2105,9 +2402,9 @@ def _lora_file_exists_local(lora_name):
     ln = str(lora_name).strip()
     if not ln:
         return False
-    base = os.path.join(COMFY_ROOT, "models", "loras")
-    if os.path.isfile(os.path.join(base, ln)) or os.path.isfile(os.path.join(base, os.path.basename(ln))):
-        return True
+    for base in (_get_comfy_model_dirs("loras") or [os.path.join(COMFY_DATA_ROOT, "models", "loras")]):
+        if os.path.isfile(os.path.join(base, ln)) or os.path.isfile(os.path.join(base, os.path.basename(ln))):
+            return True
     caps = _refresh_comfy_caps()
     comfy_loras = caps.get("loras")
     if comfy_loras is not None:
@@ -2365,9 +2662,10 @@ def build_studio_api_schema():
             {"method": "POST", "path": "/api/setup/download", "body": {"item_ids": ["upscaler_anime_4x"], "mirror": True}, "desc": "1-click resumable download (HTTP Range + hf-mirror/HuggingFace) for whitelisted starter/optional models"},
             {"method": "POST", "path": "/api/setup/cancel", "desc": "Cancel active download while keeping .part file for resume"},
             {"method": "POST", "path": "/api/setup/install_node", "body": {"node_id": "node_impact_pack"}, "desc": "1-click git clone & pip install for whitelisted ComfyUI custom nodes"},
-            {"method": "GET", "path": "/api/ai/config", "desc": "Read active AI provider settings (ollama vs openai_compat; API key always masked)"},
-            {"method": "POST", "path": "/api/ai/config", "body": {"ai_provider": "openai_compat", "ai_api_base": "https://...", "ai_api_key": "", "ai_api_model": "gemini-2.5-flash", "ai_vision_model": ""}, "desc": "Save AI provider settings to local studio_config.json with hot-reload"},
-            {"method": "POST", "path": "/api/ai/test", "body": {"ai_api_base": "https://...", "ai_api_key": "", "ai_api_model": "gemini-2.5-flash"}, "desc": "Test connectivity of an OpenAI-compatible API endpoint"},
+            {"method": "GET", "path": "/api/ai/config", "desc": "Read active AI provider & multi-slot profile settings (API keys always masked)"},
+            {"method": "POST", "path": "/api/ai/config", "body": {"action": "update_profile", "profile_id": "gemini", "ai_provider": "openai_compat", "ai_api_base": "https://...", "ai_api_key": "", "ai_api_model": "gemini-2.5-flash", "ai_vision_model": "", "ai_reasoning_effort": "auto"}, "desc": "Create, switch, update, or delete OpenAI-compatible AI provider slots & reasoning effort"},
+            {"method": "POST", "path": "/api/ai/models", "body": {"profile_id": "gemini", "ai_api_base": "https://...", "ai_api_key": ""}, "desc": "Discover available models from upstream /models endpoint and cache on slot"},
+            {"method": "POST", "path": "/api/ai/test", "body": {"profile_id": "gemini", "ai_api_base": "https://...", "ai_api_key": "", "ai_api_model": "gemini-2.5-flash", "ai_reasoning_effort": "auto"}, "desc": "Test connectivity and reasoning parameter compatibility of an OpenAI-compatible API endpoint"},
         ],
         "pack_manifest_example": {
             "id": "my_custom_pack",
@@ -2984,6 +3282,197 @@ def _normalize_openai_chat_url(base_url):
     return raw + "/v1/chat/completions"
 
 
+def _normalize_openai_models_url(base_url):
+    raw = str(base_url or "").strip().rstrip("/")
+    if not raw:
+        raise ValueError("请先填写 OpenAI 兼容 API Base URL（例如 https://api.deepseek.com/v1）")
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("API Base URL 必须以 http:// 或 https:// 开头")
+    if raw.endswith("/chat/completions"):
+        raw = raw[: -len("/chat/completions")].rstrip("/")
+    if raw.endswith("/models"):
+        return raw
+    if raw.endswith("/v1") or raw.endswith("/openai") or raw.endswith("/v1beta/openai") or raw.endswith("/v1beta"):
+        return raw + "/models"
+    if "/v1/" in raw or "/v4/" in raw or "/api/" in raw:
+        return raw + "/models"
+    return raw + "/v1/models"
+
+
+def _normalize_reasoning_effort(val):
+    s = str(val or "").strip().lower()
+    return s if s in AI_REASONING_EFFORT_VALUES else "auto"
+
+
+def _infer_model_caps(model_id):
+    mid = str(model_id or "").strip()
+    s = mid.lower()
+    is_audio_or_img_only = bool(re.search(r"(tts|whisper|embedding|moderation|transcribe|realtime|audio|dall-e|imagen|veo)", s))
+    vision = (not is_audio_or_img_only) and bool(
+        re.search(r"(gemini-2\.|gemini-3|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-5|claude-3|claude-4|(^|/)(o3|o4)|vl|vision|pixtral|llava|internvl|grok-2-vision)", s)
+    )
+    reasoning = (not is_audio_or_img_only) and bool(
+        re.search(r"((^|/)(o1|o3|o4|gpt-5|qwq)|reasoner|deepseek-r1|-r1($|-)|thinking|gemini-2\.5-(pro|flash(?!-lite))|gemini-3|qwen3|claude-3\.7|claude-4)", s)
+    )
+    return {"id": mid, "vision": vision, "reasoning": reasoning}
+
+
+_PRESET_BY_ID = {p["id"]: p for p in AI_API_PRESETS}
+
+
+def _find_ai_profile(profile_id):
+    pid = str(profile_id or "").strip()
+    if not pid:
+        return None
+    for p in AI_API_PROFILES:
+        if p.get("id") == pid:
+            return p
+    return None
+
+
+def _sync_active_profile_globals():
+    global AI_API_BASE, AI_API_KEY, AI_API_MODEL, AI_VISION_MODEL, AI_REASONING_EFFORT, AI_ACTIVE_PROFILE_ID
+    prof = _find_ai_profile(AI_ACTIVE_PROFILE_ID)
+    if prof is None and AI_API_PROFILES:
+        prof = AI_API_PROFILES[0]
+        AI_ACTIVE_PROFILE_ID = prof["id"]
+    if prof is not None:
+        AI_API_BASE = str(prof.get("api_base") or "").strip().rstrip("/")
+        AI_API_KEY = str(prof.get("api_key") or "").strip()
+        AI_API_MODEL = str(prof.get("model") or "").strip()
+        AI_VISION_MODEL = str(prof.get("vision_model") or "").strip()
+        AI_REASONING_EFFORT = _normalize_reasoning_effort(prof.get("reasoning_effort"))
+
+
+def _init_ai_profiles():
+    global AI_API_PROFILES, AI_ACTIVE_PROFILE_ID
+    raw_list = STUDIO_CONFIG.get("ai_profiles")
+    profiles = []
+    seen_ids = set()
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("id") or "").strip()
+            if not pid or pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            preset = _PRESET_BY_ID.get(pid)
+            is_builtin = bool(preset) or bool(item.get("builtin", False) and item.get("preset_id") in _PRESET_BY_ID)
+            fetched = [str(x).strip() for x in (item.get("fetched_models") or []) if str(x).strip()][:200]
+            profiles.append({
+                "id": pid,
+                "name": str(item.get("name") or (preset.get("short_name") if preset else pid)).strip()[:40],
+                "builtin": is_builtin,
+                "preset_id": preset["id"] if preset else str(item.get("preset_id") or ""),
+                "api_base": str(item.get("api_base") if "api_base" in item else (preset.get("api_base") if preset else "")).strip().rstrip("/"),
+                "api_key": str(item.get("api_key") or "").strip(),
+                "model": str(item.get("model") if "model" in item else (preset.get("text_model") if preset else "")).strip(),
+                "vision_model": str(item.get("vision_model") if "vision_model" in item else (preset.get("vision_model") if preset else "")).strip(),
+                "reasoning_effort": _normalize_reasoning_effort(item.get("reasoning_effort") or "auto"),
+                "fetched_models": fetched,
+            })
+
+    # Ensure all built-in presets exist as slots
+    for preset in AI_API_PRESETS:
+        pid = preset["id"]
+        if pid in seen_ids:
+            continue
+        seen_ids.add(pid)
+        profiles.append({
+            "id": pid,
+            "name": preset.get("short_name") or preset.get("label") or pid,
+            "builtin": True,
+            "preset_id": pid,
+            "api_base": str(preset.get("api_base") or "").strip().rstrip("/"),
+            "api_key": "",
+            "model": str(preset.get("text_model") or "").strip(),
+            "vision_model": str(preset.get("vision_model") or "").strip(),
+            "reasoning_effort": "auto",
+            "fetched_models": [],
+        })
+
+    # Order: built-ins in AI_API_PRESETS order first, then user custom slots
+    order_map = {p["id"]: idx for idx, p in enumerate(AI_API_PRESETS)}
+    profiles.sort(key=lambda x: (0, order_map[x["id"]]) if x["id"] in order_map else (1, 0))
+    AI_API_PROFILES = profiles
+
+    # Migrate legacy top-level config into matching or custom slot when ai_profiles was absent
+    had_profiles_cfg = isinstance(raw_list, list) and len(raw_list) > 0
+    leg_base = str(STUDIO_CONFIG.get("ai_api_base") or "").strip().rstrip("/")
+    leg_key = str(STUDIO_CONFIG.get("ai_api_key") or "").strip()
+    leg_model = str(STUDIO_CONFIG.get("ai_api_model") or "").strip()
+    leg_vis = str(STUDIO_CONFIG.get("ai_vision_model") or "").strip()
+    leg_eff = _normalize_reasoning_effort(STUDIO_CONFIG.get("ai_reasoning_effort") or "auto")
+    if not had_profiles_cfg and (leg_base or leg_key or leg_model):
+        matched = None
+        for p in AI_API_PROFILES:
+            if leg_base and p.get("api_base", "").rstrip("/").lower() == leg_base.lower():
+                matched = p
+                break
+        if matched is None:
+            matched = {
+                "id": "custom_legacy",
+                "name": "自定义 API",
+                "builtin": False,
+                "preset_id": "",
+                "api_base": leg_base,
+                "api_key": leg_key,
+                "model": leg_model,
+                "vision_model": leg_vis,
+                "reasoning_effort": leg_eff,
+                "fetched_models": [],
+            }
+            AI_API_PROFILES.append(matched)
+        else:
+            if leg_key:
+                matched["api_key"] = leg_key
+            if leg_model:
+                matched["model"] = leg_model
+            if leg_vis:
+                matched["vision_model"] = leg_vis
+            matched["reasoning_effort"] = leg_eff
+        AI_ACTIVE_PROFILE_ID = matched["id"]
+
+    if not _find_ai_profile(AI_ACTIVE_PROFILE_ID):
+        AI_ACTIVE_PROFILE_ID = "gemini" if _find_ai_profile("gemini") else (AI_API_PROFILES[0]["id"] if AI_API_PROFILES else "")
+    _sync_active_profile_globals()
+
+
+_init_ai_profiles()
+
+
+def _get_public_ai_profiles():
+    out = []
+    for p in AI_API_PROFILES:
+        preset = _PRESET_BY_ID.get(p.get("preset_id") or p.get("id"))
+        rec_models = list(preset.get("models") or []) if preset else []
+        fetched_raw = [str(m).strip() for m in (p.get("fetched_models") or []) if str(m).strip()][:200]
+        api_key = str(p.get("api_key") or "").strip()
+        api_base = str(p.get("api_base") or "").strip()
+        model = str(p.get("model") or "").strip()
+        is_ready = bool(api_base and model and (api_key or _is_localhost_url(api_base)))
+        out.append({
+            "id": p.get("id"),
+            "name": p.get("name") or p.get("id"),
+            "builtin": bool(p.get("builtin")),
+            "preset_id": p.get("preset_id") or "",
+            "api_base": api_base,
+            "model": model,
+            "vision_model": str(p.get("vision_model") or "").strip(),
+            "reasoning_effort": _normalize_reasoning_effort(p.get("reasoning_effort")),
+            "has_api_key": bool(api_key),
+            "api_key_masked": _mask_api_key(api_key),
+            "configured": bool(api_base and model),
+            "ready": is_ready,
+            "fetched_models": fetched_raw,
+            "recommended_models": rec_models,
+            "note": (preset.get("note") if preset else "自定义 OpenAI 兼容 API 槽位"),
+        })
+    return out
+
+
 def _is_openai_compat_ready():
     return AI_PROVIDER == "openai_compat" and bool(AI_API_BASE.strip()) and bool(AI_API_MODEL.strip())
 
@@ -2993,15 +3482,22 @@ def _get_ai_status_summary(ollama_models=None):
         ollama_models = get_available_models()
     api_ok = bool(AI_API_BASE.strip()) and bool(AI_API_MODEL.strip())
     ollama_ok = bool(ollama_models)
+    active_prof = _find_ai_profile(AI_ACTIVE_PROFILE_ID)
+    active_name = (active_prof.get("name") if active_prof else "") or "API"
+    effort = _normalize_reasoning_effort(AI_REASONING_EFFORT)
     if AI_PROVIDER == "openai_compat":
         return {
             "ai_provider": "openai_compat",
             "ai_ready": api_ok,
-            "ai_label": f"API · {AI_API_MODEL}" if api_ok else "API 未配置",
+            "ai_label": f"{active_name} · {AI_API_MODEL}" if api_ok else f"{active_name} 未配置",
             "ai_api_configured": api_ok,
             "ai_api_base": AI_API_BASE,
             "ai_api_model": AI_API_MODEL,
             "ai_vision_model": AI_VISION_MODEL,
+            "ai_reasoning_effort": effort,
+            "ai_active_profile_id": AI_ACTIVE_PROFILE_ID,
+            "ai_active_profile_name": active_name,
+            "ai_profiles": _get_public_ai_profiles(),
             "ai_api_key_masked": _mask_api_key(AI_API_KEY),
             "ai_has_api_key": bool(AI_API_KEY),
         }
@@ -3013,6 +3509,10 @@ def _get_ai_status_summary(ollama_models=None):
         "ai_api_base": AI_API_BASE,
         "ai_api_model": AI_API_MODEL,
         "ai_vision_model": AI_VISION_MODEL,
+        "ai_reasoning_effort": effort,
+        "ai_active_profile_id": AI_ACTIVE_PROFILE_ID,
+        "ai_active_profile_name": active_name,
+        "ai_profiles": _get_public_ai_profiles(),
         "ai_api_key_masked": _mask_api_key(AI_API_KEY),
         "ai_has_api_key": bool(AI_API_KEY),
     }
@@ -3026,41 +3526,16 @@ def get_ai_config_public():
     return out
 
 
-def update_ai_config(payload):
-    global AI_PROVIDER, AI_API_BASE, AI_API_KEY, AI_API_MODEL, AI_VISION_MODEL, STUDIO_CONFIG
-    body = payload if isinstance(payload, dict) else {}
-    prov = str(body.get("ai_provider") or AI_PROVIDER or "ollama").strip().lower()
-    if prov not in ("ollama", "openai_compat"):
-        raise ValueError("ai_provider 仅支持 ollama 或 openai_compat")
-
-    api_base = str(body.get("ai_api_base") if "ai_api_base" in body else AI_API_BASE).strip().rstrip("/")
-    api_model = str(body.get("ai_api_model") if "ai_api_model" in body else AI_API_MODEL).strip()
-    vis_model = str(body.get("ai_vision_model") if "ai_vision_model" in body else AI_VISION_MODEL).strip()
-
-    if api_base:
-        # Validate URL format early
-        _normalize_openai_chat_url(api_base)
-
-    new_key = AI_API_KEY
-    if body.get("clear_api_key"):
-        new_key = ""
-    elif "ai_api_key" in body:
-        raw_k = str(body.get("ai_api_key") or "").strip()
-        if raw_k and "••" not in raw_k:
-            new_key = raw_k
-
-    AI_PROVIDER = prov
-    AI_API_BASE = api_base
-    AI_API_KEY = new_key
-    AI_API_MODEL = api_model
-    AI_VISION_MODEL = vis_model
-
+def _persist_ai_config():
     cfg = dict(STUDIO_CONFIG)
     cfg["ai_provider"] = AI_PROVIDER
     cfg["ai_api_base"] = AI_API_BASE
     cfg["ai_api_key"] = AI_API_KEY
     cfg["ai_api_model"] = AI_API_MODEL
     cfg["ai_vision_model"] = AI_VISION_MODEL
+    cfg["ai_reasoning_effort"] = AI_REASONING_EFFORT
+    cfg["ai_active_profile_id"] = AI_ACTIVE_PROFILE_ID
+    cfg["ai_profiles"] = AI_API_PROFILES
     _atomic_write_json(_studio_config_path(), cfg)
     STUDIO_CONFIG.update({
         "ai_provider": AI_PROVIDER,
@@ -3068,9 +3543,216 @@ def update_ai_config(payload):
         "ai_api_key": AI_API_KEY,
         "ai_api_model": AI_API_MODEL,
         "ai_vision_model": AI_VISION_MODEL,
+        "ai_reasoning_effort": AI_REASONING_EFFORT,
+        "ai_active_profile_id": AI_ACTIVE_PROFILE_ID,
+        "ai_profiles": AI_API_PROFILES,
     })
     _HEALTH_CACHE["ts"] = 0.0
+
+
+def update_ai_config(payload):
+    global AI_PROVIDER, AI_ACTIVE_PROFILE_ID, AI_API_PROFILES
+    body = payload if isinstance(payload, dict) else {}
+    action = str(body.get("action") or "").strip().lower()
+
+    if "ai_provider" in body and body.get("ai_provider") is not None:
+        prov = str(body.get("ai_provider") or "").strip().lower()
+        if prov not in ("ollama", "openai_compat"):
+            raise ValueError("ai_provider 仅支持 ollama 或 openai_compat")
+        AI_PROVIDER = prov
+
+    if action == "create_profile":
+        raw_name = str(body.get("profile_name") or body.get("name") or "").strip()
+        custom_count = sum(1 for p in AI_API_PROFILES if not p.get("builtin")) + 1
+        name = raw_name[:40] if raw_name else f"自定义中转 #{custom_count}"
+        from_id = str(body.get("from_preset_id") or "").strip()
+        tpl = _PRESET_BY_ID.get(from_id)
+        api_base = str(body.get("ai_api_base") if "ai_api_base" in body else (tpl.get("api_base") if tpl else "")).strip().rstrip("/")
+        if api_base:
+            _normalize_openai_chat_url(api_base)
+        api_model = str(body.get("ai_api_model") if "ai_api_model" in body else (tpl.get("text_model") if tpl else "")).strip()
+        vis_model = str(body.get("ai_vision_model") if "ai_vision_model" in body else (tpl.get("vision_model") if tpl else "")).strip()
+        raw_k = str(body.get("ai_api_key") or "").strip()
+        api_key = "" if ("••" in raw_k) else raw_k
+        effort = _normalize_reasoning_effort(body.get("ai_reasoning_effort") or "auto")
+        new_id = f"custom_{uuid.uuid4().hex[:8]}"
+        AI_API_PROFILES.append({
+            "id": new_id,
+            "name": name,
+            "builtin": False,
+            "preset_id": from_id if tpl else "",
+            "api_base": api_base,
+            "api_key": api_key,
+            "model": api_model,
+            "vision_model": vis_model,
+            "reasoning_effort": effort,
+            "fetched_models": [],
+        })
+        AI_ACTIVE_PROFILE_ID = new_id
+        if "ai_provider" not in body:
+            AI_PROVIDER = "openai_compat"
+    elif action == "switch_profile":
+        pid = str(body.get("profile_id") or "").strip()
+        prof = _find_ai_profile(pid)
+        if prof is None:
+            raise ValueError(f"未找到 API 槽位：{pid}")
+        AI_ACTIVE_PROFILE_ID = prof["id"]
+    elif action == "delete_profile":
+        pid = str(body.get("profile_id") or "").strip()
+        prof = _find_ai_profile(pid)
+        if prof is None:
+            raise ValueError(f"未找到 API 槽位：{pid}")
+        if prof.get("builtin"):
+            raise ValueError("内置预设槽位不可删除，可直接编辑覆盖其模型或 Key")
+        AI_API_PROFILES = [p for p in AI_API_PROFILES if p.get("id") != pid]
+        if AI_ACTIVE_PROFILE_ID == pid:
+            fallback = next((p for p in AI_API_PROFILES if p.get("api_key") or not p.get("builtin")), None)
+            if fallback is None:
+                fallback = _find_ai_profile("gemini") or (AI_API_PROFILES[0] if AI_API_PROFILES else None)
+            AI_ACTIVE_PROFILE_ID = fallback["id"] if fallback else ""
+    else:
+        target_id = str(body.get("profile_id") or AI_ACTIVE_PROFILE_ID or "").strip()
+        prof = _find_ai_profile(target_id)
+        if prof is None and AI_API_PROFILES:
+            prof = AI_API_PROFILES[0]
+            target_id = prof["id"]
+        if prof is not None:
+            if not prof.get("builtin") and ("profile_name" in body or "name" in body):
+                nm = str(body.get("profile_name") if "profile_name" in body else body.get("name") or "").strip()
+                if nm:
+                    prof["name"] = nm[:40]
+            if "ai_api_base" in body:
+                api_base = str(body.get("ai_api_base") or "").strip().rstrip("/")
+                if api_base:
+                    _normalize_openai_chat_url(api_base)
+                prof["api_base"] = api_base
+            if body.get("clear_api_key"):
+                prof["api_key"] = ""
+            elif "ai_api_key" in body:
+                raw_k = str(body.get("ai_api_key") or "").strip()
+                if raw_k and "••" not in raw_k:
+                    prof["api_key"] = raw_k
+            if "ai_api_model" in body:
+                prof["model"] = str(body.get("ai_api_model") or "").strip()
+            if "ai_vision_model" in body:
+                prof["vision_model"] = str(body.get("ai_vision_model") or "").strip()
+            if "ai_reasoning_effort" in body:
+                prof["reasoning_effort"] = _normalize_reasoning_effort(body.get("ai_reasoning_effort"))
+            if isinstance(body.get("fetched_models"), list):
+                prof["fetched_models"] = [str(x).strip() for x in body.get("fetched_models") if str(x).strip()][:200]
+            AI_ACTIVE_PROFILE_ID = prof["id"]
+
+    _sync_active_profile_globals()
+    _persist_ai_config()
     return get_ai_config_public()
+
+
+def _resolve_profile_credentials(body):
+    pid = str(body.get("profile_id") or "").strip()
+    prof = _find_ai_profile(pid) if pid and pid != "__new__" else None
+    if prof is not None:
+        use_base = str(body.get("ai_api_base") if "ai_api_base" in body else prof.get("api_base") or "").strip().rstrip("/")
+        saved_key = str(prof.get("api_key") or "").strip()
+        fallback_model = str(prof.get("model") or "").strip()
+        fallback_effort = _normalize_reasoning_effort(prof.get("reasoning_effort"))
+    elif pid == "__new__":
+        use_base = str(body.get("ai_api_base") or "").strip().rstrip("/")
+        saved_key = ""
+        fallback_model = ""
+        fallback_effort = "auto"
+    else:
+        use_base = str(body.get("ai_api_base") if "ai_api_base" in body else AI_API_BASE).strip().rstrip("/")
+        saved_key = AI_API_KEY if (not use_base or use_base == AI_API_BASE.rstrip("/")) else ""
+        fallback_model = AI_API_MODEL
+        fallback_effort = AI_REASONING_EFFORT
+
+    raw_k = str(body.get("ai_api_key") or "").strip() if "ai_api_key" in body else ""
+    use_key = saved_key if (not raw_k or "••" in raw_k) else raw_k
+    use_model = str(body.get("ai_api_model") if "ai_api_model" in body else fallback_model).strip()
+    use_effort = _normalize_reasoning_effort(body.get("ai_reasoning_effort") if "ai_reasoning_effort" in body else fallback_effort)
+    return prof, use_base, use_key, use_model, use_effort
+
+
+def fetch_ai_api_models(payload=None):
+    body = payload if isinstance(payload, dict) else {}
+    prof, use_base, use_key, _, _ = _resolve_profile_credentials(body)
+    models_url = _normalize_openai_models_url(use_base)
+    headers = {
+        "Accept": "application/json",
+        "User-Agent": f"Anime-Prompt-Studio/{APP_VERSION}",
+    }
+    if use_key:
+        headers["Authorization"] = f"Bearer {use_key}"
+    req = urllib.request.Request(models_url, headers=headers, method="GET")
+    opener = _urlopen_local if _is_localhost_url(models_url) else urllib.request.urlopen
+    try:
+        with opener(req, timeout=10) as resp:
+            raw_data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise RuntimeError(f"拉取模型列表失败 (HTTP {e.code})，请先检查 API Key 是否有效。")
+        raise RuntimeError(f"接口不支持 /models 列表或返回错误 (HTTP {e.code})，可继续使用推荐列表或手动输入模型名。")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"无法连接至 {models_url}：{e.reason}")
+
+    raw_ids = []
+    if isinstance(raw_data, dict):
+        if isinstance(raw_data.get("data"), list):
+            for item in raw_data["data"]:
+                mid = str(item.get("id") if isinstance(item, dict) else item or "").strip()
+                if mid:
+                    raw_ids.append(mid)
+        elif isinstance(raw_data.get("models"), list):
+            for item in raw_data["models"]:
+                if isinstance(item, dict):
+                    mid = str(item.get("id") or item.get("name") or "").strip()
+                else:
+                    mid = str(item or "").strip()
+                if mid.startswith("models/"):
+                    mid = mid[len("models/"):]
+                if mid:
+                    raw_ids.append(mid)
+    elif isinstance(raw_data, list):
+        for item in raw_data:
+            mid = str(item.get("id") if isinstance(item, dict) else item or "").strip()
+            if mid:
+                raw_ids.append(mid)
+
+    seen = set()
+    dedup = []
+    for mid in raw_ids:
+        if mid not in seen:
+            seen.add(mid)
+            dedup.append(mid)
+
+    noise_re = re.compile(r"(embedding|text-embedding|tts|whisper|moderation|dall-e|imagen|veo|realtime|transcribe|rerank|bge-)", re.IGNORECASE)
+    filtered = [m for m in dedup if not noise_re.search(m)]
+    final_ids = filtered if filtered else dedup
+
+    # Prioritize active model + built-in recommended IDs, then alphabetical
+    priority = []
+    if prof and prof.get("model"):
+        priority.append(prof["model"])
+    preset = _PRESET_BY_ID.get((prof.get("preset_id") or prof.get("id")) if prof else "")
+    if preset:
+        for rm in (preset.get("models") or []):
+            if rm.get("id"):
+                priority.append(rm["id"])
+    prio_rank = {mid: idx for idx, mid in enumerate(priority)}
+    final_ids.sort(key=lambda m: (0, prio_rank[m]) if m in prio_rank else (1, m.lower()))
+    final_ids = final_ids[:200]
+
+    if prof is not None and body.get("save", True):
+        prof["fetched_models"] = final_ids
+        _persist_ai_config()
+
+    return {
+        "ok": True,
+        "profile_id": prof.get("id") if prof else "",
+        "url": models_url,
+        "count": len(final_ids),
+        "models": [_infer_model_caps(m) for m in final_ids],
+    }
 
 
 def _strip_llm_think_tags(text):
@@ -3088,10 +3770,13 @@ def _call_openai_compat_chat(
     timeout=120,
     base_url=None,
     api_key=None,
+    reasoning_effort=None,
+    return_meta=False,
 ):
     use_base = AI_API_BASE if base_url is None else str(base_url).strip()
     use_key = AI_API_KEY if api_key is None else str(api_key).strip()
     use_model = (str(model or "").strip() or AI_API_MODEL).strip()
+    use_effort = _normalize_reasoning_effort(AI_REASONING_EFFORT if reasoning_effort is None else reasoning_effort)
     if not use_base or not use_model:
         raise RuntimeError("云端/兼容 API 尚未配置 Base URL 或模型名，请在右侧「✨ AI 助手」或「🩺 环境体检」中填写并保存。")
     endpoint = _normalize_openai_chat_url(use_base)
@@ -3103,47 +3788,87 @@ def _call_openai_compat_chat(
     if use_key:
         headers["Authorization"] = f"Bearer {use_key}"
 
-    def _do_req(with_json_fmt):
-        payload = {
-            "model": use_model,
-            "messages": messages,
-            "temperature": float(temperature),
-            "max_tokens": int(max_tokens),
-            "stream": False,
-        }
-        if with_json_fmt:
-            payload["response_format"] = {"type": "json_object"}
+    base_tokens = max(16, int(max_tokens or 320))
+    if base_tokens <= 32:
+        # Connectivity ping should stay fast & small even on high effort
+        eff_tokens = 256 if use_effort in ("low", "medium", "high") else base_tokens
+    else:
+        bonus_map = {"none": 0, "low": 1024, "medium": 2048, "high": 4096}
+        if use_effort in bonus_map:
+            eff_tokens = base_tokens + bonus_map[use_effort]
+        elif _infer_model_caps(use_model).get("reasoning"):
+            eff_tokens = base_tokens + 1024
+        else:
+            eff_tokens = base_tokens
+
+    payload = {
+        "model": use_model,
+        "messages": messages,
+        "temperature": float(temperature),
+        "max_tokens": int(eff_tokens),
+        "stream": False,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    if use_effort != "auto":
+        payload["reasoning_effort"] = use_effort
+
+    reasoning_fallback = False
+    opener = _urlopen_local if _is_localhost_url(endpoint) else urllib.request.urlopen
+
+    def _send(p):
         req = urllib.request.Request(
             endpoint,
-            data=json.dumps(payload).encode("utf-8"),
+            data=json.dumps(p).encode("utf-8"),
             headers=headers,
             method="POST",
         )
-        opener = _urlopen_local if _is_localhost_url(endpoint) else urllib.request.urlopen
         with opener(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    try:
-        data = _do_req(bool(json_mode))
-    except urllib.error.HTTPError as e:
-        err_body = ""
+    data = None
+    for _ in range(5):
         try:
-            err_body = e.read().decode("utf-8", errors="ignore")[:300]
-        except Exception:
-            pass
-        if json_mode and e.code == 400:
-            # Some OpenAI-compatible gateways/models reject response_format=json_object
-            data = _do_req(False)
-        elif e.code in (401, 403):
-            raise RuntimeError(f"API 鉴权失败 (HTTP {e.code})，请检查 API Key 是否正确或余额是否充足。")
-        elif e.code == 404:
-            raise RuntimeError(f"API 路径或模型名不存在 (HTTP 404)：请确认 Base URL 与模型名 `{use_model}` 正确。")
-        elif e.code == 429:
-            raise RuntimeError("API 请求频率或额度受限 (HTTP 429)，请稍后重试或检查账户额度。")
-        else:
+            data = _send(payload)
+            break
+        except urllib.error.HTTPError as e:
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="ignore")[:400]
+            except Exception:
+                pass
+            el = err_body.lower()
+            if e.code == 400:
+                if "max_completion_tokens" in el and "max_tokens" in payload:
+                    payload["max_completion_tokens"] = payload.pop("max_tokens")
+                    continue
+                if "temperature" in el and "temperature" in payload:
+                    payload.pop("temperature", None)
+                    continue
+                if "reasoning_effort" in payload and any(k in el for k in ("reasoning", "effort", "unknown", "unsupported", "unrecognized", "extra_forbidden")):
+                    payload.pop("reasoning_effort", None)
+                    reasoning_fallback = True
+                    continue
+                if "response_format" in payload:
+                    payload.pop("response_format", None)
+                    continue
+                if "reasoning_effort" in payload:
+                    payload.pop("reasoning_effort", None)
+                    reasoning_fallback = True
+                    continue
+                raise RuntimeError(f"API 参数不兼容 (HTTP 400)：{err_body or e.reason}")
+            if e.code in (401, 403):
+                raise RuntimeError(f"API 鉴权失败 (HTTP {e.code})，请检查 API Key 是否正确或余额是否充足。")
+            if e.code == 404:
+                raise RuntimeError(f"API 路径或模型名不存在 (HTTP 404)：请确认 Base URL 与模型名 `{use_model}` 正确。")
+            if e.code == 429:
+                raise RuntimeError("API 请求频率或额度受限 (HTTP 429)，请稍后重试或检查账户额度。")
             raise RuntimeError(f"API 调用失败 (HTTP {e.code})：{err_body or e.reason}")
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"无法连接到 API 地址（{use_base}）：{e.reason}")
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"无法连接到 API 地址（{use_base}）：{e.reason}")
+
+    if data is None:
+        raise RuntimeError("API 调用重试后仍失败，请检查模型参数或网络。")
 
     choices = data.get("choices") or []
     if not choices:
@@ -3158,17 +3883,19 @@ def _call_openai_compat_chat(
             elif isinstance(part, str):
                 parts.append(part)
         content = "\n".join(parts)
-    return _strip_llm_think_tags(content), f"API:{use_model}"
+    cleaned = _strip_llm_think_tags(content)
+    if not cleaned and choices[0].get("finish_reason") == "length" and msg.get("reasoning_content"):
+        raise RuntimeError("模型推理消耗了全部输出预算，未留下正文；请将「推理强度」调至「低」或「关」后重试。")
+    if return_meta:
+        return cleaned, f"API:{use_model}", {"reasoning_effort": use_effort, "reasoning_fallback": reasoning_fallback}
+    return cleaned, f"API:{use_model}"
 
 
 def test_ai_api_connection(payload=None):
     body = payload if isinstance(payload, dict) else {}
-    use_base = str(body.get("ai_api_base") if "ai_api_base" in body else AI_API_BASE).strip()
-    use_model = str(body.get("ai_api_model") if "ai_api_model" in body else AI_API_MODEL).strip()
-    raw_k = str(body.get("ai_api_key") or "").strip() if "ai_api_key" in body else ""
-    use_key = AI_API_KEY if (not raw_k or "••" in raw_k) else raw_k
+    _, use_base, use_key, use_model, use_effort = _resolve_profile_credentials(body)
     t0 = time.time()
-    reply, used = _call_openai_compat_chat(
+    reply, used, meta = _call_openai_compat_chat(
         [
             {"role": "system", "content": "Reply with OK."},
             {"role": "user", "content": "Ping"},
@@ -3180,12 +3907,406 @@ def test_ai_api_connection(payload=None):
         timeout=30,
         base_url=use_base,
         api_key=use_key,
+        reasoning_effort=use_effort,
+        return_meta=True,
     )
     return {
         "ok": True,
         "latency_ms": int((time.time() - t0) * 1000),
         "model": used,
+        "reasoning_effort": meta.get("reasoning_effort", use_effort),
+        "reasoning_fallback": bool(meta.get("reasoning_fallback")),
         "reply": (reply or "OK")[:60],
+    }
+
+
+IMAGE_ENGINE = str(STUDIO_CONFIG.get("image_engine", "comfyui") or "comfyui").strip().lower()
+if IMAGE_ENGINE not in ("comfyui", "cloud_api"):
+    IMAGE_ENGINE = "comfyui"
+
+IMAGE_API_PRESETS = [
+    {
+        "id": "modelscope",
+        "short_name": "魔搭 ModelScope",
+        "label": "魔搭 ModelScope (Qwen-Image / Z-Image)",
+        "api_base": "https://api-inference.modelscope.cn/v1",
+        "protocol": "modelscope_async",
+        "default_model": "Qwen/Qwen-Image-2.1-Turbo",
+        "models": [
+            "Qwen/Qwen-Image-2.1-Turbo",
+            "Qwen/Qwen-Image-2.1",
+            "Tongyi-MAI/Z-Image-Turbo",
+            "krea/Krea-2-Turbo",
+        ],
+        "note": "支持魔搭异步生图队列（X-ModelScope-Async-Mode），中文自然语言与二次元出图免本地显卡。",
+    },
+    {
+        "id": "siliconflow_img",
+        "short_name": "硅基流动",
+        "label": "硅基流动 SiliconFlow (Kolors / FLUX)",
+        "api_base": "https://api.siliconflow.cn/v1",
+        "protocol": "openai_images",
+        "default_model": "Kwai-Kolors/Kolors",
+        "models": [
+            "Kwai-Kolors/Kolors",
+            "black-forest-labs/FLUX.1-schnell",
+            "Qwen/Qwen-Image",
+        ],
+        "note": "标准 OpenAI Images 接口，支持 Kolors / FLUX / Qwen-Image。",
+    },
+    {
+        "id": "openai_img",
+        "short_name": "OpenAI / 兼容",
+        "label": "OpenAI / 兼容中转 (/images/generations)",
+        "api_base": "https://api.openai.com/v1",
+        "protocol": "openai_images",
+        "default_model": "gpt-image-1",
+        "models": [
+            "gpt-image-1",
+            "dall-e-3",
+        ],
+        "note": "通用 OpenAI /v1/images/generations 协议或兼容中转站。",
+    },
+]
+_IMG_PRESET_BY_ID = {p["id"]: p for p in IMAGE_API_PRESETS}
+IMAGE_API_PROFILES = []
+IMAGE_ACTIVE_PROFILE_ID = str(STUDIO_CONFIG.get("image_active_profile_id", "") or "").strip()
+
+
+def _normalize_img_protocol(proto):
+    s = str(proto or "openai_images").strip().lower()
+    return "modelscope_async" if s == "modelscope_async" else "openai_images"
+
+
+def _find_image_profile(pid):
+    t = str(pid or "").strip()
+    if not t:
+        return None
+    for p in IMAGE_API_PROFILES:
+        if p.get("id") == t:
+            return p
+    return None
+
+
+def _init_image_api_profiles():
+    global IMAGE_API_PROFILES, IMAGE_ACTIVE_PROFILE_ID
+    raw_list = STUDIO_CONFIG.get("image_api_profiles")
+    profiles = []
+    seen = set()
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("id") or "").strip()
+            if not pid or pid in seen:
+                continue
+            seen.add(pid)
+            preset = _IMG_PRESET_BY_ID.get(pid)
+            is_builtin = bool(preset) or bool(item.get("builtin", False) and item.get("preset_id") in _IMG_PRESET_BY_ID)
+            profiles.append({
+                "id": pid,
+                "name": str(item.get("name") or (preset.get("short_name") if preset else pid)).strip()[:40],
+                "builtin": is_builtin,
+                "preset_id": preset["id"] if preset else str(item.get("preset_id") or ""),
+                "api_base": str(item.get("api_base") if "api_base" in item else (preset.get("api_base") if preset else "")).strip().rstrip("/"),
+                "api_key": str(item.get("api_key") or "").strip(),
+                "model": str(item.get("model") if "model" in item else (preset.get("default_model") if preset else "")).strip(),
+                "protocol": _normalize_img_protocol(item.get("protocol") or (preset.get("protocol") if preset else "openai_images")),
+            })
+    for preset in IMAGE_API_PRESETS:
+        pid = preset["id"]
+        if pid in seen:
+            continue
+        seen.add(pid)
+        profiles.append({
+            "id": pid,
+            "name": preset["short_name"],
+            "builtin": True,
+            "preset_id": pid,
+            "api_base": preset["api_base"].rstrip("/"),
+            "api_key": "",
+            "model": preset["default_model"],
+            "protocol": preset["protocol"],
+        })
+    order = {p["id"]: i for i, p in enumerate(IMAGE_API_PRESETS)}
+    profiles.sort(key=lambda x: (0, order[x["id"]]) if x["id"] in order else (1, 0))
+    IMAGE_API_PROFILES = profiles
+    if not _find_image_profile(IMAGE_ACTIVE_PROFILE_ID):
+        IMAGE_ACTIVE_PROFILE_ID = "modelscope" if _find_image_profile("modelscope") else (profiles[0]["id"] if profiles else "")
+
+
+_init_image_api_profiles()
+
+
+def _get_public_image_profiles():
+    out = []
+    for p in IMAGE_API_PROFILES:
+        preset = _IMG_PRESET_BY_ID.get(p.get("preset_id") or p.get("id"))
+        key = str(p.get("api_key") or "").strip()
+        base = str(p.get("api_base") or "").strip()
+        model = str(p.get("model") or "").strip()
+        out.append({
+            "id": p.get("id"),
+            "name": p.get("name") or p.get("id"),
+            "builtin": bool(p.get("builtin")),
+            "preset_id": p.get("preset_id") or "",
+            "api_base": base,
+            "model": model,
+            "protocol": _normalize_img_protocol(p.get("protocol")),
+            "has_api_key": bool(key),
+            "api_key_masked": _mask_api_key(key),
+            "configured": bool(base and model and (key or _is_localhost_url(base))),
+            "recommended_models": list(preset.get("models") or []) if preset else [],
+            "note": (preset.get("note") if preset else "自定义云端生图 API 槽位"),
+        })
+    return out
+
+
+def get_image_api_config_public():
+    active = _find_image_profile(IMAGE_ACTIVE_PROFILE_ID)
+    return {
+        "ok": True,
+        "image_engine": IMAGE_ENGINE,
+        "image_active_profile_id": IMAGE_ACTIVE_PROFILE_ID,
+        "image_active_profile_name": (active.get("name") if active else "") or "云端生图",
+        "image_api_profiles": _get_public_image_profiles(),
+        "image_api_presets": IMAGE_API_PRESETS,
+        "image_bridge_url": f"http://127.0.0.1:{RUNTIME_BIND_PORT}/v1",
+    }
+
+
+def _persist_image_api_config():
+    cfg = dict(STUDIO_CONFIG)
+    cfg["image_engine"] = IMAGE_ENGINE
+    cfg["image_active_profile_id"] = IMAGE_ACTIVE_PROFILE_ID
+    cfg["image_api_profiles"] = IMAGE_API_PROFILES
+    _atomic_write_json(_studio_config_path(), cfg)
+    STUDIO_CONFIG.update({
+        "image_engine": IMAGE_ENGINE,
+        "image_active_profile_id": IMAGE_ACTIVE_PROFILE_ID,
+        "image_api_profiles": IMAGE_API_PROFILES,
+    })
+    _HEALTH_CACHE["ts"] = 0.0
+
+
+def update_image_api_config(payload):
+    global IMAGE_ENGINE, IMAGE_ACTIVE_PROFILE_ID, IMAGE_API_PROFILES
+    body = payload if isinstance(payload, dict) else {}
+    action = str(body.get("action") or "").strip().lower()
+
+    if body.get("image_engine") is not None:
+        eng = str(body.get("image_engine") or "").strip().lower()
+        if eng not in ("comfyui", "cloud_api"):
+            raise ValueError("image_engine 仅支持 comfyui 或 cloud_api")
+        IMAGE_ENGINE = eng
+
+    if action == "create_profile":
+        name = str(body.get("profile_name") or body.get("name") or "").strip() or f"自定义生图 #{sum(1 for x in IMAGE_API_PROFILES if not x.get('builtin')) + 1}"
+        pid = f"img_custom_{uuid.uuid4().hex[:8]}"
+        new_p = {
+            "id": pid,
+            "name": name[:40],
+            "builtin": False,
+            "preset_id": str(body.get("preset_id") or "").strip(),
+            "api_base": str(body.get("api_base") or "").strip().rstrip("/"),
+            "api_key": str(body.get("api_key") or "").strip(),
+            "model": str(body.get("model") or "").strip(),
+            "protocol": _normalize_img_protocol(body.get("protocol") or "openai_images"),
+        }
+        IMAGE_API_PROFILES.append(new_p)
+        IMAGE_ACTIVE_PROFILE_ID = pid
+    elif action == "delete_profile":
+        target_id = str(body.get("profile_id") or "").strip()
+        prof = _find_image_profile(target_id)
+        if not prof:
+            raise ValueError("未找到目标生图槽位")
+        if prof.get("builtin"):
+            raise ValueError("内置预设槽位不可删除")
+        IMAGE_API_PROFILES = [p for p in IMAGE_API_PROFILES if p.get("id") != target_id]
+        if IMAGE_ACTIVE_PROFILE_ID == target_id:
+            IMAGE_ACTIVE_PROFILE_ID = "modelscope" if _find_image_profile("modelscope") else (IMAGE_API_PROFILES[0]["id"] if IMAGE_API_PROFILES else "")
+    elif action == "switch_profile":
+        target_id = str(body.get("profile_id") or "").strip()
+        if not _find_image_profile(target_id):
+            raise ValueError("未找到目标生图槽位")
+        IMAGE_ACTIVE_PROFILE_ID = target_id
+    else:
+        target_id = str(body.get("profile_id") or IMAGE_ACTIVE_PROFILE_ID or "modelscope").strip()
+        prof = _find_image_profile(target_id)
+        if not prof:
+            raise ValueError("未找到目标生图槽位")
+        IMAGE_ACTIVE_PROFILE_ID = target_id
+        if body.get("profile_name") is not None or body.get("name") is not None:
+            nm = str(body.get("profile_name") if body.get("profile_name") is not None else body.get("name") or "").strip()
+            if nm and not prof.get("builtin"):
+                prof["name"] = nm[:40]
+        if "api_base" in body:
+            prof["api_base"] = str(body.get("api_base") or "").strip().rstrip("/")
+        if "api_key" in body and str(body.get("api_key") or "").strip():
+            prof["api_key"] = str(body.get("api_key") or "").strip()
+        if body.get("clear_key"):
+            prof["api_key"] = ""
+        if "model" in body:
+            prof["model"] = str(body.get("model") or "").strip()
+        if "protocol" in body:
+            prof["protocol"] = _normalize_img_protocol(body.get("protocol"))
+
+    _persist_image_api_config()
+    return get_image_api_config_public()
+
+
+def _normalize_image_api_base(base_url):
+    b = str(base_url or "").strip().rstrip("/")
+    if not b:
+        return ""
+    if not b.endswith("/v1") and ("modelscope.cn" in b.lower() or "siliconflow" in b.lower() or "openai.com" in b.lower()):
+        b = b + "/v1"
+    return b
+
+
+def _save_cloud_png_with_meta(img_bytes, positive, negative, seed, width, height, prefix="CloudImg"):
+    _require_imaging(need_numpy=False)
+    from PIL import PngImagePlugin
+    out_dir = _get_effective_output_dir()
+    os.makedirs(out_dir, exist_ok=True)
+    im = Image.open(io.BytesIO(img_bytes)).convert("RGBA")
+    pnginfo = PngImagePlugin.PngInfo()
+    meta_graph = {
+        "1": {"class_type": "CLIPTextEncode", "inputs": {"text": str(positive or "")}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": str(negative or "")}},
+        "3": {"class_type": "EmptyLatentImage", "inputs": {"width": int(width or im.width), "height": int(height or im.height)}},
+        "4": {"class_type": "KSampler", "inputs": {"positive": ["1", 0], "negative": ["2", 0], "seed": int(seed or 0)}},
+    }
+    pnginfo.add_text("prompt", json.dumps(meta_graph, ensure_ascii=False))
+    fname = f"{prefix}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}.png"
+    dst = os.path.join(out_dir, fname)
+    im.save(dst, format="PNG", pnginfo=pnginfo)
+    return fname, dst
+
+
+def _download_remote_bytes(url, timeout=60):
+    req = urllib.request.Request(url, headers={"User-Agent": f"AnimePromptStudio/{APP_VERSION}"})
+    if _is_localhost_url(url):
+        with _LOCAL_OPENER.open(req, timeout=timeout) as r:
+            return r.read()
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _call_cloud_image_generate(body):
+    t0 = time.time()
+    payload = body if isinstance(body, dict) else {}
+    pid = str(payload.get("profile_id") or IMAGE_ACTIVE_PROFILE_ID or "modelscope").strip()
+    prof = _find_image_profile(pid) or (IMAGE_API_PROFILES[0] if IMAGE_API_PROFILES else None)
+    if not prof:
+        raise RuntimeError("未找到可用的云端生图配置槽位")
+
+    base = _normalize_image_api_base(payload.get("api_base") or prof.get("api_base") or "")
+    key = str(payload.get("api_key") or prof.get("api_key") or "").strip()
+    model = str(payload.get("model") or prof.get("model") or "").strip()
+    proto = _normalize_img_protocol(payload.get("protocol") or prof.get("protocol"))
+    if not base or not model:
+        raise RuntimeError("请先在「☁️ 云端生图 API」填写 API 地址与模型名")
+    if not key and not _is_localhost_url(base):
+        raise RuntimeError("请先填写云端生图 API Key")
+
+    positive = str(payload.get("positive") or payload.get("prompt") or "").strip()
+    if not positive:
+        raise RuntimeError("请先填写正向提示词")
+    negative = str(payload.get("negative") or payload.get("negative_prompt") or "").strip()
+    w = max(512, min(2048, int(payload.get("width") or 832)))
+    h = max(512, min(2048, int(payload.get("height") or 1216)))
+    seed = int(payload.get("seed") or 0) or random.randint(1, 2**31 - 1)
+
+    headers = {"Content-Type": "application/json", "User-Agent": f"AnimePromptStudio/{APP_VERSION}"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    if proto == "modelscope_async":
+        headers["X-ModelScope-Async-Mode"] = "true"
+
+    opener = _LOCAL_OPENER if _is_localhost_url(base) else urllib.request.build_opener()
+    gen_url = f"{base}/images/generations"
+
+    def _post_json(req_body):
+        req = urllib.request.Request(gen_url, data=json.dumps(req_body, ensure_ascii=False).encode("utf-8"), headers=headers)
+        with opener.open(req, timeout=120) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    req_body = {"model": model, "prompt": positive, "size": f"{w}x{h}", "n": 1}
+    if negative:
+        req_body["negative_prompt"] = negative
+    try:
+        res_data = _post_json(req_body)
+    except urllib.error.HTTPError as e:
+        if e.code == 400 and "negative_prompt" in req_body:
+            req_body.pop("negative_prompt", None)
+            res_data = _post_json(req_body)
+        else:
+            eb = e.read().decode("utf-8", "ignore")[:300]
+            raise RuntimeError(f"云端生图请求失败 (HTTP {e.code})：{eb or e.reason}")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"无法连接云端生图接口 ({base})：{e.reason}")
+
+    img_bytes = None
+    # ModelScope async task_id polling
+    if proto == "modelscope_async" and isinstance(res_data, dict) and res_data.get("task_id") and not res_data.get("data") and not res_data.get("images"):
+        task_id = str(res_data["task_id"])
+        task_url = f"{base}/tasks/{urllib.parse.quote(task_id)}"
+        t_hdrs = {"User-Agent": f"AnimePromptStudio/{APP_VERSION}", "X-ModelScope-Task-Type": "image_generation"}
+        if key:
+            t_hdrs["Authorization"] = f"Bearer {key}"
+        deadline = time.time() + 120.0
+        while time.time() < deadline:
+            t_req = urllib.request.Request(task_url, headers=t_hdrs)
+            with opener.open(t_req, timeout=30) as tr:
+                td = json.loads(tr.read().decode("utf-8"))
+            st = str(td.get("task_status") or td.get("status") or "").upper()
+            if st in ("SUCCEED", "SUCCEEDED", "SUCCESS"):
+                outs = td.get("output_images") or td.get("images") or []
+                if outs:
+                    first = outs[0]
+                    if isinstance(first, dict):
+                        if first.get("b64_json"):
+                            img_bytes = base64.b64decode(first["b64_json"])
+                        elif first.get("url"):
+                            img_bytes = _download_remote_bytes(first["url"])
+                    elif isinstance(first, str):
+                        img_bytes = _download_remote_bytes(first)
+                break
+            if st in ("FAILED", "ERROR", "CANCELED", "CANCELLED"):
+                raise RuntimeError(f"魔搭异步任务失败 ({st})：{td.get('message') or td.get('error') or ''}")
+            time.sleep(1.0)
+        if img_bytes is None:
+            raise RuntimeError("魔搭异步生图超时（120s）或未返回图片地址")
+    else:
+        arr = res_data.get("data") or res_data.get("images") or []
+        if isinstance(arr, list) and arr:
+            first = arr[0]
+            if isinstance(first, dict):
+                if first.get("b64_json"):
+                    img_bytes = base64.b64decode(first["b64_json"])
+                elif first.get("url"):
+                    img_bytes = _download_remote_bytes(first["url"])
+            elif isinstance(first, str):
+                img_bytes = _download_remote_bytes(first)
+        elif res_data.get("output_images"):
+            first = res_data["output_images"][0]
+            img_bytes = _download_remote_bytes(first if isinstance(first, str) else first.get("url", ""))
+
+    if not img_bytes:
+        raise RuntimeError("云端生图接口未返回有效图片数据")
+
+    fname, _ = _save_cloud_png_with_meta(img_bytes, positive, negative, seed, w, h, prefix="CloudImg")
+    q = urllib.parse.urlencode({"filename": fname, "subfolder": "", "type": "output"})
+    return {
+        "ok": True,
+        "image": {"filename": fname, "subfolder": "", "type": "output", "url": f"/api/comfy/image?{q}"},
+        "model": model,
+        "profile_name": prof.get("name") or pid,
+        "seed": seed,
+        "width": w,
+        "height": h,
+        "elapsed": round(time.time() - t0, 2),
     }
 
 
@@ -5985,19 +7106,20 @@ STUDIO_SETUP_NODE_CATALOG = [
 
 
 def _setup_dest_dir(dest_kind):
+    data_base = COMFY_DATA_ROOT if (COMFY_DATA_ROOT and os.path.isdir(COMFY_DATA_ROOT)) else COMFY_ROOT
     if dest_kind == "checkpoints":
-        return os.path.join(COMFY_ROOT, "models", "checkpoints")
+        return os.path.join(data_base, "models", "checkpoints")
     if dest_kind == "upscalers":
-        return os.path.join(COMFY_ROOT, "models", "upscale_models")
+        return os.path.join(data_base, "models", "upscale_models")
     if dest_kind == "ultralytics":
-        return os.path.join(COMFY_ROOT, "models", "ultralytics", "bbox")
+        return os.path.join(data_base, "models", "ultralytics", "bbox")
     if dest_kind == "controlnet":
         return COMFY_CONTROLNET_DIR
     if dest_kind == "camie":
         return os.path.dirname(os.path.abspath(CAMIE_ONNX_PATH))
     if dest_kind == "custom_nodes":
-        return os.path.join(COMFY_ROOT, "custom_nodes")
-    return COMFY_ROOT
+        return os.path.join(data_base, "custom_nodes")
+    return data_base
 
 
 def _resolve_setup_file_path(item, fspec):
@@ -6016,23 +7138,31 @@ def _resolve_setup_file_path(item, fspec):
 def _is_comfy_root_valid(root_dir):
     if not root_dir or not os.path.isdir(root_dir):
         return False
-    return os.path.isfile(os.path.join(root_dir, "main.py")) or os.path.isdir(os.path.join(root_dir, "models", "checkpoints"))
+    return (
+        os.path.isfile(os.path.join(root_dir, "main.py"))
+        or os.path.isdir(os.path.join(root_dir, "models", "checkpoints"))
+        or os.path.isdir(os.path.join(root_dir, "models", "diffusion_models"))
+    )
 
 
-def _detect_comfy_python(root_dir):
-    if not root_dir:
+def _detect_comfy_python(root_dir, data_root=""):
+    if not root_dir and not data_root:
         return ""
-    parent = os.path.dirname(os.path.abspath(root_dir))
-    cands = [
-        os.path.join(parent, "python_embeded", "python.exe"),
-        os.path.join(parent, "venv", "Scripts", "python.exe"),
-        os.path.join(root_dir, "venv", "Scripts", "python.exe"),
-        os.path.join(root_dir, ".venv", "Scripts", "python.exe"),
-        os.path.join(parent, "venv", "bin", "python"),
-        os.path.join(parent, ".venv", "bin", "python"),
-        os.path.join(root_dir, "venv", "bin", "python"),
-        os.path.join(root_dir, ".venv", "bin", "python"),
-    ]
+    roots = [r for r in (data_root, root_dir) if r]
+    cands = []
+    for r in roots:
+        parent = os.path.dirname(os.path.abspath(r))
+        cands.extend([
+            os.path.join(r, ".venv", "Scripts", "python.exe"),
+            os.path.join(r, "venv", "Scripts", "python.exe"),
+            os.path.join(parent, "python_embeded", "python.exe"),
+            os.path.join(parent, "venv", "Scripts", "python.exe"),
+            os.path.join(parent, ".venv", "Scripts", "python.exe"),
+            os.path.join(r, "venv", "bin", "python"),
+            os.path.join(r, ".venv", "bin", "python"),
+            os.path.join(parent, "venv", "bin", "python"),
+            os.path.join(parent, ".venv", "bin", "python"),
+        ])
     for p in cands:
         if os.path.isfile(p):
             return os.path.abspath(p)
@@ -6041,23 +7171,28 @@ def _detect_comfy_python(root_dir):
 
 def _refresh_runtime_model_globals():
     global CHECKPOINT_NAME, CONTROLNET_UNION_NAME, ANIMA_UPSCALE_NAME
-    if not CHECKPOINT_NAME or not os.path.isfile(os.path.join(COMFY_ROOT, "models", "checkpoints", CHECKPOINT_NAME)):
+    ckpt_dirs = _get_comfy_model_dirs("checkpoints")
+    if not ckpt_dirs:
+        ckpt_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints"), os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
+    if not CHECKPOINT_NAME or not any(os.path.isfile(os.path.join(d, CHECKPOINT_NAME)) for d in ckpt_dirs):
         found_ck = _auto_find_model_file(
-            [os.path.join(COMFY_ROOT, "models", "checkpoints"), os.path.join(COMFY_ROOT, "models", "diffusion_models")],
+            ckpt_dirs,
             (".safetensors", ".ckpt"),
             preferred_keywords=("noobai", "illustrious", "animagine", "pony", "sdxl", "anima"),
         )
         if found_ck:
             CHECKPOINT_NAME = found_ck
+    cn_dirs = _get_comfy_model_dirs("controlnet") or [COMFY_CONTROLNET_DIR]
     found_cn = _auto_find_model_file(
-        [COMFY_CONTROLNET_DIR],
+        cn_dirs,
         (".safetensors", ".pth"),
         preferred_keywords=("controlnet-union", "union", "promax"),
     )
     if found_cn:
         CONTROLNET_UNION_NAME = found_cn
+    up_dirs = _get_comfy_model_dirs("upscale_models") or [os.path.join(COMFY_DATA_ROOT, "models", "upscale_models")]
     found_up = _auto_find_model_file(
-        [os.path.join(COMFY_ROOT, "models", "upscale_models")],
+        up_dirs,
         (".pth", ".safetensors", ".onnx"),
         preferred_keywords=("realesrgan_x4plus_anime", "realesrgan", "ultrasharp"),
     )
@@ -6067,8 +7202,9 @@ def _refresh_runtime_model_globals():
     _COMFY_CAPS_CACHE["ts"] = 0.0
 
 
-def scan_and_configure_comfy(custom_root=""):
-    global COMFY_ROOT, COMFY_INPUT_DIR, COMFY_OUTPUT_DIR, COMFY_CONTROLNET_DIR
+def scan_and_configure_comfy(custom_root="", custom_url=""):
+    global COMFY_ROOT, COMFY_DATA_ROOT, COMFY_INSTALL_TYPE, COMFY_INPUT_DIR, COMFY_OUTPUT_DIR, COMFY_CONTROLNET_DIR, COMFY_URL
+    dmeta = _discover_comfy_desktop_meta()
     cands = []
     if custom_root and str(custom_root).strip():
         cands.append(os.path.abspath(os.path.expanduser(str(custom_root).strip())))
@@ -6080,6 +7216,7 @@ def scan_and_configure_comfy(custom_root=""):
         os.path.expanduser("~/ComfyUI"),
         os.path.expanduser("~/Documents/ComfyUI"),
     ])
+    cands.extend(dmeta.get("candidates") or [])
     if sys.platform == "win32":
         for drv in ("D:", "C:", "E:"):
             cands.append(os.path.join(drv + "\\", "ComfyUI", "ComfyUI"))
@@ -6089,49 +7226,86 @@ def scan_and_configure_comfy(custom_root=""):
         cands.extend([
             os.path.expanduser("~/Documents/ComfyUI"),
             os.path.expanduser("~/Library/Application Support/ComfyUI"),
-            "/Applications/ComfyUI.app/Contents/Resources/ComfyUI",
-            os.path.expanduser("~/Applications/ComfyUI.app/Contents/Resources/ComfyUI"),
         ])
+
     found = ""
     for c in cands:
         if c and _is_comfy_root_valid(c):
             found = os.path.abspath(c)
             break
-    if not found:
+
+    url_in = str(custom_url or "").strip().rstrip("/")
+    probe_target = url_in or COMFY_URL
+    probed_url, probed_online, _ = _probe_comfy_url(probe_target, desktop_port=dmeta.get("port") or 8000)
+
+    if not found and not (url_in or probed_online):
         return {"ok": False, "error": "未能自动定位到本机 ComfyUI 目录，请填写 ComfyUI 路径或先安装 ComfyUI Desktop / 整合包。", "diagnostics": build_setup_diagnostics()}
 
-    COMFY_ROOT = found
-    COMFY_INPUT_DIR = os.path.join(COMFY_ROOT, "input")
-    COMFY_OUTPUT_DIR = os.path.join(COMFY_ROOT, "output")
-    COMFY_CONTROLNET_DIR = os.path.join(COMFY_ROOT, "models", "controlnet")
+    if found:
+        COMFY_ROOT = found
+    data_root = found or COMFY_ROOT
+    desktop_bp = dmeta.get("base_path") or ""
+    is_desktop = bool(
+        dmeta.get("found")
+        and (
+            (desktop_bp and os.path.isdir(desktop_bp))
+            or ("comfy-desktop" in (found or "").lower())
+            or ("comfyui-desktop" in (found or "").lower())
+            or ("@comfyorgcomfyui-electron" in (found or "").lower())
+        )
+    )
+    if desktop_bp and os.path.isdir(desktop_bp):
+        data_root = os.path.abspath(desktop_bp)
+    elif found and not os.path.isdir(os.path.join(found, "models")) and desktop_bp:
+        data_root = desktop_bp
+
+    COMFY_DATA_ROOT = data_root
+    COMFY_INSTALL_TYPE = "desktop" if is_desktop else "standard"
+    COMFY_INPUT_DIR = os.path.join(COMFY_DATA_ROOT, "input")
+    COMFY_OUTPUT_DIR = os.path.join(COMFY_DATA_ROOT, "output")
+    COMFY_CONTROLNET_DIR = os.path.join(COMFY_DATA_ROOT, "models", "controlnet")
+    if url_in:
+        COMFY_URL = url_in
+    elif probed_online:
+        COMFY_URL = probed_url
+
     _refresh_runtime_model_globals()
 
     cfg_path = _studio_config_path()
     cfg = dict(STUDIO_CONFIG)
     cfg["comfy_root"] = COMFY_ROOT
+    cfg["comfy_url"] = COMFY_URL
+    cfg["comfy_install_type"] = COMFY_INSTALL_TYPE
+    if os.path.abspath(COMFY_DATA_ROOT) != os.path.abspath(COMFY_ROOT):
+        cfg["comfy_data_root"] = COMFY_DATA_ROOT
+    else:
+        cfg.pop("comfy_data_root", None)
     if CHECKPOINT_NAME and not cfg.get("checkpoint_name") or cfg.get("checkpoint_name") == "auto":
         cfg["checkpoint_name"] = "auto"
     _atomic_write_json(cfg_path, cfg)
-    STUDIO_CONFIG["comfy_root"] = COMFY_ROOT
-    return {"ok": True, "comfy_root": COMFY_ROOT, "diagnostics": build_setup_diagnostics()}
+    STUDIO_CONFIG.update(cfg)
+    return {"ok": True, "comfy_root": COMFY_ROOT, "comfy_data_root": COMFY_DATA_ROOT, "comfy_url": COMFY_URL, "diagnostics": build_setup_diagnostics()}
 
 
 def build_setup_diagnostics():
-    """Zero-foundation environment diagnostics covering ComfyUI, checkpoints, optional models, custom nodes, and Ollama."""
-    comfy_root_valid = _is_comfy_root_valid(COMFY_ROOT)
-    comfy_online = False
-    try:
-        with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=1.5) as r:
-            comfy_online = (r.status == 200)
-    except Exception:
-        comfy_online = False
+    """Zero-foundation environment diagnostics covering ComfyUI Desktop/portable, checkpoints, models, custom nodes, and AI/Cloud engines."""
+    global COMFY_URL
+    dmeta = _discover_comfy_desktop_meta()
+    comfy_root_valid = _is_comfy_root_valid(COMFY_ROOT) or _is_comfy_root_valid(COMFY_DATA_ROOT)
+    probed_url, comfy_online, comfy_port = _probe_comfy_url(COMFY_URL, desktop_port=dmeta.get("port") or 8000)
+    if comfy_online and probed_url and probed_url != COMFY_URL:
+        COMFY_URL = probed_url
 
-    ck_dirs = [os.path.join(COMFY_ROOT, "models", "checkpoints"), os.path.join(COMFY_ROOT, "models", "diffusion_models")]
+    ck_dirs = _get_comfy_model_dirs("checkpoints")
+    if not ck_dirs:
+        ck_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints"), os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
     ck_list = []
+    ck_seen = set()
     for d in ck_dirs:
         if os.path.isdir(d):
             for fn in sorted(os.listdir(d)):
-                if fn.lower().endswith((".safetensors", ".ckpt")):
+                if fn.lower().endswith((".safetensors", ".ckpt")) and fn not in ck_seen:
+                    ck_seen.add(fn)
                     ck_list.append(fn)
     has_any_ckpt = len(ck_list) > 0
 
@@ -6187,9 +7361,9 @@ def build_setup_diagnostics():
                 except Exception:
                     pass
 
-    custom_nodes_dir = os.path.join(COMFY_ROOT, "custom_nodes")
+    custom_nodes_dir = os.path.join(COMFY_DATA_ROOT if os.path.isdir(os.path.join(COMFY_DATA_ROOT, "custom_nodes")) else COMFY_ROOT, "custom_nodes")
     git_available = bool(shutil.which("git"))
-    comfy_py = _detect_comfy_python(COMFY_ROOT)
+    comfy_py = _detect_comfy_python(COMFY_ROOT, COMFY_DATA_ROOT)
     nodes_out = []
     missing_nodes = 0
     for nspec in STUDIO_SETUP_NODE_CATALOG:
@@ -6212,6 +7386,7 @@ def build_setup_diagnostics():
     ollama_models = get_available_models()
     ollama_online = bool(ollama_models) or _check_ollama_alive()
     ai_meta = _get_ai_status_summary(ollama_models)
+    img_cfg = get_image_api_config_public()
     missing_required = (0 if comfy_root_valid else 1) + (0 if has_any_ckpt else 1)
     return {
         "ok": True,
@@ -6220,10 +7395,21 @@ def build_setup_diagnostics():
         "numpy_installed": np is not None,
         "is_mps": _comfy_uses_mps(),
         "comfy_root": COMFY_ROOT,
+        "comfy_data_root": COMFY_DATA_ROOT,
+        "comfy_install_type": COMFY_INSTALL_TYPE,
         "comfy_root_valid": comfy_root_valid,
         "comfy_url": COMFY_URL,
+        "comfy_port": comfy_port,
         "comfy_online": comfy_online,
         "comfy_python": comfy_py,
+        "desktop_detected": bool(dmeta.get("found")),
+        "extra_model_dirs_count": sum(len(_get_comfy_model_dirs(k)) for k in ("checkpoints", "loras", "controlnet", "upscale_models")),
+        "image_bridge_url": f"http://127.0.0.1:{RUNTIME_BIND_PORT}/v1",
+        "image_engine": img_cfg["image_engine"],
+        "image_active_profile_id": img_cfg["image_active_profile_id"],
+        "image_active_profile_name": img_cfg["image_active_profile_name"],
+        "image_api_profiles": img_cfg["image_api_profiles"],
+        "image_api_presets": img_cfg["image_api_presets"],
         "git_available": git_available,
         "checkpoints": ck_list[:30],
         "checkpoints_count": len(ck_list),
@@ -6873,6 +8059,468 @@ def _is_png_file_nsfw(filepath, mtime):
 
 _HEALTH_CACHE = {"ts": 0.0, "data": None}
 _HEALTH_LOCK = threading.Lock()
+_TUN_FAKE_NET = ipaddress.ip_network("198.18.0.0/15")
+_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+
+# ISO/IEC 18004 Error Correction Level M tables for Versions 1..10:
+# ver -> (total_cw, ec_per_block, g1_blocks, g1_data_cw, g2_blocks, g2_data_cw, align_coords)
+_QR_V_M_SPEC = {
+    1:  (26,  10, 1, 16, 0,  0, []),
+    2:  (44,  16, 1, 28, 0,  0, [6, 18]),
+    3:  (70,  26, 1, 44, 0,  0, [6, 22]),
+    4:  (100, 18, 2, 32, 0,  0, [6, 26]),
+    5:  (134, 24, 2, 43, 0,  0, [6, 30]),
+    6:  (172, 16, 4, 27, 0,  0, [6, 34]),
+    7:  (196, 18, 4, 31, 0,  0, [6, 22, 38]),
+    8:  (242, 22, 2, 38, 2, 39, [6, 24, 42]),
+    9:  (292, 22, 3, 36, 2, 37, [6, 26, 46]),
+    10: (346, 26, 4, 43, 1, 44, [6, 28, 50]),
+}
+
+_QR_GF_EXP = [0] * 512
+_QR_GF_LOG = [0] * 256
+_qr_v = 1
+for _qr_i in range(255):
+    _QR_GF_EXP[_qr_i] = _qr_v
+    _QR_GF_LOG[_qr_v] = _qr_i
+    _qr_v <<= 1
+    if _qr_v & 0x100:
+        _qr_v ^= 0x11D
+for _qr_i in range(255, 512):
+    _QR_GF_EXP[_qr_i] = _QR_GF_EXP[_qr_i - 255]
+
+
+def _qr_gf_mul(a: int, b: int) -> int:
+    if a == 0 or b == 0:
+        return 0
+    return _QR_GF_EXP[_QR_GF_LOG[a] + _QR_GF_LOG[b]]
+
+
+def _qr_rs_gen_poly(degree: int) -> list:
+    poly = [1]
+    for i in range(degree):
+        root = _QR_GF_EXP[i]
+        nxt = [0] * (len(poly) + 1)
+        for j, coef in enumerate(poly):
+            nxt[j] ^= coef
+            nxt[j + 1] ^= _qr_gf_mul(coef, root)
+        poly = nxt
+    return poly
+
+
+def _qr_rs_remainder(data: list, degree: int) -> list:
+    gen = _qr_rs_gen_poly(degree)
+    res = list(data) + [0] * degree
+    for i in range(len(data)):
+        coef = res[i]
+        if coef != 0:
+            for j in range(1, len(gen)):
+                res[i + j] ^= _qr_gf_mul(gen[j], coef)
+    return res[len(data):]
+
+
+def _qr_bch_format(mask_id: int) -> int:
+    # ECC Level M indicator bits = 00
+    data = (0b00 << 3) | (mask_id & 0x07)
+    d = data << 10
+    gen = 0x537
+    for i in range(4, -1, -1):
+        if d & (1 << (i + 10)):
+            d ^= gen << i
+    return ((data << 10) | d) ^ 0x5412
+
+
+def _qr_bch_version(ver: int) -> int:
+    d = ver << 12
+    gen = 0x1F25
+    for i in range(5, -1, -1):
+        if d & (1 << (i + 12)):
+            d ^= gen << i
+    return (ver << 12) | d
+
+
+def _qr_encode_matrix(text: str) -> list:
+    """Pure-Python ISO/IEC 18004 QR matrix encoder (Byte mode, ECC M, Versions 1..10)."""
+    payload = (text or "").encode("utf-8")
+    ver = 0
+    for cand_v, spec in _QR_V_M_SPEC.items():
+        data_cw_total = spec[2] * spec[3] + spec[4] * spec[5]
+        cnt_bits = 8 if cand_v <= 9 else 16
+        # Mode (4) + count (cnt_bits) + 8*len(payload) + up to 4 terminator bits <= data_cw_total*8
+        if 4 + cnt_bits + len(payload) * 8 <= data_cw_total * 8:
+            ver = cand_v
+            break
+    if ver == 0:
+        raise ValueError("QR text exceeds max supported length (213 UTF-8 bytes)")
+
+    total_cw, ec_len, g1_b, g1_d, g2_b, g2_d, align_coords = _QR_V_M_SPEC[ver]
+    data_cw_total = g1_b * g1_d + g2_b * g2_d
+    cnt_bits = 8 if ver <= 9 else 16
+
+    bits = []
+    def _push_bits(val: int, width: int):
+        for shift in range(width - 1, -1, -1):
+            bits.append((val >> shift) & 1)
+
+    _push_bits(0b0100, 4)
+    _push_bits(len(payload), cnt_bits)
+    for b in payload:
+        _push_bits(b, 8)
+    cap_bits = data_cw_total * 8
+    term_len = min(4, cap_bits - len(bits))
+    if term_len > 0:
+        _push_bits(0, term_len)
+    while len(bits) % 8 != 0:
+        bits.append(0)
+
+    data_cw = []
+    for i in range(0, len(bits), 8):
+        byte_val = 0
+        for b in bits[i:i + 8]:
+            byte_val = (byte_val << 1) | b
+        data_cw.append(byte_val)
+
+    pad_bytes = (0xEC, 0x11)
+    pad_idx = 0
+    while len(data_cw) < data_cw_total:
+        data_cw.append(pad_bytes[pad_idx & 1])
+        pad_idx += 1
+
+    blocks_data = []
+    blocks_ec = []
+    pos = 0
+    for count, dlen in ((g1_b, g1_d), (g2_b, g2_d)):
+        for _ in range(count):
+            blk = data_cw[pos:pos + dlen]
+            pos += dlen
+            blocks_data.append(blk)
+            blocks_ec.append(_qr_rs_remainder(blk, ec_len))
+
+    interleaved = []
+    max_d = max(g1_d, g2_d)
+    for i in range(max_d):
+        for blk in blocks_data:
+            if i < len(blk):
+                interleaved.append(blk[i])
+    for i in range(ec_len):
+        for ec in blocks_ec:
+            interleaved.append(ec[i])
+
+    all_bits = []
+    for cw in interleaved:
+        for shift in range(7, -1, -1):
+            all_bits.append((cw >> shift) & 1)
+
+    n = 17 + 4 * ver
+    grid = [[0] * n for _ in range(n)]
+    func = [[False] * n for _ in range(n)]
+
+    def _set_func(r: int, c: int, val: int):
+        grid[r][c] = 1 if val else 0
+        func[r][c] = True
+
+    def _draw_finder(top_r: int, left_c: int):
+        for dr in range(-1, 8):
+            for dc in range(-1, 8):
+                rr, cc = top_r + dr, left_c + dc
+                if not (0 <= rr < n and 0 <= cc < n):
+                    continue
+                if dr in (-1, 7) or dc in (-1, 7):
+                    _set_func(rr, cc, 0)
+                elif dr in (0, 6) or dc in (0, 6) or (2 <= dr <= 4 and 2 <= dc <= 4):
+                    _set_func(rr, cc, 1)
+                else:
+                    _set_func(rr, cc, 0)
+
+    _draw_finder(0, 0)
+    _draw_finder(0, n - 7)
+    _draw_finder(n - 7, 0)
+
+    for i in range(8, n - 8):
+        bit = 1 if (i % 2 == 0) else 0
+        if not func[6][i]:
+            _set_func(6, i, bit)
+        if not func[i][6]:
+            _set_func(i, 6, bit)
+
+    # Alignment patterns
+    for ar in align_coords:
+        for ac in align_coords:
+            if (ar <= 8 and ac <= 8) or (ar <= 8 and ac >= n - 9) or (ar >= n - 9 and ac <= 8):
+                continue
+            for dr in range(-2, 3):
+                for dc in range(-2, 3):
+                    val = 1 if (abs(dr) == 2 or abs(dc) == 2 or (dr == 0 and dc == 0)) else 0
+                    _set_func(ar + dr, ac + dc, val)
+
+    # Reserve format info cells & dark module
+    for k in range(9):
+        if k != 6:
+            _set_func(8, k, 0)
+            _set_func(k, 8, 0)
+    for k in range(n - 7, n):
+        _set_func(k, 8, 0)
+    for k in range(n - 8, n):
+        _set_func(8, k, 0)
+    _set_func(4 * ver + 9, 8, 1)
+
+    if ver >= 7:
+        ver_bits = _qr_bch_version(ver)
+        for i in range(18):
+            bit = (ver_bits >> i) & 1
+            r = i // 3
+            c = n - 11 + (i % 3)
+            _set_func(r, c, bit)
+            _set_func(c, r, bit)
+
+    # Zig-zag data placement
+    bit_idx = 0
+    col = n - 1
+    going_up = True
+    while col > 0:
+        if col == 6:
+            col -= 1
+        rows = range(n - 1, -1, -1) if going_up else range(n)
+        for row in rows:
+            for dc in (0, -1):
+                cc = col + dc
+                if not func[row][cc]:
+                    val = all_bits[bit_idx] if bit_idx < len(all_bits) else 0
+                    grid[row][cc] = val
+                    bit_idx += 1
+        going_up = not going_up
+        col -= 2
+
+    def _mask_cond(mask_id: int, r: int, c: int) -> bool:
+        if mask_id == 0:
+            return (r + c) % 2 == 0
+        if mask_id == 1:
+            return r % 2 == 0
+        if mask_id == 2:
+            return c % 3 == 0
+        if mask_id == 3:
+            return (r + c) % 3 == 0
+        if mask_id == 4:
+            return ((r // 2) + (c // 3)) % 2 == 0
+        if mask_id == 5:
+            return ((r * c) % 2 + (r * c) % 3) == 0
+        if mask_id == 6:
+            return (((r * c) % 2 + (r * c) % 3) % 2) == 0
+        return (((r + c) % 2 + (r * c) % 3) % 2) == 0
+
+    def _apply_format(mat: list, mask_id: int):
+        fmt = _qr_bch_format(mask_id)
+        for i in range(6):
+            mat[8][i] = (fmt >> (14 - i)) & 1
+        mat[8][7] = (fmt >> 8) & 1
+        mat[8][8] = (fmt >> 7) & 1
+        mat[7][8] = (fmt >> 6) & 1
+        for i in range(6):
+            mat[5 - i][8] = (fmt >> (5 - i)) & 1
+        for i in range(7):
+            mat[n - 1 - i][8] = (fmt >> (14 - i)) & 1
+        for i in range(8):
+            mat[8][n - 8 + i] = (fmt >> (7 - i)) & 1
+        mat[4 * ver + 9][8] = 1
+
+    def _penalty(mat: list) -> int:
+        score = 0
+        # Rule 1: 5+ consecutive same color in row/col
+        for line in mat:
+            run = 1
+            for j in range(1, n):
+                if line[j] == line[j - 1]:
+                    run += 1
+                else:
+                    if run >= 5:
+                        score += 3 + (run - 5)
+                    run = 1
+            if run >= 5:
+                score += 3 + (run - 5)
+        for c in range(n):
+            run = 1
+            for r in range(1, n):
+                if mat[r][c] == mat[r - 1][c]:
+                    run += 1
+                else:
+                    if run >= 5:
+                        score += 3 + (run - 5)
+                    run = 1
+            if run >= 5:
+                score += 3 + (run - 5)
+        # Rule 2: 2x2 blocks
+        for r in range(n - 1):
+            for c in range(n - 1):
+                v0 = mat[r][c]
+                if mat[r][c + 1] == v0 and mat[r + 1][c] == v0 and mat[r + 1][c + 1] == v0:
+                    score += 3
+        # Rule 3: finder-like patterns
+        p1 = (1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0)
+        p2 = (0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1)
+        for r in range(n):
+            row_vals = tuple(mat[r])
+            for c in range(n - 10):
+                seg = row_vals[c:c + 11]
+                if seg == p1 or seg == p2:
+                    score += 40
+        for c in range(n):
+            col_vals = tuple(mat[r][c] for r in range(n))
+            for r in range(n - 10):
+                seg = col_vals[r:r + 11]
+                if seg == p1 or seg == p2:
+                    score += 40
+        # Rule 4: dark ratio balance
+        dark = sum(sum(row) for row in mat)
+        pct = (dark * 100) / (n * n)
+        k_prev = int(pct // 5) * 5
+        k_next = k_prev + 5
+        score += min(abs(k_prev - 50) // 5, abs(k_next - 50) // 5) * 10
+        return score
+
+    best_mat = None
+    best_score = None
+    for mid in range(8):
+        cand = [
+            [grid[r][c] if func[r][c] else (grid[r][c] ^ (1 if _mask_cond(mid, r, c) else 0)) for c in range(n)]
+            for r in range(n)
+        ]
+        _apply_format(cand, mid)
+        sc = _penalty(cand)
+        if best_score is None or sc < best_score:
+            best_score = sc
+            best_mat = cand
+    return best_mat
+
+
+def _qr_render_svg(text: str, quiet: int = 4) -> str:
+    mat = _qr_encode_matrix(text)
+    n = len(mat)
+    size = n + quiet * 2
+    parts = []
+    for r, row in enumerate(mat):
+        y = r + quiet
+        c = 0
+        while c < n:
+            if row[c]:
+                start = c
+                while c < n and row[c]:
+                    c += 1
+                w = c - start
+                parts.append(f"M{start + quiet},{y}h{w}v1h-{w}z")
+            else:
+                c += 1
+    d_attr = "".join(parts)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" '
+        f'width="240" height="240" shape-rendering="crispEdges">'
+        f'<rect width="{size}" height="{size}" fill="#ffffff"/>'
+        f'<path fill="#0b0f17" d="{d_attr}"/>'
+        f'</svg>'
+    )
+
+
+def _detect_lan_ips(port: int) -> dict:
+    """Detect usable LAN/VPN IPv4 addresses while ignoring FakeIP/TUN benchmark IPs (198.18.0.0/15)."""
+    candidates = []
+    seen = set()
+    preferred_lan_ip = ""
+
+    def _add_candidate(ip_str: str):
+        s = str(ip_str or "").strip()
+        if not s or s in seen:
+            return
+        try:
+            addr = ipaddress.IPv4Address(s)
+        except Exception:
+            return
+        if addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_multicast:
+            return
+        if addr in _TUN_FAKE_NET:
+            return
+        seen.add(s)
+        candidates.append(addr)
+
+    for probe_host, probe_port, is_lan_probe in (
+        ("192.168.1.1", 80, True),
+        ("10.255.255.255", 1, True),
+        ("172.16.0.1", 80, True),
+        ("8.8.8.8", 80, False),
+    ):
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.settimeout(0.3)
+            sock.connect((probe_host, probe_port))
+            local_ip = sock.getsockname()[0]
+            _add_candidate(local_ip)
+            if is_lan_probe and not preferred_lan_ip:
+                addr = ipaddress.IPv4Address(local_ip)
+                if addr.is_private and not addr.is_loopback and not addr.is_link_local and addr not in _TUN_FAKE_NET:
+                    preferred_lan_ip = local_ip
+        except Exception:
+            pass
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+
+    try:
+        hostname = socket.gethostname()
+    except Exception:
+        hostname = "localhost"
+
+    try:
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
+            if info and info[4]:
+                _add_candidate(info[4][0])
+    except Exception:
+        pass
+    try:
+        _, _, host_ips = socket.gethostbyname_ex(hostname)
+        for hip in host_ips:
+            _add_candidate(hip)
+    except Exception:
+        pass
+
+    ranked = []
+    for addr in candidates:
+        ip_s = str(addr)
+        if preferred_lan_ip and ip_s == preferred_lan_ip:
+            prio, kind, label = 0, "lan", "局域网 Wi-Fi/以太网"
+        elif ip_s.startswith("192.168."):
+            prio, kind, label = 1, "lan", "局域网 Wi-Fi/以太网"
+        elif addr.is_private and addr not in _TAILSCALE_NET:
+            prio, kind, label = 2, "lan", "局域网"
+        elif addr in _TAILSCALE_NET:
+            prio, kind, label = 3, "vpn", "Tailscale / 虚拟内网"
+        else:
+            prio, kind, label = 4, "other", "其他网口"
+        ranked.append((prio, ip_s, {
+            "ip": ip_s,
+            "kind": kind,
+            "label": label,
+            "url": f"http://{ip_s}:{port}/mobile.html",
+        }))
+
+    ranked.sort(key=lambda x: (x[0], x[1]))
+    ips = [item[2] for item in ranked]
+    primary = ips[0] if ips else None
+    bind_host = RUNTIME_BIND_HOST or "127.0.0.1"
+    lan_enabled = bind_host in ("0.0.0.0", "::", "") or (
+        not bind_host.startswith("127.") and bind_host.lower() != "localhost"
+    )
+    return {
+        "bind_host": bind_host,
+        "port": int(port),
+        "lan_enabled": bool(lan_enabled),
+        "hostname": hostname,
+        "ips": ips,
+        "primary_ip": primary["ip"] if primary else "",
+        "primary_url": primary["url"] if primary else f"http://127.0.0.1:{port}/mobile.html",
+        "local_url": f"http://127.0.0.1:{port}/mobile.html",
+    }
 
 
 class StudioHTTPServer(ThreadingHTTPServer):
@@ -6885,14 +8533,26 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-    def _send_json(self, status, obj):
+    def _send_json(self, status, obj, cors=False):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(int(status))
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
 
     def do_GET(self):
         try:
@@ -7184,8 +8844,9 @@ class Handler(BaseHTTPRequestHandler):
                     data = r.read()
                     ctype = r.headers.get("Content-Type", "image/png")
             except Exception:
-                if fname and os.path.isdir(COMFY_OUTPUT_DIR):
-                    for root_d, _, fnames in os.walk(COMFY_OUTPUT_DIR):
+                eff_out = _get_effective_output_dir()
+                if fname and os.path.isdir(eff_out):
+                    for root_d, _, fnames in os.walk(eff_out):
                         if fname in fnames:
                             with open(os.path.join(root_d, fname), "rb") as f:
                                 data = f.read()
@@ -7299,6 +8960,43 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/ai/config":
             self._send_json(200, get_ai_config_public())
             return
+        if self.path == "/api/image_api/config":
+            self._send_json(200, get_image_api_config_public())
+            return
+        if req_path == "/v1/models":
+            m_data = [
+                {"id": "xingying-draft", "object": "model", "owned_by": "xingying-local"},
+                {"id": "xingying-high", "object": "model", "owned_by": "xingying-local"},
+                {"id": "xingying-2k", "object": "model", "owned_by": "xingying-local"},
+            ]
+            seen_m = {x["id"] for x in m_data}
+            for ck in _get_available_checkpoints()[:20]:
+                if ck not in seen_m:
+                    seen_m.add(ck)
+                    m_data.append({"id": ck, "object": "model", "owned_by": "comfyui-local"})
+            self._send_json(200, {"object": "list", "data": m_data}, cors=True)
+            return
+        if req_path == "/api/lan_info":
+            self._send_json(200, _detect_lan_ips(RUNTIME_BIND_PORT))
+            return
+        if req_path == "/api/qr.svg":
+            qs = urllib.parse.parse_qs(req_query)
+            qr_text = (qs.get("text") or [""])[0]
+            if not qr_text or len(qr_text.encode("utf-8")) > 512:
+                self._send_json(400, {"error": "text 参数缺失或过长"})
+                return
+            try:
+                svg_bytes = _qr_render_svg(qr_text).encode("utf-8")
+            except Exception as e:
+                self._send_json(400, {"error": f"生成二维码失败: {e}"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(svg_bytes)))
+            self.end_headers()
+            self.wfile.write(svg_bytes)
+            return
         if self.path == "/api/models/catalog":
             ollama_models = get_available_models()
             out = {
@@ -7318,7 +9016,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps(out, ensure_ascii=False).encode("utf-8"))
             return
         if self.path == "/api/loras":
-            self._send_json(200, {"ok": True, "loras": list_local_loras(), "lora_dir": os.path.join(COMFY_ROOT, "models", "loras")})
+            lora_dirs = _get_comfy_model_dirs("loras")
+            self._send_json(200, {"ok": True, "loras": list_local_loras(), "lora_dir": lora_dirs[0] if lora_dirs else os.path.join(COMFY_DATA_ROOT, "models", "loras")})
             return
         if self.path == "/api/schema":
             self._send_json(200, build_studio_api_schema())
@@ -7363,6 +9062,7 @@ class Handler(BaseHTTPRequestHandler):
                 out = {
                     "comfy": comfy_ok,
                     "comfy_url": COMFY_URL,
+                    "comfy_install_type": COMFY_INSTALL_TYPE,
                     "gpu_name": gpu_name,
                     "platform": sys.platform,
                     "is_mps": _comfy_uses_mps(),
@@ -7370,6 +9070,12 @@ class Handler(BaseHTTPRequestHandler):
                     "ollama_models": ollama_models,
                     "ai_presets": AI_API_PRESETS,
                     **ai_meta,
+                    "image_engine": IMAGE_ENGINE,
+                    "image_active_profile_id": IMAGE_ACTIVE_PROFILE_ID,
+                    "image_active_profile_name": (_find_image_profile(IMAGE_ACTIVE_PROFILE_ID) or {}).get("name") or "云端生图",
+                    "image_api_profiles": _get_public_image_profiles(),
+                    "image_api_presets": IMAGE_API_PRESETS,
+                    "image_bridge_url": f"http://127.0.0.1:{RUNTIME_BIND_PORT}/v1",
                     "checkpoints": ckpts,
                     "default_checkpoint": CHECKPOINT_NAME,
                     "controlnet": cn_ok,
@@ -7391,7 +9097,7 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             fname = os.path.basename((qs.get("filename") or [""])[0])
             sub = (qs.get("subfolder") or [""])[0].strip("/\\")
-            out_dir = COMFY_OUTPUT_DIR
+            out_dir = _get_effective_output_dir()
             target = _safe_subpath(out_dir, sub, fname) if fname else ""
             if fname and (not target or not os.path.isfile(target)) and os.path.isdir(out_dir):
                 for root_d, _, fnames in os.walk(out_dir):
@@ -7414,7 +9120,7 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             limit = min(300, max(1, int((qs.get("limit") or ["120"])[0])))
             sfw_only = str((qs.get("sfw") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
-            out_dir = COMFY_OUTPUT_DIR
+            out_dir = _get_effective_output_dir()
             found = []
             all_folders = set()
             if os.path.isdir(out_dir):
@@ -7502,6 +9208,8 @@ class Handler(BaseHTTPRequestHandler):
                 ".css": "text/css; charset=utf-8",
                 ".js": "application/javascript; charset=utf-8",
                 ".json": "application/json; charset=utf-8",
+                ".webmanifest": "application/manifest+json; charset=utf-8",
+                ".ico": "image/x-icon",
                 ".png": "image/png",
                 ".jpg": "image/jpeg",
                 ".jpeg": "image/jpeg",
@@ -8012,7 +9720,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/models/download_camie":
                 out = _start_setup_download(["camie_v2"], use_mirror=bool(body.get("mirror", True)))
             elif self.path == "/api/setup/scan_comfy":
-                out = scan_and_configure_comfy(body.get("custom_root", ""))
+                out = scan_and_configure_comfy(body.get("custom_root", ""), body.get("custom_url", ""))
             elif self.path == "/api/setup/download":
                 ids = body.get("item_ids") if body.get("item_ids") is not None else body.get("item_id")
                 out = _start_setup_download(ids, use_mirror=bool(body.get("mirror", True)))
@@ -8022,18 +9730,34 @@ class Handler(BaseHTTPRequestHandler):
                 out = _start_node_install(body.get("node_id", ""))
             elif self.path == "/api/ai/config":
                 out = update_ai_config(body)
+            elif self.path == "/api/ai/models":
+                out = fetch_ai_api_models(body)
             elif self.path == "/api/ai/test":
                 out = test_ai_api_connection(body)
+            elif self.path == "/api/image_api/config":
+                out = update_image_api_config(body)
+            elif self.path == "/api/cloud_image/generate":
+                out = _call_cloud_image_generate(body)
+            elif self.path.partition("?")[0] == "/v1/images/generations":
+                try:
+                    v1_out = _handle_openai_images_generation(body, req_host=str(self.headers.get("Host") or ""))
+                    self._send_json(200, v1_out, cors=True)
+                except ValueError as ve:
+                    self._send_json(400, {"error": {"message": str(ve), "type": "invalid_request_error"}}, cors=True)
+                except Exception as ee:
+                    self._send_json(502, {"error": {"message": str(ee), "type": "api_error"}}, cors=True)
+                return
             elif self.path == "/api/models/open_dir":
                 kind = str(body.get("kind") or "controlnet").strip().lower()
+                data_base = COMFY_DATA_ROOT if os.path.isdir(COMFY_DATA_ROOT) else COMFY_ROOT
                 dir_map = {
                     "controlnet": COMFY_CONTROLNET_DIR,
-                    "checkpoints": os.path.join(COMFY_ROOT, "models", "checkpoints"),
-                    "upscalers": os.path.join(COMFY_ROOT, "models", "upscale_models"),
-                    "ultralytics": os.path.join(COMFY_ROOT, "models", "ultralytics", "bbox"),
-                    "custom_nodes": os.path.join(COMFY_ROOT, "custom_nodes"),
-                    "comfy_root": COMFY_ROOT,
-                    "loras": os.path.join(COMFY_ROOT, "models", "loras"),
+                    "checkpoints": os.path.join(data_base, "models", "checkpoints"),
+                    "upscalers": os.path.join(data_base, "models", "upscale_models"),
+                    "ultralytics": os.path.join(data_base, "models", "ultralytics", "bbox"),
+                    "custom_nodes": os.path.join(data_base, "custom_nodes"),
+                    "comfy_root": data_base,
+                    "loras": os.path.join(data_base, "models", "loras"),
                     "camie": os.path.dirname(os.path.abspath(CAMIE_ONNX_PATH)),
                 }
                 tdir = os.path.abspath(dir_map.get(kind, COMFY_CONTROLNET_DIR))
@@ -8181,7 +9905,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/gallery/prepare_share":
                 out = _gallery_prepare_share(body)
             elif self.path == "/api/open_output":
-                out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+                out_dir = _get_effective_output_dir()
                 os.makedirs(out_dir, exist_ok=True)
                 ci = body.get("comfy_image") or {}
                 fname = os.path.basename(ci.get("filename", ""))
@@ -8226,7 +9950,7 @@ def _resolve_comfy_output_file(filename, subfolder=""):
     if not fname:
         return ""
     sub = str(subfolder or "").strip("/\\")
-    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    out_dir = _get_effective_output_dir()
     cand = _safe_subpath(out_dir, sub, fname)
     if cand and os.path.isfile(cand):
         return cand
@@ -8358,7 +10082,7 @@ def load_community_showcase(force_refresh: bool = False) -> dict:
 
 def _gallery_prepare_share(body: dict) -> dict:
     """Prepare an SFW-verified lightweight preview image + prefilled GitHub Showcase submission URL."""
-    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    out_dir = _get_effective_output_dir()
     fp, fname, sub, err = _resolve_gallery_managed_png(body, out_dir)
     if err:
         return {"ok": False, "error": err}
@@ -8645,7 +10369,7 @@ def _resolve_gallery_managed_png(item: dict, out_dir: str):
 def _gallery_delete_items(items) -> dict:
     if not isinstance(items, list) or not items:
         return {"ok": False, "error": "请先选择至少 1 张图片"}
-    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    out_dir = _get_effective_output_dir()
     deleted = []
     failed = []
     seen = set()
@@ -8676,7 +10400,7 @@ def _gallery_delete_items(items) -> dict:
 def _gallery_move_items(items, target_subfolder: str) -> dict:
     if not isinstance(items, list) or not items:
         return {"ok": False, "error": "请先选择至少 1 张图片"}
-    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    out_dir = _get_effective_output_dir()
     os.makedirs(out_dir, exist_ok=True)
     target_sub = _sanitize_gallery_subfolder(target_subfolder)
     target_dir = _safe_subpath(out_dir, target_sub) if target_sub else out_dir
@@ -9066,6 +10790,110 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
     return {"prompt_id": pid, "seed": used_seed, "loras": loras, "meta_badge": meta_badge}
 
 
+def _handle_openai_images_generation(body: dict, req_host: str = "") -> dict:
+    """OpenAI /v1/images/generations compatible bridge driving local ComfyUI or Studio workflows."""
+    payload = body if isinstance(body, dict) else {}
+    prompt_txt = str(payload.get("prompt") or "").strip()
+    if not prompt_txt:
+        raise ValueError("prompt 不能为空")
+    neg_txt = str(payload.get("negative_prompt") or "").strip()
+    model_raw = str(payload.get("model") or "xingying-draft").strip()
+    model_low = model_raw.lower()
+
+    quality_mode = "draft"
+    ckpt_name = ""
+    if model_low in ("xingying-2k", "studio-2k", "2k"):
+        quality_mode = "2k"
+    elif model_low in ("xingying-high", "studio-high", "high"):
+        quality_mode = "high"
+    elif model_low.endswith((".safetensors", ".ckpt")):
+        ckpt_name = model_raw
+
+    raw_size = str(payload.get("size") or "832x1216").lower().strip()
+    w, h = 832, 1216
+    if "x" in raw_size:
+        parts = raw_size.split("x", 1)
+        try:
+            w = max(512, min(2048, (int(parts[0]) // 8) * 8))
+            h = max(512, min(2048, (int(parts[1]) // 8) * 8))
+        except Exception:
+            w, h = 832, 1216
+
+    n = max(1, min(4, int(payload.get("n") or 1)))
+    seed_in = int(payload.get("seed") or 0)
+    resp_fmt = str(payload.get("response_format") or "b64_json").strip().lower()
+    style_id = str(payload.get("style_id") or "none").strip() or "none"
+    char_mode = str(payload.get("char_mode") or "general").strip() or "general"
+
+    data_items = []
+    for idx in range(n):
+        use_seed = (seed_in + idx) if seed_in else 0
+        sub = _submit_comfy_generate_dict({
+            "positive": prompt_txt,
+            "negative": neg_txt,
+            "style_id": style_id,
+            "width": w,
+            "height": h,
+            "seed": use_seed,
+            "quality_mode": quality_mode,
+            "char_mode": char_mode,
+            "checkpoint_name": ckpt_name,
+        })
+        pid = sub.get("prompt_id")
+        if not pid:
+            raise RuntimeError("ComfyUI 未返回任务 ID")
+
+        deadline = time.time() + 180.0
+        final_st = None
+        while time.time() < deadline:
+            st = comfy_check_status(pid)
+            if st.get("done"):
+                final_st = st
+                break
+            time.sleep(0.35)
+        if not final_st:
+            raise RuntimeError("ComfyUI 渲染超时 (180s)")
+        if final_st.get("interrupted"):
+            raise RuntimeError("ComfyUI 渲染被中断")
+        if final_st.get("error"):
+            raise RuntimeError(str(final_st.get("error")))
+
+        imgs = final_st.get("images") or []
+        if not imgs:
+            raise RuntimeError("ComfyUI 未返回生成图片")
+        im = imgs[-1]
+        fname = im.get("filename", "")
+        subf = im.get("subfolder", "")
+        itype = im.get("type", "output")
+        if resp_fmt == "url":
+            host = req_host or f"127.0.0.1:{RUNTIME_BIND_PORT}"
+            q = urllib.parse.urlencode({"filename": fname, "subfolder": subf, "type": itype})
+            data_items.append({"url": f"http://{host}/api/comfy/image?{q}", "revised_prompt": prompt_txt})
+        else:
+            img_bytes = None
+            try:
+                q = urllib.parse.urlencode({"filename": fname, "subfolder": subf, "type": itype})
+                with _urlopen_local(f"{COMFY_URL}/view?{q}", timeout=20) as r:
+                    img_bytes = r.read()
+            except Exception:
+                fp = _resolve_comfy_output_file(fname, subf)
+                if fp and os.path.isfile(fp):
+                    with open(fp, "rb") as f:
+                        img_bytes = f.read()
+            if not img_bytes:
+                raise RuntimeError("读取 ComfyUI 输出图片失败")
+            data_items.append({
+                "b64_json": base64.b64encode(img_bytes).decode("ascii"),
+                "revised_prompt": prompt_txt,
+            })
+
+    return {
+        "created": int(time.time()),
+        "model": model_raw,
+        "data": data_items,
+    }
+
+
 def _build_dlc_host_ctx():
     return {
         "base_dir": BASE_DIR,
@@ -9205,5 +11033,7 @@ if __name__ == "__main__":
     if args.doctor:
         sys.exit(run_doctor(write_config=args.write_config))
     _ensure_comfy_ws_bridge()
+    RUNTIME_BIND_HOST = str(args.host or "127.0.0.1").strip()
+    RUNTIME_BIND_PORT = int(args.port or PORT)
     print(f"Anime Prompt Studio v{APP_VERSION} running at http://{args.host}:{args.port}", flush=True)
     StudioHTTPServer((args.host, args.port), Handler).serve_forever()

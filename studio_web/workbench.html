@@ -111,6 +111,9 @@
             <button class="wb2-more-item" id="btnOpenModels" onclick="toggleTopMoreMenu(false);openModelsModal()">
               <span>🩺 环境体检与一键下载</span><span style="opacity:.6;">→</span>
             </button>
+            <button class="wb2-more-item" id="btnOpenMobileRemoteMore" onclick="toggleTopMoreMenu(false);openMobileRemoteModal()" title="手机端连接功能测试中，暂时不可用" style="opacity:.78;">
+              <span>📱 手机远程遥控</span><span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(251,191,36,.16);color:#fbbf24;border:1px solid rgba(251,191,36,.35);white-space:nowrap;">测试中·暂不可用</span>
+            </button>
             <button class="wb2-more-item danger" onclick="toggleTopMoreMenu(false);clearAllSlots()">
               <span>🧹 一键清空全部装配槽</span>
             </button>
@@ -238,12 +241,42 @@
               <input type="text" id="renderSeed" style="width:118px;height:24px;padding:0 7px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#dce6f8;" placeholder="随机种子" oninput="StudioStore.set({renderSeed:this.value})" />
             </div>
 
-            <div class="wb2-mini-row" style="margin-top:0;margin-bottom:7px;flex-wrap:nowrap;gap:5px;">
-              <span style="font-size:11px;color:#8292b0;white-space:nowrap;flex-shrink:0;">渲染底模</span>
-              <select class="wb2-select-sm" id="checkpointSelect" style="flex:1;min-width:0;width:0;height:26px;" onchange="onCheckpointChange(this.value)" title="选择 ComfyUI 出图底模（支持 NoobAI-XL V-Pred / EPS 与 Anima 2.9B DiT，自动匹配对应架构 OC LoRA）">
-                <option value="">自动读取默认底模...</option>
-              </select>
-              <button class="btn btn-sm" id="btnQuickFreeModels" style="padding:2px 7px;height:26px;font-size:11px;white-space:nowrap;flex-shrink:0;" onclick="quickFreeModels('all')" title="一键释放 ComfyUI 与 Ollama 占用的显存与内存模型 (Alt+U)">🧹 释放</button>
+            <div class="wb2-seg col2" id="wbImgEngineSeg" style="margin-bottom:7px;">
+              <button type="button" class="wb2-seg-btn active" data-eng="comfyui" onclick="switchWbImageEngine('comfyui')" title="使用本机或局域网 ComfyUI 显卡出图">🖥️ 本地 ComfyUI</button>
+              <button type="button" class="wb2-seg-btn" data-eng="cloud_api" onclick="switchWbImageEngine('cloud_api')" title="免显卡：直连魔搭 ModelScope / 硅基流动 / OpenAI 等云端生图接口，成图自动存入画廊">☁️ 云端生图 API</button>
+            </div>
+
+            <div id="wbLocalComfyWrap">
+              <div class="wb2-mini-row" style="margin-top:0;margin-bottom:7px;flex-wrap:nowrap;gap:5px;">
+                <span style="font-size:11px;color:#8292b0;white-space:nowrap;flex-shrink:0;">渲染底模</span>
+                <select class="wb2-select-sm" id="checkpointSelect" style="flex:1;min-width:0;width:0;height:26px;" onchange="onCheckpointChange(this.value)" title="选择 ComfyUI 出图底模（支持 NoobAI-XL V-Pred / EPS 与 Anima 2.9B DiT，自动匹配对应架构 OC LoRA）">
+                  <option value="">自动读取默认底模...</option>
+                </select>
+                <button class="btn btn-sm" id="btnQuickFreeModels" style="padding:2px 7px;height:26px;font-size:11px;white-space:nowrap;flex-shrink:0;" onclick="quickFreeModels('all')" title="一键释放 ComfyUI 与 Ollama 占用的显存与内存模型 (Alt+U)">🧹 释放</button>
+              </div>
+            </div>
+
+            <div id="wbCloudImgWrap" style="display:none;flex-direction:column;gap:6px;margin-bottom:7px;padding:8px 9px;border-radius:9px;background:rgba(15,23,42,0.52);border:1px solid rgba(96,165,250,0.28);">
+              <div style="display:flex;align-items:center;gap:5px;">
+                <select id="wbCloudImgSlotSel" class="wb2-slot-sel" style="height:26px;" onchange="switchWbCloudImgProfile(this.value)" title="选择魔搭 / 硅基流动 / OpenAI 或自定义云端生图槽位"></select>
+                <button type="button" class="wb2-icon-btn" id="wbCloudImgCfgBtn" style="height:26px;min-width:26px;" onclick="toggleWbCloudImgConfig()" title="展开/收起云端生图接口与 Key 设置">⚙</button>
+              </div>
+              <div style="display:flex;gap:5px;align-items:center;">
+                <input type="text" id="wbCloudImgModel" list="wbCloudImgModelDatalist" placeholder="生图模型（如 Qwen/Qwen-Image-2.1-Turbo）" oninput="_wbCloudImgDirty=true" onchange="saveWbCloudImgModelOnly(this.value)" style="flex:1;min-width:0;height:26px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                <datalist id="wbCloudImgModelDatalist"></datalist>
+              </div>
+              <div id="wbCloudImgConfigBox" style="display:none;flex-direction:column;gap:5px;padding-top:4px;border-top:1px dashed rgba(255,255,255,0.1);">
+                <input type="text" id="wbCloudImgBase" placeholder="API Base URL（如 https://api-inference.modelscope.cn/v1）" oninput="_wbCloudImgDirty=true" style="width:100%;height:26px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                <input type="password" id="wbCloudImgKey" autocomplete="off" placeholder="API Key / ModelScope Token" oninput="_wbCloudImgDirty=true" style="width:100%;height:26px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                <div style="display:flex;gap:5px;align-items:center;">
+                  <select id="wbCloudImgProto" class="wb2-select-sm" style="flex:1;height:26px;" onchange="_wbCloudImgDirty=true">
+                    <option value="modelscope_async">魔搭异步队列 (ModelScope)</option>
+                    <option value="openai_images">标准 OpenAI /images/generations</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" style="height:26px;font-size:11px;" onclick="saveWbCloudImgConfig()">💾 保存</button>
+                </div>
+              </div>
+              <div style="font-size:10.5px;color:#8fa3c4;">免本地显卡出图，成图自动落盘进画廊。</div>
             </div>
 
             <!-- Hidden backing selects kept for 100% state compatibility -->
@@ -263,44 +296,46 @@
               <button class="wb2-seg-btn" data-val="1024x1024" onclick="setRenderSize('1024x1024')">方形 1024</button>
             </div>
 
-            <div class="wb2-seg col2" id="qualSeg">
-              <button class="wb2-seg-btn" data-val="draft" onclick="setRenderQuality('draft')">极速 1K (~5s)</button>
-              <button class="wb2-seg-btn" data-val="2k" onclick="setRenderQuality('2k')">2K 脸部精修 (~20s)</button>
-            </div>
-
-            <!-- ControlNet Union Lock (Progressive Disclosure: expands details when checked) -->
-            <div class="wb2-cn-panel">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                <label class="wb2-chk-sm" style="color:#a8d0ff;font-weight:600;cursor:pointer;">
-                  <input type="checkbox" id="usePoseCn" onchange="StudioStore.set({usePoseCn:this.checked});_syncCnPanelOpen()" />
-                  ControlNet 锁构图
-                </label>
-                <select class="wb2-select-sm" id="poseCnType" style="height:23px;">
-                  <option value="openpose">OpenPose 骨架</option>
-                  <option value="depth">Depth 深度</option>
-                </select>
+            <div id="wbLocalComfyDetailWrap">
+              <div class="wb2-seg col2" id="qualSeg">
+                <button class="wb2-seg-btn" data-val="draft" onclick="setRenderQuality('draft')">极速 1K (~5s)</button>
+                <button class="wb2-seg-btn" data-val="2k" onclick="setRenderQuality('2k')">2K 脸部精修 (~20s)</button>
               </div>
-              <div id="cnDetailBody" style="display:none;flex-direction:column;gap:6px;margin-top:6px;">
-                <div style="display:flex;align-items:center;gap:6px;">
-                  <select class="wb2-select-sm" id="poseCnSource" style="flex:1;height:24px;">
-                    <option value="auto">自动（优先 3D人偶/骨架 / 其次参考图）</option>
-                    <option value="ref">强制从参考图实时提取</option>
+
+              <!-- ControlNet Union Lock (Progressive Disclosure: expands details when checked) -->
+              <div class="wb2-cn-panel">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <label class="wb2-chk-sm" style="color:#a8d0ff;font-weight:600;cursor:pointer;">
+                    <input type="checkbox" id="usePoseCn" onchange="StudioStore.set({usePoseCn:this.checked});_syncCnPanelOpen()" />
+                    ControlNet 锁构图
+                  </label>
+                  <select class="wb2-select-sm" id="poseCnType" style="height:23px;">
+                    <option value="openpose">OpenPose 骨架</option>
+                    <option value="depth">Depth 深度</option>
                   </select>
                 </div>
-                <div class="wb2-cn-grid">
-                  <div class="wb2-num-wrap">
-                    <span>强度</span>
-                    <input type="number" id="poseCnStrength" value="0.65" min="0.2" max="1.0" step="0.05" onchange="StudioStore.set({poseCnStrength:parseFloat(this.value)||0.65})" />
+                <div id="cnDetailBody" style="display:none;flex-direction:column;gap:6px;margin-top:6px;">
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <select class="wb2-select-sm" id="poseCnSource" style="flex:1;height:24px;">
+                      <option value="auto">自动（优先 3D人偶/骨架 / 其次参考图）</option>
+                      <option value="ref">强制从参考图实时提取</option>
+                    </select>
                   </div>
-                  <div class="wb2-num-wrap">
-                    <span>结束</span>
-                    <input type="number" id="poseCnEnd" value="0.70" min="0.3" max="1.0" step="0.05" onchange="StudioStore.set({poseCnEnd:parseFloat(this.value)||0.70})" />
+                  <div class="wb2-cn-grid">
+                    <div class="wb2-num-wrap">
+                      <span>强度</span>
+                      <input type="number" id="poseCnStrength" value="0.65" min="0.2" max="1.0" step="0.05" onchange="StudioStore.set({poseCnStrength:parseFloat(this.value)||0.65})" />
+                    </div>
+                    <div class="wb2-num-wrap">
+                      <span>结束</span>
+                      <input type="number" id="poseCnEnd" value="0.70" min="0.3" max="1.0" step="0.05" onchange="StudioStore.set({poseCnEnd:parseFloat(this.value)||0.70})" />
+                    </div>
                   </div>
-                </div>
-                <div class="wb2-chips" style="margin-top:2px;gap:4px;">
-                  <span class="wb2-chip" onclick="applyCnPreset(0.48, 0.46, '自然柔化(双人推荐)')" title="双人/大幅度动作推荐：前期定构图，中后期由底模画出自然曲线与互动">🌿 自然柔化</span>
-                  <span class="wb2-chip" onclick="applyCnPreset(0.56, 0.55, '均衡构图')" title="兼顾构图稳定与肢体自然">⚖️ 均衡</span>
-                  <span class="wb2-chip" onclick="applyCnPreset(0.68, 0.72, '精准锁姿')" title="单人严格还原参考图/3D骨架角度">🎯 精准锁姿</span>
+                  <div class="wb2-chips" style="margin-top:2px;gap:4px;">
+                    <span class="wb2-chip" onclick="applyCnPreset(0.48, 0.46, '自然柔化(双人推荐)')" title="双人/大幅度动作推荐：前期定构图，中后期由底模画出自然曲线与互动">🌿 自然柔化</span>
+                    <span class="wb2-chip" onclick="applyCnPreset(0.56, 0.55, '均衡构图')" title="兼顾构图稳定与肢体自然">⚖️ 均衡</span>
+                    <span class="wb2-chip" onclick="applyCnPreset(0.68, 0.72, '精准锁姿')" title="单人严格还原参考图/3D骨架角度">🎯 精准锁姿</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -457,22 +492,62 @@
                 <button type="button" data-prov="ollama" class="active" onclick="switchWbAiProvider('ollama')" title="100% 离线本地运行 Ollama 大模型">🖥️ 本地 Ollama</button>
               </div>
 
-              <!-- Provider A: OpenAI-Compatible API -->
-              <div id="aiApiWrap" style="display:none;flex-direction:column;gap:6px;">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                  <span id="wbApiSummaryTxt" style="font-size:11.5px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">尚未配置 API</span>
-                  <button type="button" class="btn btn-sm" style="height:26px;padding:0 9px;font-size:11px;flex-shrink:0;" onclick="toggleWbApiConfigBox()">⚙ 配置 API</button>
+              <!-- Provider A: Harness-Style OpenAI-Compatible API -->
+              <div id="aiApiWrap" class="wb2-harness-bar" style="display:none;">
+                <div class="wb2-harness-row">
+                  <select id="wbApiProfileSel" class="wb2-slot-sel" onchange="switchWbApiProfile(this.value)" title="快速切换内置预设或自定义 API 槽位"></select>
+                  <button type="button" class="wb2-icon-btn" id="wbApiNewSlotBtn" onclick="startCreateWbApiSlot()" title="新建自定义 API 槽位">+</button>
+                  <button type="button" class="wb2-icon-btn" id="wbApiConfigToggleBtn" onclick="toggleWbApiConfigBox()" title="展开/收起渠道地址、Key 与视觉模型配置">⚙</button>
                 </div>
-                <div id="wbApiConfigBox" style="display:none;flex-direction:column;gap:6px;padding:9px;border-radius:9px;background:rgba(7,11,20,0.72);border:1px solid rgba(96,165,250,0.24);">
+
+                <div class="wb2-harness-row">
+                  <div class="wb2-model-picker-wrap" id="wbApiModelPickerWrap">
+                    <button type="button" class="wb2-model-trigger" id="wbApiModelTrigger" onclick="toggleWbApiModelPop()" title="点击搜索、切换或自定义文本模型">
+                      <span class="mname" id="wbApiModelTriggerName">选择模型...</span>
+                      <span id="wbApiModelTriggerCaps" style="display:inline-flex;gap:3px;flex-shrink:0;"></span>
+                      <span style="color:#7f91ad;font-size:10px;flex-shrink:0;">▾</span>
+                    </button>
+                    <div class="wb2-model-pop" id="wbApiModelPop">
+                      <div class="wb2-model-pop-head">
+                        <input type="text" class="wb2-model-search" id="wbApiModelSearch" placeholder="搜索模型或直接输入自定义 ID..." oninput="_renderWbApiModelList(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();const v=this.value.trim();if(v)selectWbApiModel(v);}" />
+                        <button type="button" class="wb2-icon-btn" style="height:25px;min-width:25px;font-size:11px;" onclick="fetchWbApiModels(event)" title="从上游 /models 接口拉取最新列表">↻</button>
+                      </div>
+                      <div class="wb2-model-list" id="wbApiModelList"></div>
+                    </div>
+                  </div>
+                  <button type="button" class="wb2-icon-btn" id="wbApiFetchModelsBtn" onclick="fetchWbApiModels(event)" title="从 /models 接口实时拉取可用模型">↻</button>
+                </div>
+
+                <div class="wb2-effort-row">
+                  <span class="wb2-effort-lbl" title="控制推理模型思考强度；若中转站不支持该参数会自动兼容降级">推理</span>
+                  <div class="wb2-effort-seg" id="wbApiEffortSeg">
+                    <button type="button" data-eff="auto" onclick="setWbApiEffort('auto')" title="自动（由服务端默认决定）">自动</button>
+                    <button type="button" data-eff="none" onclick="setWbApiEffort('none')" title="关闭思考（最快、省 Token，适合直译/改词）">关</button>
+                    <button type="button" data-eff="low" onclick="setWbApiEffort('low')" title="低推理强度（轻量校验）">低</button>
+                    <button type="button" data-eff="medium" onclick="setWbApiEffort('medium')" title="中推理强度（结构化精修/诊断推荐）">中</button>
+                    <button type="button" data-eff="high" onclick="setWbApiEffort('high')" title="高推理强度（复杂分镜/深度诊断）">高</button>
+                  </div>
+                </div>
+
+                <div id="wbApiConfigBox" style="display:none;flex-direction:column;gap:6px;padding:9px;border-radius:9px;background:rgba(7,11,20,0.78);border:1px solid rgba(96,165,250,0.28);">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                    <span id="wbApiDrawerTitle" style="font-size:11.5px;font-weight:700;color:#bae6fd;">槽位设置</span>
+                    <div style="display:flex;gap:4px;align-items:center;">
+                      <button type="button" class="btn btn-sm" id="wbApiDeleteSlotBtn" style="display:none;height:22px;padding:0 7px;font-size:10.5px;color:#fda4af;border-color:rgba(244,63,94,0.38);" onclick="deleteWbApiSlot()">🗑️ 删除</button>
+                      <button type="button" class="btn btn-sm" id="wbApiCancelCreateBtn" style="display:none;height:22px;padding:0 7px;font-size:10.5px;" onclick="cancelCreateWbApiSlot()">取消</button>
+                    </div>
+                  </div>
+                  <input type="text" id="wbApiProfileName" placeholder="槽位名称（如：公司中转站 / 火山方舟）" oninput="_wbApiConfigDirty=true" style="display:none;width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
                   <div id="wbApiPresetRow" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
-                  <input type="text" id="wbApiBase" placeholder="Base URL（如 https://generativelanguage.googleapis.com/v1beta/openai）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
-                  <input type="password" id="wbApiKey" autocomplete="off" placeholder="API Key（本地 LM Studio 可留空）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                  <input type="text" id="wbApiBase" placeholder="Base URL（如 https://generativelanguage.googleapis.com/v1beta/openai）" oninput="_wbApiConfigDirty=true" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                  <input type="password" id="wbApiKey" autocomplete="off" placeholder="API Key（本地 LM Studio 可留空）" oninput="_wbApiConfigDirty=true" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
                   <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
-                    <input type="text" id="wbApiModel" placeholder="文本模型（如 gemini-2.5-flash）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
-                    <input type="text" id="wbApiVisionModel" placeholder="视觉模型（可选，留空同左）" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                    <input type="text" id="wbApiModel" placeholder="文本模型（如 gemini-2.5-flash）" oninput="_wbApiConfigDirty=true" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                    <input type="text" id="wbApiVisionModel" list="wbApiVisionDatalist" placeholder="视觉模型（可选，留空同左）" oninput="_wbApiConfigDirty=true" style="width:100%;height:28px;padding:0 8px;font-size:11.5px;background:#0b0f17;border:1px solid rgba(255,255,255,0.12);border-radius:6px;color:#e6ecf7;" />
+                    <datalist id="wbApiVisionDatalist"></datalist>
                   </div>
                   <div style="display:flex;align-items:center;gap:6px;">
-                    <button type="button" class="btn btn-primary btn-sm" style="flex:1;justify-content:center;font-size:11px;height:27px;" onclick="saveWbApiConfig()">💾 保存并启用</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="wbApiSaveBtn" style="flex:1;justify-content:center;font-size:11px;height:27px;" onclick="saveWbApiConfig()">💾 保存槽位</button>
                     <button type="button" class="btn btn-sm" id="wbApiTestBtn" style="font-size:11px;height:27px;padding:0 9px;" onclick="testWbApiConfig()">⚡ 测试连通</button>
                   </div>
                   <div id="wbApiTestStatus" style="font-size:11px;color:#8ea1be;line-height:1.4;">Key 仅存本机 studio_config.json，不进仓库，零显存占用。</div>
@@ -1925,16 +2000,44 @@ async function initFromStore() {
 let _svcHealth = {
   comfy: true, ollama: true, aiReady: true, aiProvider: 'ollama', aiLabel: '',
   aiApiConfigured: false, aiApiBase: '', aiApiModel: '', aiVisionModel: '',
+  aiReasoningEffort: 'auto', aiActiveProfileId: 'gemini', aiActiveProfileName: 'Gemini', aiProfiles: [],
   aiApiKeyMasked: '', aiHasApiKey: false, aiPresets: [],
   camie: true, controlnet: true, checked: false,
 };
 let _wbApiConfigDirty = false;
+let _wbApiCreatingNew = false;
+let _wbApiDeleteArmId = '';
+let _wbApiModelPopOpen = false;
+
+const _EFFORT_LABEL_MAP = { auto: '自动', none: '关', low: '低', medium: '中', high: '高' };
+
+function _getActiveWbProfile() {
+  const list = Array.isArray(_svcHealth.aiProfiles) ? _svcHealth.aiProfiles : [];
+  return list.find(p => p.id === _svcHealth.aiActiveProfileId) || list[0] || null;
+}
+
+function _guessModelCapsClient(mid) {
+  const s = String(mid || '').toLowerCase();
+  const skip = /(tts|whisper|embedding|moderation|transcribe|realtime|audio|dall-e|imagen|veo)/.test(s);
+  return {
+    vision: !skip && /(gemini-2\.|gemini-3|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-5|claude-3|claude-4|(^|\/)(o3|o4)|vl|vision|pixtral|llava|internvl|grok-2-vision)/.test(s),
+    reasoning: !skip && /((^|\/)(o1|o3|o4|gpt-5|qwq)|reasoner|deepseek-r1|-r1($|-)|thinking|gemini-2\.5-(pro|flash(?!-lite))|gemini-3|qwen3|claude-3\.7|claude-4)/.test(s),
+  };
+}
+
+function _capBadgesHtml(caps) {
+  let h = '';
+  if (caps && caps.vision) h += '<span class="wb2-cap-tag" title="支持看图诊断">👁</span>';
+  if (caps && caps.reasoning) h += '<span class="wb2-cap-tag" title="支持推理强度">🧠</span>';
+  return h;
+}
 
 function _renderWbApiPresets(presets) {
   const row = document.getElementById('wbApiPresetRow');
   if (!row || !Array.isArray(presets) || !presets.length) return;
-  row.innerHTML = presets.map(p => (
-    `<button type="button" class="wb2-chip" style="font-size:10.5px;padding:2px 7px;" title="${escapeHtml(p.note || '')}" onclick='applyWbApiPreset(${JSON.stringify(p.id)})'>${escapeHtml(p.label.split(' ')[0])}</button>`
+  const prefix = _wbApiCreatingNew ? '<span style="font-size:10.5px;color:#7f91ad;align-self:center;">模板:</span>' : '';
+  row.innerHTML = prefix + presets.map(p => (
+    `<button type="button" class="wb2-chip" style="font-size:10.5px;padding:2px 7px;" title="${escapeHtml(p.note || '')}" onclick='applyWbApiPreset(${JSON.stringify(p.id)})'>${escapeHtml(p.short_name || p.label.split(' ')[0])}</button>`
   )).join('');
 }
 
@@ -1950,16 +2053,344 @@ function applyWbApiPreset(presetId) {
   if (vEl) vEl.value = p.vision_model || '';
   if (stEl) {
     stEl.style.color = '#93c5fd';
-    stEl.textContent = p.note || '已填入预设，请填写 API Key 后点保存。';
+    stEl.textContent = p.note || '已填入预设模板，请填写 API Key 后保存。';
   }
   _wbApiConfigDirty = true;
 }
 
+function _syncWbApiDrawerHeader() {
+  const prof = _getActiveWbProfile();
+  const titleEl = document.getElementById('wbApiDrawerTitle');
+  const nameInput = document.getElementById('wbApiProfileName');
+  const delBtn = document.getElementById('wbApiDeleteSlotBtn');
+  const cancelBtn = document.getElementById('wbApiCancelCreateBtn');
+  const saveBtn = document.getElementById('wbApiSaveBtn');
+  const presetRow = document.getElementById('wbApiPresetRow');
+  const isCustom = _wbApiCreatingNew || (prof && !prof.builtin);
+  if (titleEl) {
+    titleEl.textContent = _wbApiCreatingNew
+      ? '✨ 新建自定义 API 槽位'
+      : `⚙ 编辑槽位：${prof ? prof.name : 'API'}`;
+  }
+  if (nameInput) nameInput.style.display = isCustom ? 'block' : 'none';
+  if (delBtn) {
+    delBtn.style.display = (!_wbApiCreatingNew && prof && !prof.builtin) ? 'inline-flex' : 'none';
+    delBtn.textContent = _wbApiDeleteArmId === (prof && prof.id) ? '确认删除?' : '🗑️ 删除';
+  }
+  if (cancelBtn) cancelBtn.style.display = _wbApiCreatingNew ? 'inline-flex' : 'none';
+  if (saveBtn) saveBtn.textContent = _wbApiCreatingNew ? '💾 创建并启用' : '💾 保存槽位';
+  if (presetRow) presetRow.style.display = _wbApiCreatingNew ? 'flex' : 'none';
+  _renderWbApiPresets(_svcHealth.aiPresets);
+}
+
+function _renderWbApiHarness() {
+  const profs = Array.isArray(_svcHealth.aiProfiles) ? _svcHealth.aiProfiles : [];
+  const active = _getActiveWbProfile();
+
+  const sel = document.getElementById('wbApiProfileSel');
+  if (sel) {
+    if (profs.length) {
+      sel.innerHTML = profs.map(p => {
+        const dot = p.ready ? '● ' : '○ ';
+        const tag = p.builtin ? '' : ' ★';
+        return `<option value="${escapeHtml(p.id)}">${escapeHtml(dot + p.name + tag)}</option>`;
+      }).join('');
+      if (active) sel.value = active.id;
+    } else {
+      sel.innerHTML = '<option value="gemini">Gemini</option>';
+    }
+  }
+
+  const curModel = (active && active.model) || _svcHealth.aiApiModel || '';
+  const trigName = document.getElementById('wbApiModelTriggerName');
+  const trigCaps = document.getElementById('wbApiModelTriggerCaps');
+  if (trigName) trigName.textContent = curModel || '未选模型（点此选择或输入）';
+  if (trigCaps) {
+    const rec = active && Array.isArray(active.recommended_models) ? active.recommended_models.find(x => x.id === curModel) : null;
+    trigCaps.innerHTML = _capBadgesHtml(rec || _guessModelCapsClient(curModel));
+  }
+
+  const effort = _svcHealth.aiReasoningEffort || (active && active.reasoning_effort) || 'auto';
+  const effSeg = document.getElementById('wbApiEffortSeg');
+  if (effSeg) {
+    effSeg.querySelectorAll('button[data-eff]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.eff === effort);
+    });
+  }
+
+  const dl = document.getElementById('wbApiVisionDatalist');
+  if (dl && active) {
+    const ids = new Set();
+    (active.fetched_models || []).forEach(id => ids.add(id));
+    (active.recommended_models || []).forEach(m => { if (m && m.id) ids.add(m.id); });
+    dl.innerHTML = Array.from(ids).slice(0, 80).map(id => `<option value="${escapeHtml(id)}"></option>`).join('');
+  }
+
+  _syncWbApiDrawerHeader();
+  if (_wbApiModelPopOpen) {
+    const sEl = document.getElementById('wbApiModelSearch');
+    _renderWbApiModelList(sEl ? sEl.value : '');
+  }
+}
+
 function toggleWbApiConfigBox(forceOpen) {
   const box = document.getElementById('wbApiConfigBox');
+  const btn = document.getElementById('wbApiConfigToggleBtn');
   if (!box) return;
   const show = typeof forceOpen === 'boolean' ? forceOpen : (box.style.display === 'none' || !box.style.display);
   box.style.display = show ? 'flex' : 'none';
+  if (btn) btn.classList.toggle('active', show && !_wbApiCreatingNew);
+  if (!show && _wbApiCreatingNew) {
+    _wbApiCreatingNew = false;
+    _wbApiConfigDirty = false;
+  }
+  _wbApiDeleteArmId = '';
+  _syncWbApiDrawerHeader();
+}
+
+function startCreateWbApiSlot() {
+  _wbApiCreatingNew = true;
+  _wbApiConfigDirty = true;
+  _wbApiDeleteArmId = '';
+  const customCount = (_svcHealth.aiProfiles || []).filter(p => !p.builtin).length + 1;
+  const nEl = document.getElementById('wbApiProfileName');
+  const bEl = document.getElementById('wbApiBase');
+  const kEl = document.getElementById('wbApiKey');
+  const mEl = document.getElementById('wbApiModel');
+  const vEl = document.getElementById('wbApiVisionModel');
+  const stEl = document.getElementById('wbApiTestStatus');
+  if (nEl) nEl.value = `自定义中转 #${customCount}`;
+  if (bEl) bEl.value = '';
+  if (kEl) { kEl.value = ''; kEl.placeholder = 'API Key（本地服务可留空）'; }
+  if (mEl) mEl.value = '';
+  if (vEl) vEl.value = '';
+  if (stEl) { stEl.style.color = '#93c5fd'; stEl.textContent = '填写名称、Base URL 与模型名后点「创建并启用」。'; }
+  toggleWbApiConfigBox(true);
+  if (nEl) setTimeout(() => { nEl.focus(); nEl.select(); }, 20);
+}
+
+function cancelCreateWbApiSlot() {
+  _wbApiCreatingNew = false;
+  _wbApiConfigDirty = false;
+  _wbApiDeleteArmId = '';
+  const prof = _getActiveWbProfile();
+  const bEl = document.getElementById('wbApiBase');
+  const mEl = document.getElementById('wbApiModel');
+  const vEl = document.getElementById('wbApiVisionModel');
+  const nEl = document.getElementById('wbApiProfileName');
+  if (prof) {
+    if (nEl) nEl.value = prof.name || '';
+    if (bEl) bEl.value = prof.api_base || '';
+    if (mEl) mEl.value = prof.model || '';
+    if (vEl) vEl.value = prof.vision_model || '';
+  }
+  toggleWbApiConfigBox(false);
+}
+
+async function switchWbApiProfile(profileId) {
+  if (!profileId) return;
+  _wbApiCreatingNew = false;
+  _wbApiConfigDirty = false;
+  _wbApiDeleteArmId = '';
+  try {
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'switch_profile', profile_id: profileId, ai_provider: 'openai_compat' }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || '切换失败');
+    await refreshServiceHealth(false);
+    const active = _getActiveWbProfile();
+    if (active && (!active.api_base || (!active.has_api_key && !/127\.0\.0\.1|localhost/.test(active.api_base)))) {
+      toggleWbApiConfigBox(true);
+      const stEl = document.getElementById('wbApiTestStatus');
+      if (stEl) { stEl.style.color = '#93c5fd'; stEl.textContent = active.note || '请填写此槽位的 API Key 后保存。'; }
+    }
+    showToast(`已切换至 ${d.ai_active_profile_name || profileId}${d.ai_api_model ? ' · ' + d.ai_api_model : ''}`);
+  } catch (e) {
+    showToast('切换槽位失败：' + (e.message || e));
+  }
+}
+
+async function deleteWbApiSlot() {
+  const prof = _getActiveWbProfile();
+  if (!prof || prof.builtin) return;
+  if (_wbApiDeleteArmId !== prof.id) {
+    _wbApiDeleteArmId = prof.id;
+    _syncWbApiDrawerHeader();
+    setTimeout(() => {
+      if (_wbApiDeleteArmId === prof.id) {
+        _wbApiDeleteArmId = '';
+        _syncWbApiDrawerHeader();
+      }
+    }, 4000);
+    return;
+  }
+  _wbApiDeleteArmId = '';
+  try {
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_profile', profile_id: prof.id }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || '删除失败');
+    _wbApiConfigDirty = false;
+    await refreshServiceHealth(false);
+    showToast(`已删除槽位：${prof.name}`);
+  } catch (e) {
+    showToast('删除槽位失败：' + (e.message || e));
+  }
+}
+
+function toggleWbApiModelPop(forceOpen) {
+  const pop = document.getElementById('wbApiModelPop');
+  if (!pop) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : !pop.classList.contains('open');
+  _wbApiModelPopOpen = open;
+  pop.classList.toggle('open', open);
+  if (open) {
+    const sEl = document.getElementById('wbApiModelSearch');
+    if (sEl) {
+      sEl.value = '';
+      setTimeout(() => sEl.focus(), 15);
+    }
+    _renderWbApiModelList('');
+  }
+}
+
+function _renderWbApiModelList(query) {
+  const listEl = document.getElementById('wbApiModelList');
+  if (!listEl) return;
+  const prof = _getActiveWbProfile();
+  const activeModel = (prof && prof.model) || _svcHealth.aiApiModel || '';
+  const q = String(query || '').trim();
+  const ql = q.toLowerCase();
+
+  const recList = (prof && Array.isArray(prof.recommended_models)) ? prof.recommended_models : [];
+  const recMap = new Map(recList.map(m => [m.id, m]));
+  const fetchedIds = (prof && Array.isArray(prof.fetched_models)) ? prof.fetched_models : [];
+
+  const fetchedItems = fetchedIds
+    .filter(id => !ql || id.toLowerCase().includes(ql))
+    .map(id => recMap.get(id) || { id, ..._guessModelCapsClient(id) });
+
+  const fetchedSet = new Set(fetchedIds);
+  const recItems = recList
+    .filter(m => !fetchedSet.has(m.id) && (!ql || m.id.toLowerCase().includes(ql)));
+
+  const renderOpt = (m) => {
+    const isAct = m.id === activeModel;
+    return `<button type="button" class="wb2-model-opt${isAct ? ' active' : ''}" data-model="${escapeHtml(m.id)}" onclick='selectWbApiModel(${JSON.stringify(m.id)})'><span class="mid" title="${escapeHtml(m.id)}">${escapeHtml(m.id)}</span><span style="display:inline-flex;gap:3px;flex-shrink:0;">${_capBadgesHtml(m)}</span></button>`;
+  };
+
+  let html = '';
+  if (fetchedItems.length) {
+    html += `<div class="wb2-model-sec">已从 /models 拉取 (${fetchedItems.length})</div>`;
+    html += fetchedItems.slice(0, 80).map(renderOpt).join('');
+  }
+  if (recItems.length) {
+    html += `<div class="wb2-model-sec">推荐常用模型</div>`;
+    html += recItems.map(renderOpt).join('');
+  }
+  const exactExists = fetchedIds.includes(q) || recList.some(m => m.id === q);
+  if (q && !exactExists) {
+    html += `<div class="wb2-model-sec">自定义模型</div>`;
+    html += `<button type="button" class="wb2-model-opt" onclick='selectWbApiModel(${JSON.stringify(q)})'><span class="mid">使用 “${escapeHtml(q)}”</span><span class="wb2-cap-tag">回车生效</span></button>`;
+  }
+  if (!html) {
+    html = '<div style="padding:10px;text-align:center;font-size:11px;color:#7f91ad;">输入模型名按回车，或点 ↻ 从 /models 拉取</div>';
+  }
+  listEl.innerHTML = html;
+}
+
+async function selectWbApiModel(modelId) {
+  const m = String(modelId || '').trim();
+  if (!m) return;
+  toggleWbApiModelPop(false);
+  const prof = _getActiveWbProfile();
+  const mEl = document.getElementById('wbApiModel');
+  if (mEl && !_wbApiCreatingNew) mEl.value = m;
+  try {
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_profile',
+        profile_id: prof ? prof.id : _svcHealth.aiActiveProfileId,
+        ai_provider: 'openai_compat',
+        ai_api_model: m,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || '保存模型失败');
+    await refreshServiceHealth(false);
+    showToast(`模型已切换为：${m}`);
+  } catch (e) {
+    showToast('切换模型失败：' + (e.message || e));
+  }
+}
+
+async function setWbApiEffort(effort) {
+  const eff = String(effort || 'auto').trim().toLowerCase();
+  const prof = _getActiveWbProfile();
+  _svcHealth.aiReasoningEffort = eff;
+  _renderWbApiHarness();
+  try {
+    const res = await fetch('/api/ai/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_profile',
+        profile_id: prof ? prof.id : _svcHealth.aiActiveProfileId,
+        ai_reasoning_effort: eff,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || '切换推理强度失败');
+    await refreshServiceHealth(false);
+    showToast(`推理强度已设为：${_EFFORT_LABEL_MAP[eff] || eff}`);
+  } catch (e) {
+    showToast('设置推理强度失败：' + (e.message || e));
+  }
+}
+
+async function fetchWbApiModels(ev) {
+  if (ev && ev.stopPropagation) ev.stopPropagation();
+  const btn = document.getElementById('wbApiFetchModelsBtn');
+  const stEl = document.getElementById('wbApiTestStatus');
+  const prof = _getActiveWbProfile();
+  const baseVal = (document.getElementById('wbApiBase')?.value || '').trim();
+  const keyVal = (document.getElementById('wbApiKey')?.value || '').trim();
+  if (btn) btn.disabled = true;
+  try {
+    const body = {
+      profile_id: _wbApiCreatingNew ? '__new__' : (prof ? prof.id : _svcHealth.aiActiveProfileId),
+      save: !_wbApiCreatingNew,
+    };
+    if (_wbApiCreatingNew || _wbApiConfigDirty) {
+      if (baseVal) body.ai_api_base = baseVal;
+      if (keyVal) body.ai_api_key = keyVal;
+    }
+    const res = await fetch('/api/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || '拉取失败');
+    await refreshServiceHealth(false);
+    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = `✅ 已拉取 ${d.count} 个模型并更新列表`; }
+    showToast(`已拉取 ${d.count} 个可用模型`);
+    toggleWbApiModelPop(true);
+  } catch (e) {
+    const msg = e.message || e;
+    if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '⚠️ ' + msg; }
+    showToast(msg);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function switchWbAiProvider(prov) {
@@ -1985,6 +2416,7 @@ async function switchWbAiProvider(prov) {
 }
 
 async function saveWbApiConfig() {
+  const nameVal = (document.getElementById('wbApiProfileName')?.value || '').trim();
   const base = (document.getElementById('wbApiBase')?.value || '').trim();
   const key = (document.getElementById('wbApiKey')?.value || '').trim();
   const model = (document.getElementById('wbApiModel')?.value || '').trim();
@@ -1994,8 +2426,22 @@ async function saveWbApiConfig() {
     if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '请至少填写 Base URL 和文本模型名。'; }
     return;
   }
+  const prof = _getActiveWbProfile();
   try {
-    const body = { ai_provider: 'openai_compat', ai_api_base: base, ai_api_model: model, ai_vision_model: vModel };
+    const body = {
+      action: _wbApiCreatingNew ? 'create_profile' : 'update_profile',
+      ai_provider: 'openai_compat',
+      ai_api_base: base,
+      ai_api_model: model,
+      ai_vision_model: vModel,
+      ai_reasoning_effort: _svcHealth.aiReasoningEffort || 'auto',
+    };
+    if (_wbApiCreatingNew) {
+      if (nameVal) body.profile_name = nameVal;
+    } else if (prof) {
+      body.profile_id = prof.id;
+      if (!prof.builtin && nameVal) body.profile_name = nameVal;
+    }
     if (key) body.ai_api_key = key;
     const res = await fetch('/api/ai/config', {
       method: 'POST',
@@ -2005,10 +2451,11 @@ async function saveWbApiConfig() {
     const d = await res.json();
     if (!res.ok || d.error) throw new Error(d.error || '保存失败');
     _wbApiConfigDirty = false;
+    _wbApiCreatingNew = false;
     const kEl = document.getElementById('wbApiKey');
     if (kEl) kEl.value = '';
-    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = '✅ 已保存并切换为云端 / 兼容 API！'; }
-    showToast('已保存并启用 API：' + model);
+    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = '✅ 槽位已保存并启用！'; }
+    showToast(`已启用 ${d.ai_active_profile_name || ''} · ${model}`);
     await refreshServiceHealth(false);
   } catch (e) {
     if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '保存失败：' + (e.message || e); }
@@ -2021,17 +2468,25 @@ async function testWbApiConfig() {
   const base = (document.getElementById('wbApiBase')?.value || '').trim();
   const key = (document.getElementById('wbApiKey')?.value || '').trim();
   const model = (document.getElementById('wbApiModel')?.value || '').trim();
+  const prof = _getActiveWbProfile();
   if (btn) btn.disabled = true;
-  if (stEl) { stEl.style.color = '#93c5fd'; stEl.textContent = '正在测试 API 连通性...'; }
+  if (stEl) { stEl.style.color = '#93c5fd'; stEl.textContent = '正在测试 API 连通性与推理参数...'; }
   try {
     const res = await fetch('/api/ai/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ai_api_base: base, ai_api_key: key, ai_api_model: model }),
+      body: JSON.stringify({
+        profile_id: _wbApiCreatingNew ? '__new__' : (prof ? prof.id : _svcHealth.aiActiveProfileId),
+        ai_api_base: base,
+        ai_api_key: key,
+        ai_api_model: model,
+        ai_reasoning_effort: _svcHealth.aiReasoningEffort || 'auto',
+      }),
     });
     const d = await res.json();
     if (!res.ok || !d.ok) throw new Error(d.error || '连接失败');
-    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = `✅ 连通成功 (${d.latency_ms}ms) · ${d.model}`; }
+    const effNote = d.reasoning_fallback ? ' · 推理参数已自动兼容降级' : (d.reasoning_effort && d.reasoning_effort !== 'auto' ? ` · 推理:${_EFFORT_LABEL_MAP[d.reasoning_effort] || d.reasoning_effort}` : '');
+    if (stEl) { stEl.style.color = '#6ee7b7'; stEl.textContent = `✅ 连通成功 (${d.latency_ms}ms) · ${d.model}${effNote}`; }
   } catch (e) {
     if (stEl) { stEl.style.color = '#fda4af'; stEl.textContent = '❌ ' + (e.message || e); }
   } finally {
@@ -2081,18 +2536,13 @@ function _applyServiceGating() {
   if (apiWrap) apiWrap.style.display = prov === 'openai_compat' ? 'flex' : 'none';
   if (ollWrap) ollWrap.style.display = prov === 'ollama' ? 'flex' : 'none';
 
-  const sumTxt = document.getElementById('wbApiSummaryTxt');
-  if (sumTxt) {
-    sumTxt.textContent = _svcHealth.aiApiConfigured
-      ? `模型：${_svcHealth.aiApiModel}${_svcHealth.aiVisionModel && _svcHealth.aiVisionModel !== _svcHealth.aiApiModel ? ' / 视觉: ' + _svcHealth.aiVisionModel : ''}`
-      : '尚未配置 API（点右侧配置，0 显存占用）';
-  }
-
   const aiBadge = document.getElementById('aiEngineBadge');
   if (aiBadge) {
     aiBadge.className = 'wb2-mtag ' + (aiOk ? 'ok' : 'off');
+    const eff = _svcHealth.aiReasoningEffort || 'auto';
+    const effTag = (prov === 'openai_compat' && eff !== 'auto') ? ` · ${_EFFORT_LABEL_MAP[eff] || eff}` : '';
     aiBadge.textContent = aiOk
-      ? (prov === 'openai_compat' ? `API · ${_svcHealth.aiApiModel}` : `Ollama · ${_svcHealth.ollamaCount || 1} 模型`)
+      ? (prov === 'openai_compat' ? `${_svcHealth.aiActiveProfileName || 'API'} · ${_svcHealth.aiApiModel}${effTag}` : `Ollama · ${_svcHealth.ollamaCount || 1} 模型`)
       : (prov === 'openai_compat' ? 'API 未配置' : '未连接（可选）');
   }
   const offBanner = document.getElementById('aiOfflineBanner');
@@ -2148,23 +2598,157 @@ function _applyServiceGating() {
     }
   }
 
+  const isCloudImg = _svcHealth.imageEngine === 'cloud_api';
+  const imgSeg = document.getElementById('wbImgEngineSeg');
+  if (imgSeg) imgSeg.querySelectorAll('button[data-eng]').forEach(b => b.classList.toggle('active', b.dataset.eng === (isCloudImg ? 'cloud_api' : 'comfyui')));
+  const locW1 = document.getElementById('wbLocalComfyWrap');
+  const locW2 = document.getElementById('wbLocalComfyDetailWrap');
+  const cldW = document.getElementById('wbCloudImgWrap');
+  if (locW1) locW1.style.display = isCloudImg ? 'none' : 'block';
+  if (locW2) locW2.style.display = isCloudImg ? 'none' : 'block';
+  if (cldW) cldW.style.display = isCloudImg ? 'flex' : 'none';
+
+  const activeImgProf = _getActiveWbCloudImgProfile();
+  const cloudImgOk = !!(activeImgProf && activeImgProf.configured);
+  const canGenerate = isCloudImg ? cloudImgOk : comfyOk;
+
   const renderBtn = document.getElementById('renderBtn');
   const rerollBtn = document.getElementById('rerollBtn');
   if (renderBtn && !_activePromptId) {
-    renderBtn.disabled = !comfyOk;
+    renderBtn.disabled = !canGenerate;
     const sp = renderBtn.querySelector('span');
-    if (sp) sp.textContent = comfyOk ? '生成出图' : 'ComfyUI 未连接';
+    if (sp) {
+      sp.textContent = isCloudImg
+        ? (cloudImgOk ? '☁️ 云端生图' : '请先配云端 Key')
+        : (comfyOk ? '生成出图' : 'ComfyUI 未连接');
+    }
   }
   if (rerollBtn && !_activePromptId) {
-    rerollBtn.disabled = !comfyOk;
+    rerollBtn.disabled = !canGenerate;
   }
   const stEl = document.getElementById('renderStatus');
   if (stEl && !_activePromptId) {
-    if (!comfyOk) {
+    if (isCloudImg) {
+      stEl.textContent = cloudImgOk
+        ? `云端就绪 · ${(activeImgProf && activeImgProf.name) || ''} (${(activeImgProf && activeImgProf.model) || ''})`
+        : '云端生图未填 Key · 点上方 ⚙ 配置';
+    } else if (!comfyOk) {
       stEl.textContent = 'ComfyUI 离线 · 请先启动 ComfyUI，点击顶栏状态点重检';
     } else if (_svcHealth.gpuName) {
       stEl.textContent = `就绪 · ${_svcHealth.gpuName}`;
     }
+  }
+}
+
+let _wbCloudImgDirty = false;
+function _getActiveWbCloudImgProfile() {
+  const list = Array.isArray(_svcHealth.imageApiProfiles) ? _svcHealth.imageApiProfiles : [];
+  return list.find(p => p.id === _svcHealth.imageActiveProfileId) || list[0] || null;
+}
+
+function _renderWbCloudImgBar() {
+  const sel = document.getElementById('wbCloudImgSlotSel');
+  const list = Array.isArray(_svcHealth.imageApiProfiles) ? _svcHealth.imageApiProfiles : [];
+  if (sel) {
+    sel.innerHTML = list.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${p.configured ? ' ●' : ''}</option>`).join('');
+    if (_svcHealth.imageActiveProfileId) sel.value = _svcHealth.imageActiveProfileId;
+  }
+  const prof = _getActiveWbCloudImgProfile();
+  const dl = document.getElementById('wbCloudImgModelDatalist');
+  if (dl && prof) {
+    dl.innerHTML = (prof.recommended_models || []).map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+  }
+  if (!_wbCloudImgDirty && prof) {
+    const mEl = document.getElementById('wbCloudImgModel');
+    const bEl = document.getElementById('wbCloudImgBase');
+    const kEl = document.getElementById('wbCloudImgKey');
+    const pEl = document.getElementById('wbCloudImgProto');
+    if (mEl && document.activeElement !== mEl) mEl.value = prof.model || '';
+    if (bEl && document.activeElement !== bEl) bEl.value = prof.api_base || '';
+    if (pEl) pEl.value = prof.protocol || 'openai_images';
+    if (kEl) {
+      kEl.value = '';
+      kEl.placeholder = prof.has_api_key ? `已保存 (${prof.api_key_masked || '••••'})，留空不变` : 'API Key / ModelScope Token';
+    }
+  }
+}
+
+function toggleWbCloudImgConfig(forceOpen) {
+  const box = document.getElementById('wbCloudImgConfigBox');
+  const btn = document.getElementById('wbCloudImgCfgBtn');
+  if (!box) return;
+  const open = typeof forceOpen === 'boolean' ? forceOpen : (box.style.display === 'none' || !box.style.display);
+  box.style.display = open ? 'flex' : 'none';
+  if (btn) btn.classList.toggle('active', open);
+}
+
+async function switchWbImageEngine(eng) {
+  const target = eng === 'cloud_api' ? 'cloud_api' : 'comfyui';
+  _svcHealth.imageEngine = target;
+  _applyServiceGating();
+  try {
+    await fetch('/api/image_api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image_engine: target }),
+    });
+    await refreshServiceHealth(false);
+    const prof = _getActiveWbCloudImgProfile();
+    if (target === 'cloud_api' && prof && !prof.configured) toggleWbCloudImgConfig(true);
+  } catch (e) {
+    showToast('切换生图引擎失败：' + (e.message || e));
+  }
+}
+
+async function switchWbCloudImgProfile(pid) {
+  _wbCloudImgDirty = false;
+  await fetch('/api/image_api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'switch_profile', profile_id: pid, image_engine: 'cloud_api' }),
+  }).catch(() => {});
+  await refreshServiceHealth(false);
+}
+
+async function saveWbCloudImgModelOnly(modelVal) {
+  const m = String(modelVal || '').trim();
+  if (!m) return;
+  _wbCloudImgDirty = false;
+  await fetch('/api/image_api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'update_profile', profile_id: _svcHealth.imageActiveProfileId || 'modelscope', model: m }),
+  }).catch(() => {});
+  await refreshServiceHealth(false);
+}
+
+async function saveWbCloudImgConfig() {
+  const base = (document.getElementById('wbCloudImgBase')?.value || '').trim();
+  const key = (document.getElementById('wbCloudImgKey')?.value || '').trim();
+  const model = (document.getElementById('wbCloudImgModel')?.value || '').trim();
+  const proto = (document.getElementById('wbCloudImgProto')?.value || 'openai_images').trim();
+  try {
+    const res = await fetch('/api/image_api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update_profile',
+        profile_id: _svcHealth.imageActiveProfileId || 'modelscope',
+        image_engine: 'cloud_api',
+        api_base: base,
+        ...(key ? { api_key: key } : {}),
+        model,
+        protocol: proto,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || '保存失败');
+    _wbCloudImgDirty = false;
+    toggleWbCloudImgConfig(false);
+    await refreshServiceHealth(false);
+    showToast('云端生图槽位已保存');
+  } catch (e) {
+    showToast('保存失败：' + (e.message || e));
   }
 }
 
@@ -2183,27 +2767,41 @@ async function refreshServiceHealth(manual) {
       aiApiBase: d.ai_api_base || '',
       aiApiModel: d.ai_api_model || '',
       aiVisionModel: d.ai_vision_model || '',
+      aiReasoningEffort: d.ai_reasoning_effort || 'auto',
+      aiActiveProfileId: d.ai_active_profile_id || 'gemini',
+      aiActiveProfileName: d.ai_active_profile_name || 'API',
+      aiProfiles: Array.isArray(d.ai_profiles) ? d.ai_profiles : [],
       aiApiKeyMasked: d.ai_api_key_masked || '',
       aiHasApiKey: !!d.ai_has_api_key,
       aiPresets: Array.isArray(d.ai_presets) ? d.ai_presets : [],
+      imageEngine: d.image_engine === 'cloud_api' ? 'cloud_api' : 'comfyui',
+      imageActiveProfileId: d.image_active_profile_id || 'modelscope',
+      imageActiveProfileName: d.image_active_profile_name || '云端生图',
+      imageApiProfiles: Array.isArray(d.image_api_profiles) ? d.image_api_profiles : [],
       camie: !!d.camie,
       controlnet: !!d.controlnet,
       gpuName: d.gpu_name || '',
       checked: true,
     };
 
-    _renderWbApiPresets(_svcHealth.aiPresets);
-    if (!_wbApiConfigDirty) {
+    _renderWbApiHarness();
+    _renderWbCloudImgBar();
+    if (!_wbApiConfigDirty && !_wbApiCreatingNew) {
+      const prof = _getActiveWbProfile();
+      const nEl = document.getElementById('wbApiProfileName');
       const bEl = document.getElementById('wbApiBase');
       const kEl = document.getElementById('wbApiKey');
       const mEl = document.getElementById('wbApiModel');
       const vEl = document.getElementById('wbApiVisionModel');
-      if (bEl && !bEl.value && _svcHealth.aiApiBase) bEl.value = _svcHealth.aiApiBase;
-      if (mEl && !mEl.value && _svcHealth.aiApiModel) mEl.value = _svcHealth.aiApiModel;
-      if (vEl && !vEl.value && _svcHealth.aiVisionModel) vEl.value = _svcHealth.aiVisionModel;
+      if (nEl) nEl.value = (prof && prof.name) || _svcHealth.aiActiveProfileName || '';
+      if (bEl) bEl.value = (prof && prof.api_base) || _svcHealth.aiApiBase || '';
+      if (mEl) mEl.value = (prof && prof.model) || _svcHealth.aiApiModel || '';
+      if (vEl) vEl.value = (prof && prof.vision_model) || _svcHealth.aiVisionModel || '';
       if (kEl) {
-        kEl.placeholder = _svcHealth.aiHasApiKey
-          ? `已保存 (${_svcHealth.aiApiKeyMasked})，留空保持不变`
+        const hasKey = prof ? !!prof.has_api_key : _svcHealth.aiHasApiKey;
+        const masked = prof ? prof.api_key_masked : _svcHealth.aiApiKeyMasked;
+        kEl.placeholder = hasKey
+          ? `已保存 (${masked})，留空保持不变`
           : 'API Key（本地 LM Studio 可留空）';
       }
     }
@@ -6867,6 +7465,43 @@ async function runComfyRender(forceRandom) {
   const [w, h] = document.getElementById('renderSize').value.split('x').map(Number);
   const quality = document.getElementById('renderQuality').value;
   const seedVal = forceRandom ? 0 : (parseInt(document.getElementById('renderSeed').value.trim(), 10) || 0);
+  if (_svcHealth.imageEngine === 'cloud_api') {
+    _activePromptId = '__cloud_img__';
+    _renderT0 = Date.now();
+    _setRenderBusyUI(true);
+    _setProgressUI('云端生图生成中...', 28);
+    stEl.textContent = '正在调用云端生图 API...';
+    try {
+      const res = await fetch('/api/cloud_image/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          positive: pos,
+          negative: document.getElementById('negPrompt').value.trim(),
+          width: w, height: h, seed: seedVal,
+          profile_id: _svcHealth.imageActiveProfileId || 'modelscope',
+          model: (document.getElementById('wbCloudImgModel')?.value || '').trim(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || d.error) throw new Error(d.error || '云端出图失败');
+      const im = d.image || {};
+      const url = `${im.url}&t=${Date.now()}`;
+      activeFilmIdx = 0;
+      displayHeroImage(url, { filename: im.filename, subfolder: im.subfolder || '', type: 'output' });
+      const metaEl = document.getElementById('renderMeta');
+      if (metaEl) { metaEl.textContent = `☁️ ${d.profile_name} · ${d.model} · ${d.elapsed}s`; metaEl.style.display = 'inline-flex'; }
+      stEl.textContent = `云端出图完成 (${d.elapsed}s)`;
+      loadFilmstrip();
+    } catch (e) {
+      stEl.textContent = '云端失败：' + e.message;
+      showToast('云端出图失败：' + e.message);
+    } finally {
+      _activePromptId = null;
+      _setRenderBusyUI(false);
+    }
+    return;
+  }
   connectComfyWs(true);
   _activePromptId = '__submitting__';
   _renderT0 = Date.now();
@@ -7164,6 +7799,13 @@ async function openOutputFolder() {
   }
 
   document.addEventListener('click', e => {
+    if (_wbApiModelPopOpen) {
+      const wrap = document.getElementById('wbApiModelPickerWrap');
+      const path = (typeof e.composedPath === 'function') ? e.composedPath() : [];
+      if (wrap && !path.includes(wrap) && !wrap.contains(e.target)) {
+        toggleWbApiModelPop(false);
+      }
+    }
     if (!_mmOpen) return;
     const keepOpenEls = [
       document.getElementById('studioMegaMenu'),
@@ -7182,6 +7824,11 @@ async function openOutputFolder() {
     const path = (typeof e.composedPath === 'function') ? e.composedPath() : [];
     const inside = keepOpenEls.some(el => path.includes(el) || el.contains(e.target));
     if (!inside) closeMegaMenu();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && _wbApiModelPopOpen) {
+      toggleWbApiModelPop(false);
+    }
   });
   const _repositionOverlays = () => {
     _hideHoverPreview();

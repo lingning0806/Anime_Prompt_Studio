@@ -4085,11 +4085,13 @@ const _AGY_PAGE_LABELS = {
 };
 
 const STUDIO_UI_ZOOM_KEY = "studio_ui_zoom";
-const _STUDIO_UI_ZOOM_MODES = ["auto", "1", "1.15", "1.3", "1.45"];
+const _STUDIO_UI_ZOOM_STOPS = [0.75, 0.85, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 
 window.StudioUiScale = (function () {
   let _currentZoom = 1;
   let _resizeTimer = null;
+  let _lastWheelTs = 0;
+  let _isDraggingSlider = false;
 
   function _isMangaPage() {
     try {
@@ -4100,10 +4102,26 @@ window.StudioUiScale = (function () {
     return false;
   }
 
+  function _nearestStopIndex(z) {
+    let bestIdx = 3; // 1.0
+    let bestDist = Infinity;
+    for (let i = 0; i < _STUDIO_UI_ZOOM_STOPS.length; i++) {
+      const d = Math.abs(_STUDIO_UI_ZOOM_STOPS[i] - z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
   function getMode() {
     try {
-      const m = String(localStorage.getItem(STUDIO_UI_ZOOM_KEY) || "auto").trim();
-      return _STUDIO_UI_ZOOM_MODES.includes(m) ? m : "auto";
+      const raw = String(localStorage.getItem(STUDIO_UI_ZOOM_KEY) || "auto").trim();
+      if (raw === "auto") return "auto";
+      const n = parseFloat(raw);
+      if (Number.isFinite(n) && n >= 0.75 && n <= 1.5) return String(Math.round(n * 100) / 100);
+      return "auto";
     } catch {
       return "auto";
     }
@@ -4124,13 +4142,13 @@ window.StudioUiScale = (function () {
     const m = mode || getMode();
     if (m !== "auto") {
       const n = parseFloat(m);
-      return Number.isFinite(n) && n >= 0.75 && n <= 2.0 ? n : 1;
+      return Number.isFinite(n) ? Math.max(0.75, Math.min(1.5, Math.round(n * 100) / 100)) : 1;
     }
     if (_isMangaPage()) return 1;
     const vw = _measureBaseViewportWidth();
-    if (vw >= 2800) return 1.45;
+    if (vw >= 2800) return 1.5;
     if (vw >= 2300) return 1.3;
-    if (vw >= 1920) return 1.12;
+    if (vw >= 1920) return 1.1;
     return 1;
   }
 
@@ -4148,8 +4166,115 @@ window.StudioUiScale = (function () {
     btn.classList.toggle("is-scaled", mode !== "auto" || z !== 1);
     btn.setAttribute("data-zoom-mode", mode);
     btn.title = mode === "auto"
-      ? `界面缩放：自动 (${pct}) · 点击切换 (自动 / 100% / 115% / 130% / 145%)`
-      : `界面缩放：${pct} · 点击切换 (自动 / 100% / 115% / 130% / 145%)`;
+      ? `界面缩放：自动 (${pct}) · 点击拖动挡位 / Ctrl+滚轮 / Ctrl +/-`
+      : `界面缩放：${pct} · 点击拖动挡位 / Ctrl+滚轮 / Ctrl +/-`;
+  }
+
+  function _previewPopoverUi(z, mode) {
+    const pop = (typeof document !== "undefined") ? document.getElementById("agyZoomPopover") : null;
+    if (!pop) return;
+    const idx = _nearestStopIndex(z);
+    const stopVal = _STUDIO_UI_ZOOM_STOPS[idx];
+    const pctText = Math.round(z * 100) + "%";
+    const fillPct = ((idx / (_STUDIO_UI_ZOOM_STOPS.length - 1)) * 100).toFixed(1) + "%";
+    const valEl = document.getElementById("agyZoomPopVal");
+    if (valEl) valEl.textContent = pctText;
+    const slider = document.getElementById("agyZoomSlider");
+    if (slider) {
+      if (!_isDraggingSlider || Number(slider.value) !== idx) slider.value = String(idx);
+      slider.style.setProperty("--pct", fillPct);
+    }
+    const autoBtn = document.getElementById("agyZoomAutoBtn");
+    if (autoBtn) autoBtn.classList.toggle("active", mode === "auto");
+    pop.querySelectorAll(".agy-zoom-tick[data-zoom]").forEach((el) => {
+      const tz = parseFloat(el.getAttribute("data-zoom") || "1");
+      el.classList.toggle("active", Math.abs(tz - stopVal) < 0.005);
+    });
+  }
+
+  function _positionPopover() {
+    const pop = document.getElementById("agyZoomPopover");
+    const btn = document.getElementById("agyZoomToggle");
+    if (!pop || !pop.classList.contains("open") || !btn) return;
+    const z = _currentZoom || 1;
+    const r = btn.getBoundingClientRect();
+    const vw = window.innerWidth / z;
+    const left = Math.max(10, Math.min(vw - 270, r.left / z));
+    const top = Math.max(40, r.bottom / z + 6);
+    pop.style.left = Math.round(left) + "px";
+    pop.style.top = Math.round(top) + "px";
+  }
+
+  function _ensurePopover() {
+    if (typeof document === "undefined") return null;
+    let pop = document.getElementById("agyZoomPopover");
+    if (pop) return pop;
+    pop = document.createElement("div");
+    pop.id = "agyZoomPopover";
+    pop.className = "agy-zoom-popover";
+    pop.setAttribute("data-i18n-ignore", "1");
+    pop.onclick = (e) => { if (e) e.stopPropagation(); };
+    pop.innerHTML = `
+      <div class="agy-zoom-pop-head">
+        <span class="agy-zoom-pop-title">界面缩放</span>
+        <span class="agy-zoom-pop-val" id="agyZoomPopVal">100%</span>
+        <div class="agy-zoom-pop-actions">
+          <button type="button" class="agy-zoom-chip" id="agyZoomAutoBtn" onclick="StudioUiScale.setMode(StudioUiScale.getMode()==='auto'?String(StudioUiScale.getZoom()):'auto', true)">自动</button>
+          <button type="button" class="agy-zoom-chip" onclick="StudioUiScale.setMode('1', true)">复位</button>
+        </div>
+      </div>
+      <div class="agy-zoom-slider-row">
+        <button type="button" class="agy-zoom-step-btn" onclick="StudioUiScale.step(-1, false)" title="缩小一档 (Ctrl+-)" aria-label="缩小">−</button>
+        <input type="range" class="agy-zoom-slider" id="agyZoomSlider" min="0" max="${_STUDIO_UI_ZOOM_STOPS.length - 1}" step="1" value="3" aria-label="缩放挡位滑块" />
+        <button type="button" class="agy-zoom-step-btn" onclick="StudioUiScale.step(1, false)" title="放大一档 (Ctrl+=)" aria-label="放大">+</button>
+      </div>
+      <div class="agy-zoom-ticks">
+        <button type="button" class="agy-zoom-tick" data-zoom="0.75" onclick="StudioUiScale.setMode('0.75', false)">75%</button>
+        <button type="button" class="agy-zoom-tick" data-zoom="0.85" onclick="StudioUiScale.setMode('0.85', false)">85%</button>
+        <button type="button" class="agy-zoom-tick" data-zoom="1" onclick="StudioUiScale.setMode('1', false)">100%</button>
+        <button type="button" class="agy-zoom-tick" data-zoom="1.3" onclick="StudioUiScale.setMode('1.3', false)">130%</button>
+        <button type="button" class="agy-zoom-tick" data-zoom="1.5" onclick="StudioUiScale.setMode('1.5', false)">150%</button>
+      </div>
+      <div class="agy-zoom-pop-hint">Ctrl +/- · Ctrl + 滚轮 · Ctrl + 0 复位</div>`;
+    document.body.appendChild(pop);
+
+    const slider = document.getElementById("agyZoomSlider");
+    if (slider) {
+      slider.addEventListener("pointerdown", () => { _isDraggingSlider = true; });
+      const endDrag = () => { _isDraggingSlider = false; };
+      window.addEventListener("pointerup", endDrag);
+      window.addEventListener("pointercancel", endDrag);
+      slider.addEventListener("input", () => {
+        const idx = Math.max(0, Math.min(_STUDIO_UI_ZOOM_STOPS.length - 1, parseInt(slider.value || "3", 10) || 0));
+        const previewZ = _STUDIO_UI_ZOOM_STOPS[idx];
+        _previewPopoverUi(previewZ, String(previewZ));
+      });
+      slider.addEventListener("change", () => {
+        _isDraggingSlider = false;
+        const idx = Math.max(0, Math.min(_STUDIO_UI_ZOOM_STOPS.length - 1, parseInt(slider.value || "3", 10) || 0));
+        setMode(String(_STUDIO_UI_ZOOM_STOPS[idx]), false);
+        _positionPopover();
+      });
+    }
+    return pop;
+  }
+
+  function closePopover() {
+    const pop = (typeof document !== "undefined") ? document.getElementById("agyZoomPopover") : null;
+    if (pop) pop.classList.remove("open");
+  }
+
+  function togglePopover(force) {
+    const pop = _ensurePopover();
+    if (!pop) return;
+    const next = (typeof force === "boolean") ? force : !pop.classList.contains("open");
+    if (next) {
+      _previewPopoverUi(_currentZoom, getMode());
+      pop.classList.add("open");
+      _positionPopover();
+    } else {
+      pop.classList.remove("open");
+    }
   }
 
   function apply() {
@@ -4163,6 +4288,8 @@ window.StudioUiScale = (function () {
       html.style.setProperty("--studio-ui-zoom", String(z));
     }
     _syncButton(mode, z);
+    _previewPopoverUi(z, mode);
+    _positionPopover();
     try {
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("studio-ui-zoom-change", { detail: { mode, zoom: z } }));
@@ -4172,7 +4299,12 @@ window.StudioUiScale = (function () {
   }
 
   function setMode(mode, notify) {
-    const m = _STUDIO_UI_ZOOM_MODES.includes(String(mode)) ? String(mode) : "auto";
+    const raw = String(mode || "auto").trim();
+    let m = "auto";
+    if (raw !== "auto") {
+      const n = parseFloat(raw);
+      m = Number.isFinite(n) ? String(Math.max(0.75, Math.min(1.5, Math.round(n * 100) / 100))) : "auto";
+    }
     try { localStorage.setItem(STUDIO_UI_ZOOM_KEY, m); } catch {}
     const z = apply();
     if (notify && typeof showToast === "function") {
@@ -4182,31 +4314,69 @@ window.StudioUiScale = (function () {
     return z;
   }
 
-  function cycle() {
-    const cur = getMode();
-    const idx = _STUDIO_UI_ZOOM_MODES.indexOf(cur);
-    const next = _STUDIO_UI_ZOOM_MODES[(idx + 1) % _STUDIO_UI_ZOOM_MODES.length];
-    return setMode(next, true);
+  function step(delta, notify) {
+    const d = delta >= 0 ? 1 : -1;
+    const curIdx = _nearestStopIndex(_currentZoom);
+    const nextIdx = Math.max(0, Math.min(_STUDIO_UI_ZOOM_STOPS.length - 1, curIdx + d));
+    return setMode(String(_STUDIO_UI_ZOOM_STOPS[nextIdx]), notify);
   }
 
   if (typeof window !== "undefined") {
     apply();
     window.addEventListener("resize", () => {
-      if (getMode() !== "auto") return;
-      clearTimeout(_resizeTimer);
-      _resizeTimer = setTimeout(() => apply(), 140);
+      if (getMode() === "auto") {
+        clearTimeout(_resizeTimer);
+        _resizeTimer = setTimeout(() => apply(), 140);
+      } else {
+        _positionPopover();
+      }
     });
     window.addEventListener("storage", (ev) => {
       if (ev && ev.key === STUDIO_UI_ZOOM_KEY) apply();
     });
+    document.addEventListener("click", (e) => {
+      const pop = document.getElementById("agyZoomPopover");
+      const btn = document.getElementById("agyZoomToggle");
+      if (!pop || !pop.classList.contains("open")) return;
+      if (pop.contains(e.target) || (btn && btn.contains(e.target))) return;
+      pop.classList.remove("open");
+    });
+    window.addEventListener("keydown", (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key;
+      const code = e.code;
+      if (k === "+" || k === "=" || code === "Equal" || code === "NumpadAdd") {
+        e.preventDefault();
+        step(1, true);
+      } else if (k === "-" || k === "_" || code === "Minus" || code === "NumpadSubtract") {
+        e.preventDefault();
+        step(-1, true);
+      } else if (k === "0" || code === "Digit0" || code === "Numpad0") {
+        e.preventDefault();
+        setMode("1", true);
+      }
+    });
+    window.addEventListener("wheel", (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (_isMangaPage()) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - _lastWheelTs < 140) return;
+      if (Math.abs(e.deltaY) < 1) return;
+      _lastWheelTs = now;
+      step(e.deltaY < 0 ? 1 : -1, true);
+    }, { passive: false });
   }
 
   return {
+    getStops: () => _STUDIO_UI_ZOOM_STOPS.slice(),
     getZoom: () => _currentZoom,
     getMode,
     apply,
     setMode,
-    cycle,
+    step,
+    togglePopover,
+    closePopover,
     _buttonLabel: () => _formatLabel(getMode(), _currentZoom),
   };
 })();
@@ -4225,7 +4395,7 @@ function _buildAgyNavClusterHtml() {
       <button type="button" class="agy-btn" onclick="history.forward()" title="前进下一页 (Alt+→)" aria-label="前进下一页">${_AGY_SVGS.forward}</button>
       <button type="button" class="agy-btn" onclick="openGlobalSearch()" title="全局快搜页面与资产 (Ctrl+K)" aria-label="全局快搜">${_AGY_SVGS.search}</button>
       <button type="button" class="agy-btn agy-lang-btn" id="agyLangToggle" data-i18n-ignore="1" data-lang="${_lang}" onclick="event.stopPropagation();if(window.StudioI18n)StudioI18n.cycleLang();" title="切换语言 / Switch Language (中文 · EN · 日本語)" aria-label="Switch Language">${_langLbl}</button>
-      <button type="button" class="agy-btn agy-lang-btn agy-zoom-btn" id="agyZoomToggle" data-i18n-ignore="1" onclick="event.stopPropagation();if(window.StudioUiScale)StudioUiScale.cycle();" title="界面缩放（自动适配 2K/4K 屏 · 点击切换：自动 / 100% / 115% / 130% / 145%）" aria-label="UI Scale">${_zoomLbl}</button>
+      <button type="button" class="agy-btn agy-lang-btn agy-zoom-btn" id="agyZoomToggle" data-i18n-ignore="1" onclick="event.stopPropagation();if(window.StudioUiScale)StudioUiScale.togglePopover();" title="界面缩放 · 点击拖动挡位 / Ctrl+滚轮 / Ctrl +/-" aria-label="UI Scale">${_zoomLbl}</button>
     </div>`;
 }
 
@@ -6455,6 +6625,9 @@ function closeGlobalSearch() {
       e.preventDefault();
       toggleStudioSidebar();
     } else if (e.key === "Escape") {
+      if (window.StudioUiScale && typeof window.StudioUiScale.closePopover === "function") {
+        window.StudioUiScale.closePopover();
+      }
       const m = document.getElementById("agySearchModal");
       if (m && m.classList.contains("open")) {
         closeGlobalSearch();

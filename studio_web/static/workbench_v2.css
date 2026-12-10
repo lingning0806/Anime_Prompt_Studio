@@ -361,7 +361,7 @@ body.sidebar-ready .wb2-mega-menu {
   grid-template-columns: 214px minmax(0, 1fr) 304px;
   grid-template-rows: minmax(0, 1fr);
   flex: 1 1 auto;
-  height: min(560px, calc(100vh - 204px));
+  height: min(560px, calc(100vh / var(--studio-ui-zoom, 1) - 204px));
   min-height: 0;
   overflow: hidden;
 }

@@ -328,7 +328,7 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.2.1"
 UPDATE_REPO = str(STUDIO_CONFIG.get("update_repo", "") or "").strip()
 UPDATE_MIRROR = str(STUDIO_CONFIG.get("update_mirror", "") or "").strip()
 COMMUNITY_REGISTRY_URL = str(STUDIO_CONFIG.get("community_registry_url", "") or "").strip()

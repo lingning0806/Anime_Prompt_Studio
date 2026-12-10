@@ -11,7 +11,8 @@
           "name": "黑白机能荷叶边女仆装",
           "tags": "maid outfit, black dress, white frilled apron, maid headdress, puff sleeves, teal ribbon necktie, layered ruffles",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/theme_maid_bw.jpg"
         },
         {
           "id": "theme_academy_coat",
@@ -275,7 +276,8 @@
           "icon": "🖤",
           "tags": "(sheer black pantyhose:1.3), translucent black tights, sheer legwear",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/acc_sheer_black_pantyhose_pure.jpg"
         },
         {
           "id": "acc_white_pantyhose",
@@ -283,7 +285,8 @@
           "icon": "🤍",
           "tags": "(white pantyhose:1.3), sheer white tights, legwear",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/acc_white_pantyhose.jpg"
         },
         {
           "id": "acc_white_thighhighs",
@@ -299,7 +302,8 @@
           "icon": "🎀",
           "tags": "(black thighhighs:1.25), (garter belt:1.3), garter straps, lace trim, zettai ryouiki",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/acc_double_garter_belt.jpg"
         },
         {
           "id": "acc_garter_strap",
@@ -339,7 +343,8 @@
           "icon": "🧤",
           "tags": "(black elbow gloves:1.3), satin opera gloves, long gloves",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/acc_gloves_opera.jpg"
         },
         {
           "id": "acc_gloves_lace_fingerless",
@@ -347,7 +352,8 @@
           "icon": "🧤",
           "tags": "(black fingerless gloves:1.3), lace gloves, gothic gloves",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/acc_gloves_lace_fingerless.jpg"
         },
         {
           "id": "acc_star_opera_gloves",
@@ -371,7 +377,8 @@
           "icon": "💎",
           "tags": "(drop earrings:1.3), (crescent and star earrings:1.3), gold jewelry, delicate dangling earrings",
           "source": "preset",
-          "nsfw": false
+          "nsfw": false,
+          "preview": "/wardrobe_preview/acc_earrings_studio.jpg"
         },
         {
           "id": "acc_star_hairpin_ribbon",

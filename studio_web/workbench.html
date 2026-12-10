@@ -111,6 +111,9 @@
             <button class="wb2-more-item" id="btnOpenModels" onclick="toggleTopMoreMenu(false);openModelsModal()">
               <span>🩺 环境体检与一键下载</span><span style="opacity:.6;">→</span>
             </button>
+            <button class="wb2-more-item" id="btnLaunchComfyMore" style="display:none;" onclick="toggleTopMoreMenu(false);launchLocalComfyFromUi()">
+              <span>▶ 一键启动 ComfyUI</span><span style="opacity:.65;font-size:10.5px;">本机</span>
+            </button>
             <button class="wb2-more-item" id="btnOpenMobileRemoteMore" onclick="toggleTopMoreMenu(false);openMobileRemoteModal()" title="手机端连接功能测试中，暂时不可用" style="opacity:.78;">
               <span>📱 手机远程遥控</span><span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(251,191,36,.16);color:#fbbf24;border:1px solid rgba(251,191,36,.35);white-space:nowrap;">测试中·暂不可用</span>
             </button>
@@ -344,6 +347,7 @@
 
         <!-- Sticky Bottom CTA -->
         <div class="wb2-left-footer">
+          <div id="wbComfyNoticeBar" style="display:none;margin-bottom:7px;padding:8px 10px;border-radius:9px;font-size:11.5px;line-height:1.5;"></div>
           <div class="wb2-cta-row">
             <button class="wb2-btn-generate" id="renderBtn" onclick="runComfyRender(false)">
               <span>生成出图</span>
@@ -2002,8 +2006,10 @@ let _svcHealth = {
   aiApiConfigured: false, aiApiBase: '', aiApiModel: '', aiVisionModel: '',
   aiReasoningEffort: 'auto', aiActiveProfileId: 'gemini', aiActiveProfileName: 'Gemini', aiProfiles: [],
   aiApiKeyMasked: '', aiHasApiKey: false, aiPresets: [],
+  comfyInstalled: true, comfyCanLaunch: false, comfyLaunchState: 'running', comfyLaunchMessage: '', autoStartComfy: true,
   camie: true, controlnet: true, checked: false,
 };
+let _comfyBootPollTimer = null;
 let _wbApiConfigDirty = false;
 let _wbApiCreatingNew = false;
 let _wbApiDeleteArmId = '';
@@ -2611,6 +2617,47 @@ function _applyServiceGating() {
   const activeImgProf = _getActiveWbCloudImgProfile();
   const cloudImgOk = !!(activeImgProf && activeImgProf.configured);
   const canGenerate = isCloudImg ? cloudImgOk : comfyOk;
+  const launchState = _svcHealth.comfyLaunchState || (comfyOk ? 'running' : 'idle');
+
+  const noticeEl = document.getElementById('wbComfyNoticeBar');
+  const launchMoreBtn = document.getElementById('btnLaunchComfyMore');
+  if (launchMoreBtn) {
+    launchMoreBtn.style.display = (!isCloudImg && !comfyOk && _svcHealth.comfyCanLaunch && launchState !== 'starting') ? 'flex' : 'none';
+  }
+  if (noticeEl) {
+    if (isCloudImg || comfyOk) {
+      noticeEl.style.display = 'none';
+      noticeEl.innerHTML = '';
+    } else if (launchState === 'starting') {
+      noticeEl.style.display = 'block';
+      noticeEl.style.background = 'rgba(56,189,248,0.10)';
+      noticeEl.style.border = '1px solid rgba(56,189,248,0.34)';
+      noticeEl.style.color = '#bae6fd';
+      noticeEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>⏳ 正在后台启动 ComfyUI...</span><button type="button" onclick="refreshServiceHealth(true,true)" style="padding:2px 8px;border-radius:6px;border:1px solid rgba(125,211,252,0.4);background:rgba(15,23,42,0.65);color:#e0f2fe;font-size:11px;cursor:pointer;">重检</button></div><div style="margin-top:3px;font-size:10.5px;color:#93c5fd;opacity:.9;">期间可正常选角、换装与 AI 改词，就绪后自动亮灯。</div>`;
+    } else if (launchState === 'not_installed' || !_svcHealth.comfyInstalled) {
+      noticeEl.style.display = 'block';
+      noticeEl.style.background = 'rgba(245,158,11,0.10)';
+      noticeEl.style.border = '1px solid rgba(245,158,11,0.38)';
+      noticeEl.style.color = '#fde68a';
+      noticeEl.innerHTML = `<div id="wbComfyInstallBanner"><div style="font-weight:700;color:#fef3c7;">📦 未检测到本机 ComfyUI</div><div style="margin:2px 0 6px;font-size:11px;color:#fcd34d;">可安装 ComfyUI、指定已有目录，或直接切云端生图：</div><div style="display:flex;flex-wrap:wrap;gap:5px;"><a href="https://www.comfy.org/download" target="_blank" rel="noopener" style="padding:3px 8px;border-radius:6px;background:rgba(245,158,11,0.2);border:1px solid rgba(251,191,36,0.45);color:#fef3c7;text-decoration:none;font-size:11px;font-weight:600;">下载安装 ↗</a><button type="button" onclick="openModelsModal()" style="padding:3px 8px;border-radius:6px;background:rgba(15,23,42,0.68);border:1px solid rgba(255,255,255,0.18);color:#e2e8f0;font-size:11px;cursor:pointer;">指定目录</button><button type="button" onclick="switchWbImageEngine('cloud_api')" style="padding:3px 8px;border-radius:6px;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.42);color:#bae6fd;font-size:11px;font-weight:600;cursor:pointer;">☁️ 切云端出图</button></div></div>`;
+    } else if (launchState === 'remote') {
+      noticeEl.style.display = 'block';
+      noticeEl.style.background = 'rgba(148,163,184,0.10)';
+      noticeEl.style.border = '1px solid rgba(148,163,184,0.30)';
+      noticeEl.style.color = '#cbd5e1';
+      noticeEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span>🌐 远程 ComfyUI 离线</span><button type="button" onclick="openModelsModal()" style="padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.18);background:rgba(15,23,42,0.68);color:#e2e8f0;font-size:11px;cursor:pointer;">检查接口</button></div>`;
+    } else if (_svcHealth.comfyCanLaunch) {
+      noticeEl.style.display = 'block';
+      noticeEl.style.background = 'rgba(251,191,36,0.09)';
+      noticeEl.style.border = '1px solid rgba(251,191,36,0.34)';
+      noticeEl.style.color = '#fde68a';
+      const subMsg = launchState === 'failed' ? (_svcHealth.comfyLaunchMessage || '上次启动失败，可重试或查看环境体检') : '本机 ComfyUI 未运行，可一键在后台拉起';
+      noticeEl.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span style="font-weight:600;">🟡 ${launchState === 'failed' ? '启动异常' : '本机 ComfyUI 未运行'}</span><button type="button" onclick="launchLocalComfyFromUi()" style="padding:3px 9px;border-radius:6px;border:1px solid rgba(52,211,153,0.48);background:rgba(16,185,129,0.20);color:#a7f3d0;font-size:11px;font-weight:700;cursor:pointer;">▶ 一键启动 ComfyUI</button></div><div style="margin-top:3px;font-size:10.5px;color:#fcd34d;opacity:.92;">${escapeHtml(subMsg)}</div>`;
+    } else {
+      noticeEl.style.display = 'none';
+      noticeEl.innerHTML = '';
+    }
+  }
 
   const renderBtn = document.getElementById('renderBtn');
   const rerollBtn = document.getElementById('rerollBtn');
@@ -2620,7 +2667,7 @@ function _applyServiceGating() {
     if (sp) {
       sp.textContent = isCloudImg
         ? (cloudImgOk ? '☁️ 云端生图' : '请先配云端 Key')
-        : (comfyOk ? '生成出图' : 'ComfyUI 未连接');
+        : (comfyOk ? '生成出图' : (launchState === 'starting' ? '⏳ ComfyUI 启动中...' : (launchState === 'not_installed' ? '未安装 ComfyUI' : 'ComfyUI 未连接')));
     }
   }
   if (rerollBtn && !_activePromptId) {
@@ -2633,10 +2680,54 @@ function _applyServiceGating() {
         ? `云端就绪 · ${(activeImgProf && activeImgProf.name) || ''} (${(activeImgProf && activeImgProf.model) || ''})`
         : '云端生图未填 Key · 点上方 ⚙ 配置';
     } else if (!comfyOk) {
-      stEl.textContent = 'ComfyUI 离线 · 请先启动 ComfyUI，点击顶栏状态点重检';
+      if (launchState === 'starting') stEl.textContent = '正在后台自动拉起 ComfyUI，可先选角/拼词';
+      else if (launchState === 'not_installed') stEl.textContent = '未安装本机 ComfyUI · 可点击上方安装指引或切换云端';
+      else stEl.textContent = 'ComfyUI 离线 · 点上方「一键启动」或切换云端生图';
     } else if (_svcHealth.gpuName) {
       stEl.textContent = `就绪 · ${_svcHealth.gpuName}`;
     }
+  }
+}
+
+function _stopComfyBootPoll() {
+  if (_comfyBootPollTimer) {
+    clearInterval(_comfyBootPollTimer);
+    _comfyBootPollTimer = null;
+  }
+}
+
+function _scheduleComfyBootPoll() {
+  const isCloudImg = _svcHealth.imageEngine === 'cloud_api';
+  if (!isCloudImg && !_svcHealth.comfy && _svcHealth.comfyLaunchState === 'starting') {
+    if (!_comfyBootPollTimer) {
+      _comfyBootPollTimer = setInterval(async () => {
+        const wasOffline = !_svcHealth.comfy;
+        await refreshServiceHealth(false, true);
+        if (_svcHealth.comfy) {
+          _stopComfyBootPoll();
+          if (wasOffline && typeof showToast === 'function') showToast('🟢 ComfyUI 已就绪，可以开始出图！');
+        } else if (_svcHealth.comfyLaunchState !== 'starting') {
+          _stopComfyBootPoll();
+        }
+      }, 3000);
+    }
+  } else {
+    _stopComfyBootPoll();
+  }
+}
+
+async function launchLocalComfyFromUi() {
+  try {
+    const res = await fetch('/api/comfy/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const d = await res.json();
+    if (d.message && typeof showToast === 'function') showToast(d.message);
+    await refreshServiceHealth(false, true);
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('启动请求失败：' + (e.message || e));
   }
 }
 
@@ -2752,12 +2843,18 @@ async function saveWbCloudImgConfig() {
   }
 }
 
-async function refreshServiceHealth(manual) {
+async function refreshServiceHealth(manual, forceHealth) {
   try {
-    const d = await fetch('/api/health', { cache: 'no-store' }).then(r => r.json());
+    const url = forceHealth ? '/api/health?force=1' : '/api/health';
+    const d = await fetch(url, { cache: 'no-store' }).then(r => r.json());
     const models = Array.isArray(d.ollama_models) ? d.ollama_models : [];
     _svcHealth = {
       comfy: !!d.comfy,
+      comfyInstalled: d.comfy_installed !== false,
+      comfyCanLaunch: !!d.comfy_can_launch,
+      comfyLaunchState: d.comfy_launch_state || (d.comfy ? 'running' : 'idle'),
+      comfyLaunchMessage: d.comfy_launch_message || '',
+      autoStartComfy: d.auto_start_comfy !== false,
       ollama: !!d.ollama && models.length > 0,
       ollamaCount: models.length,
       aiReady: !!d.ai_ready,
@@ -2832,6 +2929,7 @@ async function refreshServiceHealth(manual) {
     }
 
     _applyServiceGating();
+    _scheduleComfyBootPoll();
     if (manual) {
       const aiTxt = _svcHealth.aiProvider === 'openai_compat'
         ? (_svcHealth.aiApiConfigured ? `API (${_svcHealth.aiApiModel})` : 'API 未配置')
@@ -2841,6 +2939,7 @@ async function refreshServiceHealth(manual) {
   } catch (e) {
     _svcHealth = { ..._svcHealth, comfy: false, ollama: false, aiReady: false, camie: false, controlnet: false, gpuName: '', checked: true };
     _applyServiceGating();
+    _stopComfyBootPoll();
   }
 }
 

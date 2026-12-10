@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import shlex
 import shutil
 import socket
 import struct
@@ -618,7 +619,20 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.3.1"
+AUTO_START_COMFY = bool(STUDIO_CONFIG.get("auto_start_comfy", True))
+COMFY_LAUNCH_ARGS = str(STUDIO_CONFIG.get("comfy_launch_args", "") or "").strip()
+_COMFY_LAUNCH_LOCK = threading.Lock()
+_COMFY_LAUNCH_PROC = None
+_COMFY_LAUNCH_STATE = {
+    "state": "idle",
+    "pid": None,
+    "started_at": 0.0,
+    "mode": "",
+    "message": "",
+    "error": "",
+    "log_path": "",
+}
 UPDATE_REPO = str(STUDIO_CONFIG.get("update_repo", "") or "").strip()
 UPDATE_MIRROR = str(STUDIO_CONFIG.get("update_mirror", "") or "").strip()
 COMMUNITY_REGISTRY_URL = str(STUDIO_CONFIG.get("community_registry_url", "") or "").strip()
@@ -2309,7 +2323,9 @@ def _refresh_comfy_caps(force=False):
         if isinstance(cn, list) and cn and isinstance(cn[0], list):
             ckpts = [str(x) for x in cn[0]]
     except Exception:
-        pass
+        # Fail-fast when ComfyUI is offline so /api/health does not stall ~28s across 14 object_info probes
+        _COMFY_CAPS_CACHE["ts"] = now
+        return _COMFY_CAPS_CACHE
     try:
         with _urlopen_local(f"{COMFY_URL}/object_info/LoraLoader", timeout=2.5) as r:
             info = json.loads(r.read().decode("utf-8"))
@@ -2329,6 +2345,9 @@ def _refresh_comfy_caps(force=False):
             with _urlopen_local(f"{COMFY_URL}/object_info/{node_cls}", timeout=2.0) as r:
                 d = json.loads(r.read().decode("utf-8"))
             nodes[node_cls] = node_cls in d
+        except (urllib.error.URLError, TimeoutError, OSError):
+            nodes.setdefault(node_cls, False)
+            break
         except Exception:
             nodes.setdefault(node_cls, False)
     unets = None
@@ -2363,8 +2382,8 @@ def _anima_aux_ready():
     return te_ok and vae_ok
 
 
-def _get_available_checkpoints():
-    caps = _refresh_comfy_caps()
+def _get_available_checkpoints(comfy_online=None):
+    caps = {} if comfy_online is False else _refresh_comfy_caps()
     out = []
     ckpts = caps.get("checkpoints")
     if ckpts:
@@ -2698,7 +2717,8 @@ def _check_ollama_alive():
 
 def get_available_models():
     try:
-        with _urlopen_local(f"{OLLAMA_URL}/api/tags", timeout=3) as r:
+        tmo = 1.2 if _is_localhost_url(OLLAMA_URL) else 3.0
+        with _urlopen_local(f"{OLLAMA_URL}/api/tags", timeout=tmo) as r:
             data = json.loads(r.read().decode("utf-8"))
         return [m["name"] for m in data.get("models", [])]
     except Exception:
@@ -7169,6 +7189,286 @@ def _detect_comfy_python(root_dir, data_root=""):
     return ""
 
 
+def _detect_comfy_desktop_executable():
+    """Locate official ComfyUI Desktop launcher binary if installed."""
+    cands = []
+    if sys.platform == "win32":
+        local_app = os.environ.get("LOCALAPPDATA") or os.path.expanduser(r"~\AppData\Local")
+        cands.extend([
+            os.path.join(local_app, "Programs", "@comfyorgcomfyui-electron", "ComfyUI.exe"),
+            os.path.join(local_app, "Programs", "ComfyUI", "ComfyUI.exe"),
+            os.path.join(os.path.dirname(os.path.abspath(COMFY_ROOT)), "ComfyUI.exe") if COMFY_ROOT else "",
+        ])
+        for c in cands:
+            if c and os.path.isfile(c):
+                return os.path.abspath(c)
+    elif sys.platform == "darwin":
+        for c in ("/Applications/ComfyUI.app", os.path.expanduser("~/Applications/ComfyUI.app")):
+            if os.path.isdir(c):
+                return os.path.abspath(c)
+    return ""
+
+
+def _inspect_comfy_launch_capability():
+    """Inspect whether local ComfyUI is installed and can be auto-started by Strategy A."""
+    is_local = _is_localhost_url(COMFY_URL)
+    root_valid = _is_comfy_root_valid(COMFY_ROOT) or _is_comfy_root_valid(COMFY_DATA_ROOT)
+    desktop_exe = _detect_comfy_desktop_executable()
+    comfy_py = _detect_comfy_python(COMFY_ROOT, COMFY_DATA_ROOT)
+    main_py = os.path.join(COMFY_ROOT, "main.py") if COMFY_ROOT else ""
+    main_exists = bool(main_py and os.path.isfile(main_py))
+    inst_type = COMFY_INSTALL_TYPE or ("desktop" if desktop_exe else "standard")
+    installed = bool(root_valid or desktop_exe)
+    can_launch = bool(is_local and ((inst_type == "desktop" and desktop_exe) or (main_exists and comfy_py) or desktop_exe))
+    return {
+        "is_local": is_local,
+        "comfy_root_valid": root_valid,
+        "installed": installed,
+        "desktop_exe": desktop_exe,
+        "comfy_python": comfy_py,
+        "main_py": main_py if main_exists else "",
+        "install_type": inst_type,
+        "can_launch": can_launch,
+    }
+
+
+def _get_comfy_launch_status(comfy_ok=False):
+    cap = _inspect_comfy_launch_capability()
+    if comfy_ok:
+        if _COMFY_LAUNCH_STATE.get("state") == "starting":
+            _COMFY_LAUNCH_STATE["state"] = "running"
+            _COMFY_LAUNCH_STATE["message"] = "ComfyUI 已就绪"
+        return "running"
+    if not cap["is_local"]:
+        return "remote"
+    if not cap["installed"]:
+        return "not_installed"
+    st = str(_COMFY_LAUNCH_STATE.get("state") or "idle")
+    if st == "starting":
+        proc = _COMFY_LAUNCH_PROC
+        if proc is not None and proc.poll() is not None:
+            rc = proc.returncode
+            _COMFY_LAUNCH_STATE["state"] = "failed"
+            _COMFY_LAUNCH_STATE["error"] = f"进程提前退出 (code={rc})"
+            _COMFY_LAUNCH_STATE["message"] = "ComfyUI 启动失败，请查看 comfy_autostart.log"
+            return "failed"
+        started_at = float(_COMFY_LAUNCH_STATE.get("started_at") or 0.0)
+        if started_at and (time.time() - started_at) > 120.0:
+            _COMFY_LAUNCH_STATE["state"] = "failed"
+            _COMFY_LAUNCH_STATE["error"] = "启动等待超时 (>120s)"
+            _COMFY_LAUNCH_STATE["message"] = "ComfyUI 启动耗时过长，请检查终端或 comfy_autostart.log"
+            return "failed"
+        return "starting"
+    if st == "running":
+        # ComfyUI was closed later in the session
+        _COMFY_LAUNCH_STATE["state"] = "idle"
+        return "idle"
+    return st if st in ("idle", "failed") else "idle"
+
+
+def _watch_comfy_startup(expect_desktop=False):
+    global COMFY_URL
+    deadline = time.time() + 90.0
+    dmeta = _discover_comfy_desktop_meta() if expect_desktop else {}
+    desktop_port = int(dmeta.get("port") or 8000) if expect_desktop else 8188
+    while time.time() < deadline:
+        time.sleep(2.0)
+        if expect_desktop:
+            probed_url, online, _ = _probe_comfy_url(COMFY_URL, desktop_port=desktop_port)
+            if online and probed_url and probed_url != COMFY_URL:
+                COMFY_URL = probed_url
+        else:
+            online = False
+            try:
+                with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=0.9) as r:
+                    online = (r.status == 200)
+            except Exception:
+                online = False
+        if online:
+            _HEALTH_CACHE["ts"] = 0.0
+            _COMFY_CAPS_CACHE["ts"] = 0.0
+            with _COMFY_LAUNCH_LOCK:
+                _COMFY_LAUNCH_STATE["state"] = "running"
+                _COMFY_LAUNCH_STATE["error"] = ""
+                _COMFY_LAUNCH_STATE["message"] = "ComfyUI 已就绪"
+            return
+        proc = _COMFY_LAUNCH_PROC
+        if not expect_desktop and proc is not None and proc.poll() is not None:
+            rc = proc.returncode
+            _HEALTH_CACHE["ts"] = 0.0
+            with _COMFY_LAUNCH_LOCK:
+                _COMFY_LAUNCH_STATE["state"] = "failed"
+                _COMFY_LAUNCH_STATE["error"] = f"进程退出 (code={rc})"
+                _COMFY_LAUNCH_STATE["message"] = "ComfyUI 启动失败，请查看 comfy_autostart.log"
+            return
+
+
+def launch_local_comfyui(reason="manual", force=False):
+    """Non-blocking Strategy A background launcher for standard/portable ComfyUI and official Desktop."""
+    global _COMFY_LAUNCH_PROC
+    if reason == "startup" and not (AUTO_START_COMFY and IMAGE_ENGINE == "comfyui"):
+        return {"ok": False, "state": "skipped", "message": "已跳过自动启动"}
+    cap = _inspect_comfy_launch_capability()
+    if not cap["is_local"]:
+        return {"ok": False, "state": "remote", "message": "当前配置为远程 ComfyUI 地址，跳过本机拉起"}
+
+    try:
+        with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=0.8) as r:
+            if r.status == 200:
+                _HEALTH_CACHE["ts"] = 0.0
+                with _COMFY_LAUNCH_LOCK:
+                    _COMFY_LAUNCH_STATE["state"] = "running"
+                    _COMFY_LAUNCH_STATE["error"] = ""
+                    _COMFY_LAUNCH_STATE["message"] = "ComfyUI 已在线"
+                return {"ok": True, "state": "running", "already_running": True, "message": "ComfyUI 已在线"}
+    except Exception:
+        pass
+
+    if not cap["installed"]:
+        with _COMFY_LAUNCH_LOCK:
+            _COMFY_LAUNCH_STATE["state"] = "not_installed"
+            _COMFY_LAUNCH_STATE["error"] = ""
+            _COMFY_LAUNCH_STATE["message"] = "未检测到本机 ComfyUI，请先安装或定位目录"
+        return {
+            "ok": False,
+            "state": "not_installed",
+            "installed": False,
+            "message": "未检测到本机 ComfyUI，请先安装或定位目录",
+        }
+
+    with _COMFY_LAUNCH_LOCK:
+        cur_state = _COMFY_LAUNCH_STATE.get("state")
+        started_at = float(_COMFY_LAUNCH_STATE.get("started_at") or 0.0)
+        if cur_state == "starting" and not force and (time.time() - started_at) < 90.0:
+            proc_alive = (_COMFY_LAUNCH_PROC is None) or (_COMFY_LAUNCH_PROC.poll() is None)
+            if proc_alive:
+                return {
+                    "ok": True,
+                    "state": "starting",
+                    "already_starting": True,
+                    "pid": _COMFY_LAUNCH_STATE.get("pid"),
+                    "message": "ComfyUI 正在后台启动中...",
+                }
+
+        use_desktop = bool((cap["install_type"] == "desktop" and cap["desktop_exe"]) or (not cap["main_py"] and cap["desktop_exe"]))
+        if use_desktop:
+            exe = cap["desktop_exe"]
+            try:
+                if sys.platform == "win32":
+                    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                    p = subprocess.Popen(
+                        [exe],
+                        cwd=os.path.dirname(exe),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=flags,
+                    )
+                elif sys.platform == "darwin":
+                    p = subprocess.Popen(["open", exe], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    p = subprocess.Popen([exe], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                _COMFY_LAUNCH_PROC = p
+                _COMFY_LAUNCH_STATE.update({
+                    "state": "starting",
+                    "pid": p.pid,
+                    "started_at": time.time(),
+                    "mode": "desktop",
+                    "message": "正在后台拉起 ComfyUI Desktop...",
+                    "error": "",
+                    "log_path": "",
+                })
+                _HEALTH_CACHE["ts"] = 0.0
+                threading.Thread(target=_watch_comfy_startup, kwargs={"expect_desktop": True}, daemon=True).start()
+                return {"ok": True, "state": "starting", "mode": "desktop", "pid": p.pid, "message": "正在后台拉起 ComfyUI Desktop..."}
+            except Exception as e:
+                _COMFY_LAUNCH_STATE.update({"state": "failed", "error": str(e), "message": f"启动 ComfyUI Desktop 失败：{e}"})
+                return {"ok": False, "state": "failed", "error": str(e), "message": f"启动 ComfyUI Desktop 失败：{e}"}
+
+        if not cap["main_py"] or not cap["comfy_python"]:
+            _COMFY_LAUNCH_STATE.update({
+                "state": "idle",
+                "error": "未找到 ComfyUI Python 环境或 main.py",
+                "message": "已定位目录但缺少可用 Python / main.py，请手动启动或检查路径",
+            })
+            return {
+                "ok": False,
+                "state": "idle",
+                "installed": True,
+                "can_launch": False,
+                "message": "已定位目录但缺少可用 Python / main.py，请手动启动",
+            }
+
+        cmd = [cap["comfy_python"], cap["main_py"]]
+        extra_args = []
+        if COMFY_LAUNCH_ARGS:
+            try:
+                extra_args = shlex.split(COMFY_LAUNCH_ARGS, posix=(sys.platform != "win32"))
+            except Exception:
+                extra_args = COMFY_LAUNCH_ARGS.split()
+        parsed_cu = urllib.parse.urlparse(COMFY_URL)
+        want_port = parsed_cu.port or 8188
+        has_port_flag = any(t == "--port" or t.startswith("--port=") for t in extra_args)
+        if want_port != 8188 and not has_port_flag:
+            cmd.extend(["--port", str(want_port)])
+        cmd.extend(extra_args)
+        has_preview_flag = any(t == "--preview-method" or t.startswith("--preview-method=") for t in extra_args)
+        if not has_preview_flag:
+            cmd.extend(["--preview-method", "auto"])
+
+        log_path = os.path.join(BASE_DIR, "comfy_autostart.log")
+        try:
+            log_fh = open(log_path, "wb")
+            try:
+                if sys.platform == "win32":
+                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                    p = subprocess.Popen(
+                        cmd,
+                        cwd=COMFY_ROOT,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log_fh,
+                        stderr=subprocess.STDOUT,
+                        creationflags=flags,
+                    )
+                else:
+                    p = subprocess.Popen(
+                        cmd,
+                        cwd=COMFY_ROOT,
+                        stdin=subprocess.DEVNULL,
+                        stdout=log_fh,
+                        stderr=subprocess.STDOUT,
+                        start_new_session=True,
+                    )
+            finally:
+                log_fh.close()
+            _COMFY_LAUNCH_PROC = p
+            _COMFY_LAUNCH_STATE.update({
+                "state": "starting",
+                "pid": p.pid,
+                "started_at": time.time(),
+                "mode": "standard",
+                "message": "正在后台拉起本机 ComfyUI...",
+                "error": "",
+                "log_path": log_path,
+            })
+            _HEALTH_CACHE["ts"] = 0.0
+            threading.Thread(target=_watch_comfy_startup, kwargs={"expect_desktop": False}, daemon=True).start()
+            return {"ok": True, "state": "starting", "mode": "standard", "pid": p.pid, "message": "正在后台拉起本机 ComfyUI..."}
+        except Exception as e:
+            _COMFY_LAUNCH_STATE.update({"state": "failed", "error": str(e), "message": f"启动本机 ComfyUI 失败：{e}", "log_path": log_path})
+            return {"ok": False, "state": "failed", "error": str(e), "message": f"启动本机 ComfyUI 失败：{e}"}
+
+
+def update_comfy_autostart_config(body):
+    global AUTO_START_COMFY
+    enabled = bool((body or {}).get("auto_start_comfy", True))
+    AUTO_START_COMFY = enabled
+    STUDIO_CONFIG["auto_start_comfy"] = enabled
+    _atomic_write_json(_studio_config_path(), STUDIO_CONFIG)
+    _HEALTH_CACHE["ts"] = 0.0
+    return {"ok": True, "auto_start_comfy": AUTO_START_COMFY}
+
+
 def _refresh_runtime_model_globals():
     global CHECKPOINT_NAME, CONTROLNET_UNION_NAME, ANIMA_UPSCALE_NAME
     ckpt_dirs = _get_comfy_model_dirs("checkpoints")
@@ -7387,6 +7687,8 @@ def build_setup_diagnostics():
     ollama_online = bool(ollama_models) or _check_ollama_alive()
     ai_meta = _get_ai_status_summary(ollama_models)
     img_cfg = get_image_api_config_public()
+    cap = _inspect_comfy_launch_capability()
+    launch_state = _get_comfy_launch_status(comfy_online)
     missing_required = (0 if comfy_root_valid else 1) + (0 if has_any_ckpt else 1)
     return {
         "ok": True,
@@ -7401,6 +7703,11 @@ def build_setup_diagnostics():
         "comfy_url": COMFY_URL,
         "comfy_port": comfy_port,
         "comfy_online": comfy_online,
+        "comfy_installed": cap["installed"],
+        "comfy_can_launch": cap["can_launch"],
+        "comfy_launch_state": launch_state,
+        "comfy_launch_message": str(_COMFY_LAUNCH_STATE.get("message") or ""),
+        "auto_start_comfy": AUTO_START_COMFY,
         "comfy_python": comfy_py,
         "desktop_detected": bool(dmeta.get("found")),
         "extra_model_dirs_count": sum(len(_get_comfy_model_dirs(k)) for k in ("checkpoints", "loras", "controlnet", "upscale_models")),
@@ -9058,11 +9365,18 @@ class Handler(BaseHTTPRequestHandler):
                 c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len(CHARACTERS_LIST)
                 pa_cnt = len(load_pose_atlas_index().get("poses", []))
                 caps = _refresh_comfy_caps().get("nodes") or {} if comfy_ok else {}
-                ckpts = _get_available_checkpoints()
+                ckpts = _get_available_checkpoints(comfy_online=comfy_ok)
+                launch_cap = _inspect_comfy_launch_capability()
+                launch_state = _get_comfy_launch_status(comfy_ok)
                 out = {
                     "comfy": comfy_ok,
                     "comfy_url": COMFY_URL,
                     "comfy_install_type": COMFY_INSTALL_TYPE,
+                    "comfy_installed": launch_cap["installed"],
+                    "comfy_can_launch": launch_cap["can_launch"],
+                    "comfy_launch_state": launch_state,
+                    "comfy_launch_message": str(_COMFY_LAUNCH_STATE.get("message") or ""),
+                    "auto_start_comfy": AUTO_START_COMFY,
                     "gpu_name": gpu_name,
                     "platform": sys.platform,
                     "is_mps": _comfy_uses_mps(),
@@ -9721,6 +10035,10 @@ class Handler(BaseHTTPRequestHandler):
                 out = _start_setup_download(["camie_v2"], use_mirror=bool(body.get("mirror", True)))
             elif self.path == "/api/setup/scan_comfy":
                 out = scan_and_configure_comfy(body.get("custom_root", ""), body.get("custom_url", ""))
+            elif self.path == "/api/comfy/launch":
+                out = launch_local_comfyui(reason="manual", force=bool(body.get("force")))
+            elif self.path == "/api/comfy/autostart_config":
+                out = update_comfy_autostart_config(body)
             elif self.path == "/api/setup/download":
                 ids = body.get("item_ids") if body.get("item_ids") is not None else body.get("item_id")
                 out = _start_setup_download(ids, use_mirror=bool(body.get("mirror", True)))
@@ -11033,6 +11351,8 @@ if __name__ == "__main__":
     if args.doctor:
         sys.exit(run_doctor(write_config=args.write_config))
     _ensure_comfy_ws_bridge()
+    if AUTO_START_COMFY and IMAGE_ENGINE == "comfyui" and _is_localhost_url(COMFY_URL):
+        threading.Thread(target=launch_local_comfyui, kwargs={"reason": "startup"}, daemon=True).start()
     RUNTIME_BIND_HOST = str(args.host or "127.0.0.1").strip()
     RUNTIME_BIND_PORT = int(args.port or PORT)
     print(f"Anime Prompt Studio v{APP_VERSION} running at http://{args.host}:{args.port}", flush=True)

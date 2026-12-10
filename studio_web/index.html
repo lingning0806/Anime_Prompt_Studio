@@ -16,7 +16,7 @@
         <img src="/static/brand/xingying_logo_v2_badge.svg" alt="星映 · Konstellation Atelier" style="width:48px;height:48px;border-radius:50%;flex-shrink:0;box-shadow:0 6px 20px rgba(0,0,0,0.4);" />
         <div>
           <h1 class="page-title" style="margin:0;">星映 · Konstellation Atelier</h1>
-          <div class="page-desc">一站式暗房创作工作台（No.8199）· 角色锚点、服设衣柜、姿势骨架、画风配方与漫画工坊</div>
+          <div class="page-desc">一站式暗房创作工作台 · 角色锚点、服设衣柜、姿势骨架、画风配方与可扩展创作工坊</div>
         </div>
       </div>
       <div class="row">
@@ -92,20 +92,47 @@ function pickChar(m) {
 }
 StudioStore.ready.then(syncHomeChar);
 
-fetch('/api/health', { cache: 'no-store' }).then(r => r.json()).then(d => {
-  if (typeof _hydrateNavCountsFromHealth === 'function') _hydrateNavCountsFromHealth(d);
-  document.getElementById('dotComfy').className = 'dot ' + (d.comfy ? 'on' : 'off');
-  const gpuLabel = d.gpu_name ? `${d.gpu_name} 就绪` : 'GPU 就绪';
-  document.getElementById('txtComfy').textContent = d.comfy ? `在线 · ${gpuLabel}` : '离线';
-  document.getElementById('dotOllama').className = 'dot ' + (d.ollama ? 'on' : 'off');
-  document.getElementById('txtOllama').textContent = d.ollama ? `在线 · ${d.ollama_models.length} 个本地模型` : '离线（可选）';
-  document.getElementById('dotCn').className = 'dot ' + (d.controlnet ? 'on' : 'off');
-  document.getElementById('txtCn').textContent = d.controlnet ? '已就绪 · OpenPose / Depth 可用' : '未检测到模型（可选）';
-  const c = d.counts || {};
-  document.getElementById('txtTotalAssets').textContent = `${(c.wardrobe||0)+(c.poses||0)+(c.styles||0)} 项`;
-  const paNote = c.pose_atlas ? ` · 3D图鉴 ${c.pose_atlas}` : '';
-  document.getElementById('txtBreakdown').textContent = `服设 ${c.wardrobe||0} · 姿势 ${c.poses||0} · 画风 ${c.styles||0}${paNote}`;
-}).catch(() => {});
+async function launchComfyFromHome(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 启动中...'; }
+  try {
+    const res = await fetch('/api/comfy/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await res.json();
+    if (d.message && typeof showToast === 'function') showToast(d.message);
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('启动失败：' + (e.message || e));
+  }
+  setTimeout(loadHomeHealth, 1500);
+}
+
+function loadHomeHealth() {
+  fetch('/api/health', { cache: 'no-store' }).then(r => r.json()).then(d => {
+    if (typeof _hydrateNavCountsFromHealth === 'function') _hydrateNavCountsFromHealth(d);
+    document.getElementById('dotComfy').className = 'dot ' + (d.comfy ? 'on' : 'off');
+    const gpuLabel = d.gpu_name ? `${d.gpu_name} 就绪` : 'GPU 就绪';
+    const cTxt = document.getElementById('txtComfy');
+    if (d.comfy) {
+      cTxt.textContent = `在线 · ${gpuLabel}`;
+    } else if (d.comfy_launch_state === 'starting') {
+      cTxt.textContent = '⏳ 正在后台启动 ComfyUI...';
+      setTimeout(loadHomeHealth, 3500);
+    } else if (d.comfy_launch_state === 'not_installed') {
+      cTxt.innerHTML = '未安装 · <a href="#" onclick="event.preventDefault();if(typeof openSetupCenterModal===\'function\')openSetupCenterModal();" style="color:#7dd3fc;">安装 / 定位指引</a>';
+    } else if (d.comfy_can_launch) {
+      cTxt.innerHTML = '离线 · <button type="button" class="btn btn-sm" style="padding:1px 7px;font-size:11px;margin-left:4px;" onclick="launchComfyFromHome(this)">▶ 启动</button>';
+    } else {
+      cTxt.textContent = '离线';
+    }
+    document.getElementById('dotOllama').className = 'dot ' + (d.ollama ? 'on' : 'off');
+    document.getElementById('txtOllama').textContent = d.ollama ? `在线 · ${d.ollama_models.length} 个本地模型` : '离线（可选）';
+    document.getElementById('dotCn').className = 'dot ' + (d.controlnet ? 'on' : 'off');
+    document.getElementById('txtCn').textContent = d.controlnet ? '已就绪 · OpenPose / Depth 可用' : '未检测到模型（可选）';
+    const c = d.counts || {};
+    document.getElementById('txtTotalAssets').textContent = `${(c.wardrobe||0)+(c.poses||0)+(c.styles||0)} 项`;
+    const paNote = c.pose_atlas ? ` · 3D图鉴 ${c.pose_atlas}` : '';
+    document.getElementById('txtBreakdown').textContent = `服设 ${c.wardrobe||0} · 姿势 ${c.poses||0} · 画风 ${c.styles||0}${paNote}`;
+  }).catch(() => {});
+}
+loadHomeHealth();
 
 async function loadRecentGallery() {
   await StudioStore.ready;

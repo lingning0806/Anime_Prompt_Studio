@@ -4931,7 +4931,7 @@ async function refreshSetupCenterModal(showToastOnScan) {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <strong style="font-size:13.5px;color:#f8fafc;">0. ComfyUI 本体与目录定位</strong>
-            ${d.comfy_online ? pill(true, `🟢 服务在线 (${d.comfy_port || 8188}${d.comfy_install_type === "desktop" ? " · Desktop" : ""})`) : (d.comfy_root_valid ? pill(false, "🟡 已定位目录 · 请启动 ComfyUI", true) : pill(false, "🔴 未找到 ComfyUI"))}
+            ${d.comfy_online ? pill(true, `🟢 服务在线 (${d.comfy_port || 8188}${d.comfy_install_type === "desktop" ? " · Desktop" : ""})`) : (d.comfy_launch_state === "starting" ? pill(false, "⏳ 正在后台启动 ComfyUI...", true) : (d.comfy_root_valid ? pill(false, "🟡 已定位目录 · 请启动 ComfyUI", true) : pill(false, "🔴 未找到 ComfyUI")))}
             ${d.desktop_detected ? pill(true, "💻 ComfyUI Desktop 兼容") : ""}
             ${(d.platform === "darwin" || d.is_mps) ? pill(true, "🍎 Apple Silicon MPS 自动适配") : ""}
           </div>
@@ -4942,6 +4942,13 @@ async function refreshSetupCenterModal(showToastOnScan) {
           <input type="text" id="setupComfyUrlInput" value="${escapeHtml(d.comfy_url || "http://127.0.0.1:8188")}" placeholder="接口 URL（默认 :8188，Desktop 默认 :8000）" style="flex:1;min-width:170px;padding:6px 10px;border-radius:8px;background:#0b0f19;border:1px solid rgba(255,255,255,0.12);color:#e6edf7;font-size:12px;" />
           <button type="button" onclick="_triggerSetupScanComfy(false)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.44);color:#bae6fd;">🔍 自动扫描</button>
           <button type="button" onclick="_triggerSetupScanComfy(true)" style="padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#e2e8f0;">保存路径/端口</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,0.08);">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#cbd5e1;cursor:pointer;">
+            <input type="checkbox" id="setupAutoStartComfyChk" ${d.auto_start_comfy !== false ? "checked" : ""} onchange="_toggleSetupAutoStartComfy(this.checked)" />
+            <span>启动星映时自动后台拉起本机 ComfyUI（云端/远程模式自动跳过）</span>
+          </label>
+          ${(!d.comfy_online && d.comfy_can_launch) ? `<button type="button" id="setupLaunchComfyBtn" onclick="_triggerSetupLaunchComfy(this)" style="padding:4px 10px;border-radius:7px;font-size:11.5px;font-weight:600;cursor:pointer;background:rgba(16,185,129,0.18);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;">▶ 立即启动 ComfyUI</button>` : ""}
         </div>
         ${desktopMetaNote}
       </div>
@@ -5129,6 +5136,39 @@ async function _triggerSetupScanComfy(useInput) {
     await refreshSetupCenterModal(false);
   } catch (e) {
     if (typeof showToast === "function") showToast("扫描失败：" + (e.message || e));
+  }
+}
+
+async function _toggleSetupAutoStartComfy(enabled) {
+  try {
+    const res = await fetch("/api/comfy/autostart_config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_start_comfy: !!enabled }),
+    });
+    const d = await res.json();
+    if (typeof showToast === "function") showToast(d.auto_start_comfy ? "已开启启动星映时自动拉起 ComfyUI" : "已关闭自动拉起 ComfyUI");
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false, true);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("保存失败：" + (e.message || e));
+  }
+}
+
+async function _triggerSetupLaunchComfy(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ 启动中..."; }
+  try {
+    const res = await fetch("/api/comfy/launch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const d = await res.json();
+    if (d.message && typeof showToast === "function") showToast(d.message);
+    await refreshSetupCenterModal(false);
+    if (typeof refreshServiceHealth === "function") refreshServiceHealth(false, true);
+  } catch (e) {
+    if (typeof showToast === "function") showToast("启动失败：" + (e.message || e));
+    if (btn) { btn.disabled = false; btn.textContent = "▶ 立即启动 ComfyUI"; }
   }
 }
 

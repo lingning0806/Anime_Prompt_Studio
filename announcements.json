@@ -3,6 +3,24 @@
   "updated_at": "2026-12-10",
   "announcements": [
     {
+      "id": "v2.3.1-release",
+      "level": "release",
+      "pinned": true,
+      "date": "2026-12-10",
+      "expires_at": "2027-06-30",
+      "min_version": "2.1.0",
+      "title": "v2.3.1 补丁：修复离线 /api/health 卡顿 28 秒问题 ＋ 启动自动拉起 ComfyUI",
+      "title_en": "v2.3.1 Patch: Fix 28s Offline /api/health Stall + Auto-Start Local ComfyUI",
+      "title_ja": "v2.3.1 パッチ：オフライン時の /api/health 28秒停止修正＋ComfyUI 自動起動",
+      "body": "本次重点修复与体验优化：\n- **根治未开 ComfyUI 首次 `/api/health` 卡顿 ~28 秒**：`_get_available_checkpoints` 离线直走本地扫描、`_refresh_comfy_caps` 首个节点失连即刻熔断，离线首屏秒开（感谢星奏定位反馈！）\n- **唤起星映自动后台拉起 ComfyUI（策略 A）**：本机 `comfyui` 模式下启动工作台自动后台异步拉起标准版 / ComfyUI Desktop（可在「环境体检」开关，远程与云端生图模式自动跳过），顶栏与出图区支持 **▶ 一键启动 ComfyUI**\n- **未安装温和引导**：未检测到本机 ComfyUI 时不阻塞弹错，直接提供「下载安装 ↗ / 指定目录 / ☁️ 切云端出图」三路入口",
+      "body_en": "Fixes & UX improvements in v2.3.1:\n- **Fixed ~28s `/api/health` Stall When ComfyUI Is Offline**: `_get_available_checkpoints(comfy_online=False)` skips HTTP and scans disk directly, while `_refresh_comfy_caps()` fails fast on the first offline probe\n- **Auto-Start Local ComfyUI (Strategy A)**: Automatically launches standard or Desktop ComfyUI asynchronously in the background when starting Studio in local `comfyui` mode (toggleable in Setup Diagnostics; skipped in cloud/remote modes), plus one-click launch buttons\n- **Not-Installed Guidance**: Shows a non-blocking banner with Download / Locate Folder / Switch to Cloud Image API actions when ComfyUI is absent",
+      "body_ja": "v2.3.1 の修正・改善内容：\n- **ComfyUI オフライン時の `/api/health` 約28秒停止を解消**：オフライン時は HTTP 探索を行わずローカルディスクを直接スキャンするよう修正\n- **ComfyUI バックグラウンド自動起動（戦略 A）**：ローカル `comfyui` モード起動時に通常版 / Desktop 版を非同期で自動起動（環境診断から切替可能、クラウド・リモート時はスキップ）\n- **未導入時の案内バー**：未検出時はダウンロード・ディレクトリ指定・クラウド生成切替の3ルートを非ブロッキング表示",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_label": "查看 Release 详情",
+      "link_label_en": "View Release",
+      "link_label_ja": "リリースを見る"
+    },
+    {
       "id": "v2.3.0-release",
       "level": "release",
       "pinned": true,

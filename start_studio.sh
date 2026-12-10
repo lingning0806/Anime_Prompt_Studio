@@ -41,7 +41,7 @@ if ! "$PY_EXE" -c "import PIL, numpy" 2>/dev/null; then
   echo "    PY_EXE=\"/path/to/ComfyUI/.venv/bin/python\" bash start_studio.sh"
 fi
 
-PORT="$("$PY_EXE" -c 'import json,os; p="studio_config.json"; print(json.load(open(p)).get("port",8199) if os.path.isfile(p) else 8199)' 2>/dev/null || echo 8199)"
+PORT="$("$PY_EXE" -c 'import json,os; p=next((x for x in ("config/studio_config.json","studio_config.json") if os.path.isfile(x)), ""); print(json.load(open(p)).get("port",8199) if p else 8199)' 2>/dev/null || echo 8199)"
 URL="http://127.0.0.1:${PORT}/workbench.html"
 echo "[Anime Prompt Studio] Starting on ${URL} using ${PY_EXE}"
 

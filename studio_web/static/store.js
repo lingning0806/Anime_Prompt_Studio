@@ -4084,11 +4084,139 @@ const _AGY_PAGE_LABELS = {
   manga_studio: "漫画工坊",
 };
 
+const STUDIO_UI_ZOOM_KEY = "studio_ui_zoom";
+const _STUDIO_UI_ZOOM_MODES = ["auto", "1", "1.15", "1.3", "1.45"];
+
+window.StudioUiScale = (function () {
+  let _currentZoom = 1;
+  let _resizeTimer = null;
+
+  function _isMangaPage() {
+    try {
+      if (document.querySelector(".manga-topbar-left")) return true;
+      if (document.body && document.body.classList.contains("manga-body")) return true;
+      if (typeof location !== "undefined" && /\/manga\.html(?:$|[?#])/i.test(String(location.pathname || ""))) return true;
+    } catch {}
+    return false;
+  }
+
+  function getMode() {
+    try {
+      const m = String(localStorage.getItem(STUDIO_UI_ZOOM_KEY) || "auto").trim();
+      return _STUDIO_UI_ZOOM_MODES.includes(m) ? m : "auto";
+    } catch {
+      return "auto";
+    }
+  }
+
+  function _measureBaseViewportWidth() {
+    if (typeof window === "undefined") return 1440;
+    const html = document.documentElement;
+    if (!html || !html.style.zoom) return window.innerWidth || (html ? html.clientWidth : 1440) || 1440;
+    const prev = html.style.zoom;
+    html.style.zoom = "";
+    const vw = window.innerWidth || html.clientWidth || 1440;
+    html.style.zoom = prev;
+    return vw;
+  }
+
+  function resolveZoom(mode) {
+    const m = mode || getMode();
+    if (m !== "auto") {
+      const n = parseFloat(m);
+      return Number.isFinite(n) && n >= 0.75 && n <= 2.0 ? n : 1;
+    }
+    if (_isMangaPage()) return 1;
+    const vw = _measureBaseViewportWidth();
+    if (vw >= 2800) return 1.45;
+    if (vw >= 2300) return 1.3;
+    if (vw >= 1920) return 1.12;
+    return 1;
+  }
+
+  function _formatLabel(mode, z) {
+    const pct = Math.round(z * 100) + "%";
+    if (mode === "auto") return z === 1 ? "A·100%" : ("A·" + pct);
+    return pct;
+  }
+
+  function _syncButton(mode, z) {
+    const btn = (typeof document !== "undefined") ? document.getElementById("agyZoomToggle") : null;
+    if (!btn) return;
+    const pct = Math.round(z * 100) + "%";
+    btn.textContent = _formatLabel(mode, z);
+    btn.classList.toggle("is-scaled", mode !== "auto" || z !== 1);
+    btn.setAttribute("data-zoom-mode", mode);
+    btn.title = mode === "auto"
+      ? `界面缩放：自动 (${pct}) · 点击切换 (自动 / 100% / 115% / 130% / 145%)`
+      : `界面缩放：${pct} · 点击切换 (自动 / 100% / 115% / 130% / 145%)`;
+  }
+
+  function apply() {
+    const mode = getMode();
+    const z = resolveZoom(mode);
+    _currentZoom = z;
+    if (typeof document !== "undefined" && document.documentElement) {
+      const html = document.documentElement;
+      const targetZoom = z === 1 ? "" : String(z);
+      if (html.style.zoom !== targetZoom) html.style.zoom = targetZoom;
+      html.style.setProperty("--studio-ui-zoom", String(z));
+    }
+    _syncButton(mode, z);
+    try {
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("studio-ui-zoom-change", { detail: { mode, zoom: z } }));
+      }
+    } catch {}
+    return z;
+  }
+
+  function setMode(mode, notify) {
+    const m = _STUDIO_UI_ZOOM_MODES.includes(String(mode)) ? String(mode) : "auto";
+    try { localStorage.setItem(STUDIO_UI_ZOOM_KEY, m); } catch {}
+    const z = apply();
+    if (notify && typeof showToast === "function") {
+      const pct = Math.round(z * 100) + "%";
+      showToast(m === "auto" ? `界面缩放：自动 (${pct})` : `界面缩放：${pct}`);
+    }
+    return z;
+  }
+
+  function cycle() {
+    const cur = getMode();
+    const idx = _STUDIO_UI_ZOOM_MODES.indexOf(cur);
+    const next = _STUDIO_UI_ZOOM_MODES[(idx + 1) % _STUDIO_UI_ZOOM_MODES.length];
+    return setMode(next, true);
+  }
+
+  if (typeof window !== "undefined") {
+    apply();
+    window.addEventListener("resize", () => {
+      if (getMode() !== "auto") return;
+      clearTimeout(_resizeTimer);
+      _resizeTimer = setTimeout(() => apply(), 140);
+    });
+    window.addEventListener("storage", (ev) => {
+      if (ev && ev.key === STUDIO_UI_ZOOM_KEY) apply();
+    });
+  }
+
+  return {
+    getZoom: () => _currentZoom,
+    getMode,
+    apply,
+    setMode,
+    cycle,
+    _buttonLabel: () => _formatLabel(getMode(), _currentZoom),
+  };
+})();
+
 function _buildAgyNavClusterHtml() {
   const _lang = (typeof window !== "undefined" && window.StudioI18n && typeof window.StudioI18n.getLang === "function")
     ? window.StudioI18n.getLang()
     : (function () { try { return localStorage.getItem("studio_lang") || "zh"; } catch { return "zh"; } })();
   const _langLbl = _lang === "ja" ? "日" : (_lang === "en" ? "EN" : "中");
+  const _zoomLbl = (typeof window !== "undefined" && window.StudioUiScale) ? window.StudioUiScale._buttonLabel() : "A·100%";
   return `
     <div class="agy-nav-cluster" id="agyNavCluster">
       <a class="agy-btn agy-logo" href="/index.html" title="工作室总览 · ${STUDIO_TITLE}" aria-label="工作室总览" style="padding:1px;"><img src="/static/brand/xingying_logo_v2_favicon.svg" alt="星映" style="width:28px;height:28px;display:block;border-radius:50%;box-shadow:0 0 0 1px rgba(240,210,131,0.34),0 0 10px rgba(240,210,131,0.18);" /></a>
@@ -4097,6 +4225,7 @@ function _buildAgyNavClusterHtml() {
       <button type="button" class="agy-btn" onclick="history.forward()" title="前进下一页 (Alt+→)" aria-label="前进下一页">${_AGY_SVGS.forward}</button>
       <button type="button" class="agy-btn" onclick="openGlobalSearch()" title="全局快搜页面与资产 (Ctrl+K)" aria-label="全局快搜">${_AGY_SVGS.search}</button>
       <button type="button" class="agy-btn agy-lang-btn" id="agyLangToggle" data-i18n-ignore="1" data-lang="${_lang}" onclick="event.stopPropagation();if(window.StudioI18n)StudioI18n.cycleLang();" title="切换语言 / Switch Language (中文 · EN · 日本語)" aria-label="Switch Language">${_langLbl}</button>
+      <button type="button" class="agy-btn agy-lang-btn agy-zoom-btn" id="agyZoomToggle" data-i18n-ignore="1" onclick="event.stopPropagation();if(window.StudioUiScale)StudioUiScale.cycle();" title="界面缩放（自动适配 2K/4K 屏 · 点击切换：自动 / 100% / 115% / 130% / 145%）" aria-label="UI Scale">${_zoomLbl}</button>
     </div>`;
 }
 
@@ -4164,6 +4293,9 @@ function renderSidebar(activeKey) {
         <span class="agy-page-crumb">${escapeHtml(STUDIO_TITLE)} · ${escapeHtml(pageLbl)}</span>
       </div>
       <div class="agy-topbar-right" id="agyTopbarRight"></div>`;
+  }
+  if (window.StudioUiScale && typeof window.StudioUiScale.apply === "function") {
+    window.StudioUiScale.apply();
   }
 
   const item = (key, href, label, badgeHtml = "") => `
@@ -4458,13 +4590,20 @@ async function refreshSetupCenterModal(showToastOnScan) {
       const actBtn = m.installed
         ? `<span style="font-size:11.5px;font-weight:700;color:#6ee7b7;padding:5px 10px;">✓ 已安装</span>`
         : `<button type="button" ${dl.running ? "disabled" : ""} onclick='_triggerSetupDownload([${JSON.stringify(m.id)}])' style="flex-shrink:0;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;background:rgba(95,160,255,0.20);border:1px solid rgba(95,160,255,0.50);color:#dbeafe;">${btnText}</button>`;
+      const ckptOptional = (m.category === "checkpoint" && !!d.has_checkpoint);
+      const isMissingReq = !m.installed && m.tier === "required" && !ckptOptional;
+      const statusBadge = m.installed
+        ? pill(true, "已就绪")
+        : (ckptOptional
+            ? pill(false, "未安装（可选备选）", true)
+            : pill(false, isMissingReq ? "缺失 · 必装其一" : "未安装（可选）", !isMissingReq));
       return `
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 13px;border-radius:10px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,${m.installed ? "0.10" : "0.08"});">
           <div style="min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
               <strong style="font-size:13px;color:#f1f5f9;">${escapeHtml(m.name)}</strong>
               <span style="font-size:11px;color:#7f91ad;">${escapeHtml(m.size_label)}</span>
-              ${m.installed ? pill(true, "已就绪") : pill(false, m.tier === "required" ? "缺失 · 推荐必装" : "未安装（可选）", m.tier !== "required")}
+              ${statusBadge}
             </div>
             <div style="font-size:11.5px;color:#93a4c2;margin-top:4px;line-height:1.45;">${escapeHtml(m.note)}</div>
           </div>
@@ -4565,6 +4704,7 @@ async function refreshSetupCenterModal(showToastOnScan) {
           </div>
           <button type="button" onclick="_openSetupDir('checkpoints')" style="padding:4px 9px;border-radius:7px;font-size:11.5px;cursor:pointer;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#cbd5e1;">📁 checkpoints 目录</button>
         </div>
+        ${(Array.isArray(d.checkpoints) && d.checkpoints.length) ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:9px;padding:7px 10px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(52,211,153,0.22);font-size:11.5px;color:#a7f3d0;"><span style="color:#6ee7b7;font-weight:700;">已识别本机底模：</span>${d.checkpoints.map(fn => `<code style="padding:1px 6px;border-radius:5px;background:rgba(15,23,42,0.72);border:1px solid rgba(52,211,153,0.28);color:#d1fae5;font-size:11px;">${escapeHtml(fn)}</code>`).join("")}</div>` : ""}
         <div style="display:flex;flex-direction:column;gap:8px;">${reqModels.map(renderModelCard).join("")}</div>
       </div>
 
@@ -5508,6 +5648,9 @@ if (typeof document !== "undefined") {
         _mountAgyClusterIntoTopbar(wbTopbar);
         _ensureAgyBackdrop();
         _syncAgySidebarUI(_getInitialSidebarOpen());
+  if (window.StudioUiScale && typeof window.StudioUiScale.apply === "function") {
+    window.StudioUiScale.apply();
+  }
   if (window.StudioI18n && typeof window.StudioI18n.apply === "function") {
     window.StudioI18n.apply();
   }

@@ -1,6 +1,6 @@
 /* Studio v2 Pro Workbench Layout — Darkroom 3-Pane Canvas + Drawers */
 body.wb2-body {
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   background: #080a0f;
   color: #e6ecf7;
@@ -9,8 +9,8 @@ body.wb2-body {
 
 .wb2-shell {
   display: flex;
-  height: 100vh;
-  width: 100vw;
+  height: 100%;
+  width: 100%;
   overflow: hidden;
   padding-left: 0;
 }
@@ -162,7 +162,7 @@ body.wb2-body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
 }
 
@@ -274,8 +274,8 @@ body.wb2-body {
 
 .wb2-mega-menu {
   position: fixed; top: 52px; left: calc(var(--wb-sb-offset, 0px) + 14px); z-index: 85;
-  width: min(1160px, calc(100vw - var(--wb-sb-offset, 0px) - 28px));
-  max-height: calc(100vh - 70px);
+  width: min(1160px, calc(100% - var(--wb-sb-offset, 0px) - 28px));
+  max-height: calc(100% - 70px);
   background: #101624;
   border: 1px solid rgba(255,255,255,0.13);
   border-radius: 14px;
@@ -1208,13 +1208,13 @@ html.blur-all-media .wb2-canvas-stage::after {
 @media (max-width: 1440px) {
   .wb2-left { width: 326px; }
   .wb2-right { width: 328px; }
-  .wb2-mega-menu { width: min(1040px, calc(100vw - var(--wb-sb-offset, 0px) - 28px)); }
+  .wb2-mega-menu { width: min(1040px, calc(100% - var(--wb-sb-offset, 0px) - 28px)); }
   .wb2-cm-body { grid-template-columns: 196px minmax(0, 1fr) 256px; }
 }
 @media (max-width: 1180px) {
   .wb2-left { width: 298px; }
   .wb2-right { width: 300px; }
-  .wb2-mega-menu { left: 12px; width: calc(100vw - 24px); max-height: calc(100vh - 68px); }
+  .wb2-mega-menu { left: 12px; width: calc(100% - 24px); max-height: calc(100% - 68px); }
   .wb2-cm-body { grid-template-columns: 172px 1fr; }
   .wb2-cm-tree { display: none !important; }
 }

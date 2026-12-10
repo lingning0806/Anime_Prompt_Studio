@@ -1,7 +1,25 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-09",
+  "updated_at": "2026-12-10",
   "announcements": [
+    {
+      "id": "v2.2.0-release",
+      "level": "release",
+      "pinned": true,
+      "date": "2026-12-10",
+      "expires_at": "2027-03-31",
+      "min_version": "2.1.0",
+      "title": "v2.2.0 上线：高分屏自适应缩放、画廊 v2 ＋ 社区灵感秀、Anima FP8 提速",
+      "title_en": "v2.2.0 Released: Auto High-DPI UI Scaling, Gallery v2 + Showcase & Anima FP8 Boost",
+      "title_ja": "v2.2.0 リリース：高解像度UI自動スケール、ギャラリー v2＋作品集、Anima FP8高速化",
+      "body": "本次更新重点优化不同显示器比例、画廊管理效率与 8GB 显存出图稳定性：\n- **高分屏自适应缩放 ＋ 顶栏快捷切换**：自动识别 2K / 4K 低缩放屏幕并按需放大（100% / 112% / 130% / 145%），顶栏新增 A·% 缩放按钮，弹窗与悬浮卡精准对齐\n- **画廊 v2 ＋ 社区灵感秀**：新增本地画廊目录筛选、Shift 区间多选、批量移动目录、系统回收站安全删除与灯箱快捷键（←/→、Del、M），同步上线「🌟 社区灵感秀」一键抄作业\n- **Anima FP8 ＋ 8GB 显存稳态**：CUDA 显卡默认启用 \fp8_e4m3fn_fast 与大分辨率自动 VAEDecodeTiled，修复 ComfyUI 轮询竞态并优化 Ollama 显存释放缓存\n- **体检与启动体验完善**：已装任意底模时其余备选底模标为可选，macOS start_studio.sh 自动探测 ComfyUI venv",
+      "body_en": "Highlights in v2.2.0:\n- **Adaptive High-DPI Scaling + Topbar Zoom Toggle**: Automatically scales UI on 2K/4K low-OS-scaling displays while keeping 1080p/1440p at 100%, plus an A·% topbar switcher with pixel-accurate popover alignment\n- **Gallery v2 + Community Showcase**: Adds folder filter, Shift range multi-select, batch move, OS trash deletion, lightbox shortcuts (←/→, Del, M), and 1-click prompt loading in Community Showcase\n- **Anima FP8 + 8GB VRAM Stability**: Enables CUDA \fp8_e4m3fn_fast, automatic VAEDecodeTiled for high-res renders, TOCTOU polling fix, and smarter Ollama VRAM unload caching\n- **Setup & Launcher Polish**: Marks extra checkpoints as optional once one is installed and improves macOS ComfyUI venv auto-detection",
+      "body_ja": "v2.2.0 の主な変更点：\n- **高解像度 UI 自動スケール＆トップバー倍率切替**：2K/4K 環境の UI 表示サイズを自動最適化し、トップバーの A·% ボタンで手動切替も可能に\n- **ギャラリー v2 ＋ コミュニティ作品集**：フォルダ絞り込み、Shift 範囲選択、一括移動、ゴミ箱削除、ライトボックス操作とワンクリックレシピ適用に対応\n- **Anima FP8 ＋ 8GB VRAM 安定化**：CUDA 環境で \fp8_e4m3fn_fast と高解像度時 VAEDecodeTiled を自動有効化し、ポーリング競合と Ollama VRAM 解放を改善\n- **環境診断・起動改善**：ベースモデル導入済みの追加候補を任意表示に改善し、macOS start_studio.sh の ComfyUI venv 自動検出を強化",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_label": "查看 Release 详情",
+      "link_label_en": "View Release",
+      "link_label_ja": "リリースを見る"
+    },
     {
       "id": "v2.1.1-welcome",
       "level": "release",

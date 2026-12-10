@@ -121,8 +121,31 @@ def _resolve_path(val, default_rel):
     return os.path.normpath(os.path.join(BASE_DIR, raw))
 
 
+def _resolve_repo_path(new_rel: str, legacy_rel: str) -> str:
+    """Prefer organized subdir (config/data/assets/docs), transparently falling back to legacy root path."""
+    p_new = os.path.join(BASE_DIR, *new_rel.split("/"))
+    p_old = os.path.join(BASE_DIR, *legacy_rel.split("/"))
+    if os.path.exists(p_new):
+        return p_new
+    if os.path.exists(p_old):
+        return p_old
+    return p_new
+
+
+def _studio_config_path() -> str:
+    return _resolve_repo_path("config/studio_config.json", "studio_config.json")
+
+
+def _models_map_path() -> str:
+    return _resolve_repo_path("config/models.json", "models.json")
+
+
+def _characters_path() -> str:
+    return _resolve_repo_path("config/characters.json", "characters.json")
+
+
 def _load_studio_config():
-    cfg_path = os.path.join(BASE_DIR, "studio_config.json")
+    cfg_path = _studio_config_path()
     cfg = {}
     if os.path.isfile(cfg_path):
         try:
@@ -134,7 +157,7 @@ def _load_studio_config():
 
 
 def _load_models_mapping():
-    m_path = os.path.join(BASE_DIR, "models.json")
+    m_path = _models_map_path()
     if os.path.isfile(m_path):
         try:
             with open(m_path, "r", encoding="utf-8") as f:
@@ -305,7 +328,7 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.2.0"
 UPDATE_REPO = str(STUDIO_CONFIG.get("update_repo", "") or "").strip()
 UPDATE_MIRROR = str(STUDIO_CONFIG.get("update_mirror", "") or "").strip()
 COMMUNITY_REGISTRY_URL = str(STUDIO_CONFIG.get("community_registry_url", "") or "").strip()
@@ -344,10 +367,11 @@ def _resolve_community_registry_urls(repo_override: str = ""):
         urls.append(COMMUNITY_REGISTRY_URL)
     repo = str(repo_override or UPDATE_REPO or "").strip().strip("/")
     if repo and "/" in repo:
-        raw_url = f"https://raw.githubusercontent.com/{repo}/main/community_registry.json"
-        if UPDATE_MIRROR:
-            urls.append(UPDATE_MIRROR.rstrip("/") + "/" + raw_url)
-        urls.append(raw_url)
+        for rel_u in ("data/community_registry.json", "community_registry.json"):
+            raw_url = f"https://raw.githubusercontent.com/{repo}/main/{rel_u}"
+            if UPDATE_MIRROR:
+                urls.append(UPDATE_MIRROR.rstrip("/") + "/" + raw_url)
+            urls.append(raw_url)
     return urls
 
 
@@ -450,7 +474,7 @@ def load_community_registry(force_refresh: bool = False):
             warning = f"远程社区列表拉取失败，已回退本地缓存：{e}"
 
     if raw_doc is None:
-        local_path = os.path.join(BASE_DIR, "community_registry.json")
+        local_path = _resolve_repo_path("data/community_registry.json", "community_registry.json")
         if os.path.isfile(local_path):
             try:
                 with open(local_path, "r", encoding="utf-8") as f:
@@ -561,7 +585,10 @@ def _build_github_submit_urls(repo: str, pack_id: str, name: str, version: str, 
     feature_url = f"https://github.com/{clean_repo}/issues/new?template=feature-request.yml"
     return issue_url, feature_url
 
-_PROTECTED_USER_FILES = {"studio_config.json", "models.json", "characters.json", "studio_state.json"}
+_PROTECTED_USER_FILES = {
+    "studio_config.json", "models.json", "characters.json", "studio_state.json",
+    "config/studio_config.json", "config/models.json", "config/characters.json", "config/studio_state.json",
+}
 _MERGEABLE_PRESET_JSONS = {
     "服装部件库.json", "角色预设库.json", "姿势与镜头库.json", "画风配方库.json", "场景库.json",
     "data/服装部件库.json", "data/角色预设库.json", "data/姿势与镜头库.json", "data/画风配方库.json", "data/场景库.json",
@@ -676,10 +703,11 @@ def fetch_studio_announcements(force: bool = False):
     urls = []
     repo = str(UPDATE_REPO or "").strip().strip("/")
     if repo and "/" in repo:
-        raw_url = f"https://raw.githubusercontent.com/{repo}/main/announcements.json"
-        if UPDATE_MIRROR:
-            urls.append(UPDATE_MIRROR.rstrip("/") + "/" + raw_url)
-        urls.append(raw_url)
+        for rel_u in ("data/announcements.json", "announcements.json"):
+            raw_url = f"https://raw.githubusercontent.com/{repo}/main/{rel_u}"
+            if UPDATE_MIRROR:
+                urls.append(UPDATE_MIRROR.rstrip("/") + "/" + raw_url)
+            urls.append(raw_url)
 
     for u in urls:
         try:
@@ -695,7 +723,7 @@ def fetch_studio_announcements(force: bool = False):
             continue
 
     if raw_doc is None:
-        local_path = os.path.join(BASE_DIR, "announcements.json")
+        local_path = _resolve_repo_path("data/announcements.json", "announcements.json")
         if os.path.isfile(local_path):
             try:
                 with open(local_path, "r", encoding="utf-8") as f:
@@ -1073,17 +1101,6 @@ CLOTHING_STRIP_RE = re.compile(
     re.IGNORECASE,
 )
 
-def _resolve_repo_path(new_rel: str, legacy_rel: str) -> str:
-    """Prefer organized subdir (assets/data/docs), transparently falling back to legacy root path."""
-    p_new = os.path.join(BASE_DIR, *new_rel.split("/"))
-    p_old = os.path.join(BASE_DIR, *legacy_rel.split("/"))
-    if os.path.exists(p_new):
-        return p_new
-    if os.path.exists(p_old):
-        return p_old
-    return p_new
-
-
 PORT = int(STUDIO_CONFIG.get("port", 8199))
 MANUAL_PATH = _resolve_repo_path("docs/NoobAI_Danbooru_提示词手册.md", "NoobAI_Danbooru_提示词手册.md")
 WARDROBE_PATH = _resolve_repo_path("data/服装部件库.json", "服装部件库.json")
@@ -1098,8 +1115,8 @@ POSE_PREVIEW_DIR = _resolve_repo_path("assets/pose_previews", "pose_previews")
 SCENE_PREVIEW_DIR = _resolve_repo_path("assets/scene_previews", "scene_previews")
 POSE_SKELETON_DIR = _resolve_repo_path("assets/pose_skeletons", "pose_skeletons")
 STUDIO_WEB_DIR = os.path.join(BASE_DIR, "studio_web")
-STUDIO_STATE_PATH = os.path.join(BASE_DIR, "studio_state.json")
-STUDIO_LAST_REF_PATH = os.path.join(BASE_DIR, "studio_last_ref.jpg")
+STUDIO_STATE_PATH = _resolve_repo_path("config/studio_state.json", "studio_state.json")
+STUDIO_LAST_REF_PATH = _resolve_repo_path("config/studio_last_ref.jpg", "studio_last_ref.jpg")
 CONTROLNET_UNION_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("controlnet_union_name"),
     MODELS_MAP.get("controlnet_union_name"),
@@ -1133,7 +1150,7 @@ def _load_characters_config():
         },
         {
             "id": "my_oc",
-            "label": "🌙 示例 OC（可在 characters.json 或 packs/ 自定义）",
+            "label": "🌙 示例 OC（示例 · 可在角色预设馆新建/自定义）",
             "short_label": "🌙 示例OC",
             "header": "masterpiece, best quality, newest, absurdres, highres, 1girl, solo, silver hair, long hair, blue eyes",
             "multi_header": "masterpiece, best quality, newest, absurdres, highres, silver hair, long hair, blue eyes",
@@ -1152,7 +1169,7 @@ def _load_characters_config():
             "is_char_mode": False,
         },
     ]
-    char_path = os.path.join(BASE_DIR, "characters.json")
+    char_path = _characters_path()
     if os.path.isfile(char_path):
         try:
             with open(char_path, "r", encoding="utf-8") as f:
@@ -2865,11 +2882,20 @@ def _read_comfy_mem_stats():
     return out
 
 
-def unload_ollama_vram():
+_OLLAMA_UNLOAD_CACHE = {"ts": 0.0, "dirty": True}
+
+
+def unload_ollama_vram(force=False):
     """Immediately unload all loaded Ollama models from VRAM before ComfyUI renders."""
+    now = time.time()
+    if not force:
+        if AI_PROVIDER != "ollama" and not _OLLAMA_UNLOAD_CACHE["dirty"]:
+            return []
+        if not _OLLAMA_UNLOAD_CACHE["dirty"] and (now - float(_OLLAMA_UNLOAD_CACHE["ts"] or 0.0)) < 45.0:
+            return []
     unloaded = []
     try:
-        with _urlopen_local(f"{OLLAMA_URL}/api/ps", timeout=3) as r:
+        with _urlopen_local(f"{OLLAMA_URL}/api/ps", timeout=2) as r:
             ps = json.loads(r.read().decode("utf-8"))
         for m in ps.get("models", []):
             name = m.get("name") or m.get("model")
@@ -2883,8 +2909,11 @@ def unload_ollama_vram():
             with _urlopen_local(req, timeout=5) as ur:
                 ur.read()
             unloaded.append(name)
+        _OLLAMA_UNLOAD_CACHE["ts"] = time.time()
+        _OLLAMA_UNLOAD_CACHE["dirty"] = bool(unloaded)
     except Exception:
-        pass
+        _OLLAMA_UNLOAD_CACHE["ts"] = time.time()
+        _OLLAMA_UNLOAD_CACHE["dirty"] = False
     return unloaded
 
 
@@ -2909,7 +2938,7 @@ def free_loaded_models(target="all"):
         except Exception:
             pass
     if tgt in ("all", "ollama"):
-        ollama_unloaded = unload_ollama_vram()
+        ollama_unloaded = unload_ollama_vram(force=True)
     time.sleep(0.35)
     after = _read_comfy_mem_stats()
     return {
@@ -3032,7 +3061,7 @@ def update_ai_config(payload):
     cfg["ai_api_key"] = AI_API_KEY
     cfg["ai_api_model"] = AI_API_MODEL
     cfg["ai_vision_model"] = AI_VISION_MODEL
-    _atomic_write_json(os.path.join(BASE_DIR, "studio_config.json"), cfg)
+    _atomic_write_json(_studio_config_path(), cfg)
     STUDIO_CONFIG.update({
         "ai_provider": AI_PROVIDER,
         "ai_api_base": AI_API_BASE,
@@ -3181,8 +3210,8 @@ def _comfy_uses_mps():
 def _resolve_anima_weight_dtype():
     if ANIMA_WEIGHT_DTYPE in ("default", "fp8_e4m3fn", "fp8_e4m3fn_fast", "fp8_e5m2"):
         return ANIMA_WEIGHT_DTYPE
-    # Apple Silicon MPS does not reliably support fp8_e4m3fn; fall back to default (bf16/fp16)
-    return "default" if _comfy_uses_mps() else "fp8_e4m3fn"
+    # Apple Silicon MPS does not reliably support fp8_e4m3fn; use fp8_e4m3fn_fast on CUDA (RTX 40/50 hardware FP8 Tensor Core speedup)
+    return "default" if _comfy_uses_mps() else "fp8_e4m3fn_fast"
 
 
 def call_ollama(model_name, sys_prompt, user_prompt, cpu_only):
@@ -3200,6 +3229,7 @@ def call_ollama(model_name, sys_prompt, user_prompt, cpu_only):
         )
     if not cpu_only:
         free_comfy_vram()
+    _OLLAMA_UNLOAD_CACHE["dirty"] = True
     avail = get_available_models()
     if not avail:
         raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama、切换为云端 API，或直接点击「0秒直拼装配」")
@@ -3475,6 +3505,7 @@ def rewrite_prompt(
         def _call_fast(sys_p, usr_p, max_tok=280, json_mode=False):
             if not cpu_only:
                 free_comfy_vram()
+            _OLLAMA_UNLOAD_CACHE["dirty"] = True
             payload = {
                 "model": chosen,
                 "system": sys_p,
@@ -3632,6 +3663,7 @@ def refine_prompt(
     else:
         if not cpu_only:
             free_comfy_vram()
+        _OLLAMA_UNLOAD_CACHE["dirty"] = True
         avail = get_available_models()
         if not avail:
             raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama、切换为云端 API，或直接点击「0秒直拼装配」")
@@ -4392,12 +4424,44 @@ def _attach_regional_lr_conditioning(
     return ["49", 0], ["49bn", 0]
 
 
+def _stage_i2i_input_image(init_image_path, target_w, target_h):
+    """Fit a local image to target_w x target_h and stage into ComfyUI input dir for VAEEncode img2img."""
+    import uuid as _uuid
+    from PIL import Image as _Image, ImageOps as _ImageOps
+    fp = str(init_image_path or "").strip()
+    if not fp or not os.path.isfile(fp):
+        return ""
+    os.makedirs(COMFY_INPUT_DIR, exist_ok=True)
+    fname = f"web8199_i2i_{_uuid.uuid4().hex[:8]}.png"
+    dst = os.path.join(COMFY_INPUT_DIR, fname)
+    with _Image.open(fp) as im:
+        im_rgb = _ImageOps.exif_transpose(im).convert("RGB")
+        if im_rgb.size != (int(target_w), int(target_h)):
+            im_rgb = _ImageOps.fit(im_rgb, (int(target_w), int(target_h)), method=_Image.LANCZOS)
+        im_rgb.save(dst, "PNG")
+    # Prune stale temporary i2i files (keep newest 16)
+    try:
+        old = sorted(
+            [os.path.join(COMFY_INPUT_DIR, f) for f in os.listdir(COMFY_INPUT_DIR) if f.startswith("web8199_i2i_") and f.endswith(".png")],
+            key=os.path.getmtime,
+        )
+        for stale in old[:-16]:
+            try:
+                os.remove(stale)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return fname
+
+
 def _build_anima_api_prompt(
     pos_prompt, neg, active_ckpt, width, height, seed,
     quality_mode="2k", char_cfg=None, sec_char_cfg=None,
     use_pose_cn=False, pose_skeleton_file="", pose_ref_b64="",
     pose_cn_strength=0.65, pose_cn_end=0.80, pose_cn_type="depth",
     pose_atlas_thumb="", is_multi=False, regional_pair=None, anti_bleed=None,
+    init_image_path="", denoise=1.0,
 ):
     char_cfg = char_cfg or {}
     sec_char_cfg = sec_char_cfg or {}
@@ -4558,19 +4622,47 @@ def _build_anima_api_prompt(
             right_lora=reg_right_lora, right_lora_w=reg_right_w,
             model_only_lora=True, use_hooks=hooks_avail,
         )
-    prompt["14"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": w16, "height": h16, "length": 1, "batch_size": 1}}
+    use_tiled_vae = (not _comfy_uses_mps()) and (w16 * h16 >= 786432)
+    eff_denoise = max(0.12, min(1.0, float(denoise if denoise is not None else 1.0)))
+    i2i_staged = _stage_i2i_input_image(init_image_path, w16, h16) if (init_image_path and eff_denoise < 0.99) else ""
+    if i2i_staged:
+        prompt["14a"] = {"class_type": "LoadImage", "inputs": {"image": i2i_staged}}
+        if use_tiled_vae:
+            prompt["14"] = {
+                "class_type": "VAEEncodeTiled",
+                "inputs": {
+                    "pixels": ["14a", 0], "vae": ["3", 0],
+                    "tile_size": 512, "overlap": 64, "temporal_size": 64, "temporal_overlap": 8,
+                },
+            }
+        else:
+            prompt["14"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["14a", 0], "vae": ["3", 0]}}
+    else:
+        prompt["14"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": w16, "height": h16, "length": 1, "batch_size": 1}}
+        eff_denoise = 1.0
+    q_low = str(quality_mode or "draft").strip().lower()
+    anima_steps = 16 if q_low in ("turbo", "fast") else (20 if q_low == "draft" else 26)
     prompt["15"] = {
         "class_type": "KSampler",
         "inputs": {
-            "model": cur_model, "seed": seed, "steps": 28, "cfg": 4.0,
+            "model": cur_model, "seed": seed, "steps": anima_steps, "cfg": 4.0,
             "sampler_name": "euler", "scheduler": "simple",
-            "positive": anima_pos, "negative": anima_neg, "latent_image": ["14", 0], "denoise": 1.0,
+            "positive": anima_pos, "negative": anima_neg, "latent_image": ["14", 0], "denoise": round(eff_denoise, 3),
         },
     }
-    prompt["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["3", 0]}}
+    if use_tiled_vae:
+        prompt["16"] = {
+            "class_type": "VAEDecodeTiled",
+            "inputs": {
+                "samples": ["15", 0], "vae": ["3", 0],
+                "tile_size": 512, "overlap": 64, "temporal_size": 64, "temporal_overlap": 8,
+            },
+        }
+    else:
+        prompt["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["3", 0]}}
 
     up_path = os.path.join(COMFY_ROOT, "models", "upscale_models", ANIMA_UPSCALE_NAME)
-    if quality_mode != "draft" and os.path.isfile(up_path):
+    if q_low not in ("draft", "turbo", "fast") and os.path.isfile(up_path):
         prompt["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": ANIMA_UPSCALE_NAME}}
         prompt["21"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["20", 0], "image": ["16", 0]}}
         prompt["22"] = {"class_type": "ImageScaleBy", "inputs": {"image": ["21", 0], "upscale_method": "lanczos", "scale_by": 0.5}}
@@ -4725,7 +4817,7 @@ def build_05b_api_prompt(
     pose_atlas_thumb="", checkpoint_name="", second_char_mode="",
     person_mode="solo", wardrobe_tags="", second_wardrobe_tags="",
     second_char_extra="", second_char_side="", regional_split=True,
-    duo_gender="auto",
+    duo_gender="auto", init_image_path="", denoise=1.0,
 ):
     char_mode = char_mode or DEFAULT_CHAR_MODE
     sec_mode = (second_char_mode or "").strip()
@@ -4819,6 +4911,7 @@ def build_05b_api_prompt(
             pose_cn_end=pose_cn_end, pose_cn_type=pose_cn_type,
             pose_atlas_thumb=pose_atlas_thumb, is_multi=is_multi,
             regional_pair=regional_pair, anti_bleed=anti_bleed_labels,
+            init_image_path=init_image_path, denoise=denoise,
         )
 
     use_vpred = _is_vpred_checkpoint(active_ckpt)
@@ -4893,6 +4986,25 @@ def build_05b_api_prompt(
         }}
         cur_model, cur_clip = ["6", 0], ["6", 1]
         applied_scenery_w = scenery_w
+    # Optional per-style LoRA hook (gracefully auto-loads only if the LoRA file exists locally)
+    try:
+        _st_entry = next((s for s in load_styles().get("styles", []) if s.get("id") == style_id), None)
+        if _st_entry and _st_entry.get("optional_style_lora"):
+            _cands = _st_entry.get("optional_style_lora")
+            if isinstance(_cands, str):
+                _cands = [_cands]
+            _opt_w = float(_st_entry.get("optional_style_lora_strength") or 0.80)
+            for _cand_lora in _cands:
+                if _cand_lora and _opt_w > 0 and _lora_file_exists_local(_cand_lora):
+                    prompt["6b"] = {"class_type": "LoraLoader", "inputs": {
+                        "model": cur_model, "clip": cur_clip,
+                        "lora_name": _cand_lora,
+                        "strength_model": _opt_w, "strength_clip": _opt_w,
+                    }}
+                    cur_model, cur_clip = ["6b", 0], ["6b", 1]
+                    break
+    except Exception:
+        pass
 
     prompt["7"] = {"class_type": "CLIPTextEncode", "inputs": {"text": pos_prompt, "clip": cur_clip}}
     prompt["8"] = {"class_type": "CLIPTextEncode", "inputs": {"text": neg, "clip": cur_clip}}
@@ -5034,17 +5146,27 @@ def build_05b_api_prompt(
             pass1_pos, pass1_neg = ["33", 0], ["33", 1]
             cn_active = cn_type
 
-    prompt["14"] = {"class_type": "EmptyLatentImage", "inputs": {"width": int(width), "height": int(height), "batch_size": 1}}
+    eff_denoise = max(0.12, min(1.0, float(denoise if denoise is not None else 1.0)))
+    i2i_staged = _stage_i2i_input_image(init_image_path, int(width), int(height)) if (init_image_path and eff_denoise < 0.99) else ""
+    if i2i_staged:
+        prompt["14a"] = {"class_type": "LoadImage", "inputs": {"image": i2i_staged}}
+        prompt["14"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["14a", 0], "vae": ["1", 2]}}
+    else:
+        prompt["14"] = {"class_type": "EmptyLatentImage", "inputs": {"width": int(width), "height": int(height), "batch_size": 1}}
+        eff_denoise = 1.0
+    q_low = str(quality_mode or "draft").strip().lower()
+    sdxl_steps = 20 if q_low in ("turbo", "fast") else (24 if q_low == "draft" else 28)
     prompt["15"] = {"class_type": "KSampler", "inputs": {
-        "model": cur_model, "seed": seed, "steps": 28, "cfg": 5.0,
+        "model": cur_model, "seed": seed, "steps": sdxl_steps, "cfg": 5.0,
         "sampler_name": "euler", "scheduler": "normal",
-        "positive": pass1_pos, "negative": pass1_neg, "latent_image": ["14", 0], "denoise": 1.0,
+        "positive": pass1_pos, "negative": pass1_neg, "latent_image": ["14", 0], "denoise": round(eff_denoise, 3),
     }}
 
     face_detailer_used = False
-    if quality_mode == "draft":
+    if q_low in ("draft", "turbo", "fast"):
         prompt["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["1", 2]}}
-        prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["16", 0], "filename_prefix": "Web8199_Draft"}}
+        prefix_1k = "Web8199_Turbo" if q_low in ("turbo", "fast") else "Web8199_Draft"
+        prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["16", 0], "filename_prefix": prefix_1k}}
     else:
         prompt["16a"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["1", 2]}}
         prompt["20a"] = {"class_type": "ImageScaleBy", "inputs": {"image": ["16a", 0], "upscale_method": "lanczos", "scale_by": 1.5}}
@@ -5566,7 +5688,15 @@ def comfy_check_status(prompt_id):
                 return {"done": True, "interrupted": True, "images": []}
             if time.time() - float(job.get("started_at") or 0) < 3.0:
                 return {"done": False, "state": "submitting", **prog}
-        return {"done": True, "interrupted": True, "images": []}
+        # Guard against TOCTOU race: job may have moved from queue_running -> history between the two HTTP calls!
+        time.sleep(0.25)
+        try:
+            with _urlopen_local(f"{COMFY_URL}/history/{prompt_id}", timeout=10) as r2:
+                hist = json.loads(r2.read().decode("utf-8"))
+        except Exception:
+            hist = {}
+        if prompt_id not in hist:
+            return {"done": True, "interrupted": True, "images": []}
     entry = hist[prompt_id]
     status_info = entry.get("status", {})
     msgs = status_info.get("messages") or []
@@ -5976,7 +6106,7 @@ def scan_and_configure_comfy(custom_root=""):
     COMFY_CONTROLNET_DIR = os.path.join(COMFY_ROOT, "models", "controlnet")
     _refresh_runtime_model_globals()
 
-    cfg_path = os.path.join(BASE_DIR, "studio_config.json")
+    cfg_path = _studio_config_path()
     cfg = dict(STUDIO_CONFIG)
     cfg["comfy_root"] = COMFY_ROOT
     if CHECKPOINT_NAME and not cfg.get("checkpoint_name") or cfg.get("checkpoint_name") == "auto":
@@ -6010,9 +6140,15 @@ def build_setup_diagnostics():
     for item in STUDIO_SETUP_MODEL_CATALOG:
         f_paths = [_resolve_setup_file_path(item, fs) for fs in item["files"]]
         all_exist = all(os.path.isfile(p) and os.path.getsize(p) > 0 for p in f_paths)
-        # Also recognize any equivalent model for upscaler/controlnet if user already has a custom filename
+        # Also recognize any equivalent model or renamed variant if user already has a custom filename
         alt_installed = False
-        if not all_exist and item["id"] == "upscaler_anime_4x":
+        if not all_exist and item["id"] == "ckpt_noobai_vpred":
+            if any(("noobai" in f.lower() and ("vpred" in f.lower() or "v-pred" in f.lower())) for f in ck_list):
+                alt_installed = True
+        elif not all_exist and item["id"] == "ckpt_animagine_xl4":
+            if any(("animagine" in f.lower() and ("4.0" in f.lower() or "xl4" in f.lower() or "xl-4" in f.lower() or "v4" in f.lower())) for f in ck_list):
+                alt_installed = True
+        elif not all_exist and item["id"] == "upscaler_anime_4x":
             up_dir = _setup_dest_dir("upscalers")
             if os.path.isdir(up_dir) and any(f.lower().endswith((".pth", ".safetensors", ".onnx")) for f in os.listdir(up_dir)):
                 alt_installed = True
@@ -6487,7 +6623,7 @@ def _open_local_path(target_path, select_file=False):
         subprocess.Popen(["xdg-open", open_dir])
 
 
-def call_ollama_vl(images_b64_list, sys_prompt, user_prompt, cpu_only=False, model="gemma3:12b"):
+def call_ollama_vl(images_b64_list, sys_prompt, user_prompt, cpu_only=False, model="gemma3:12b", max_tokens=520, json_mode=False):
     if AI_PROVIDER == "openai_compat":
         v_model = (AI_VISION_MODEL or AI_API_MODEL).strip()
         if not v_model:
@@ -6504,13 +6640,14 @@ def call_ollama_vl(images_b64_list, sys_prompt, user_prompt, cpu_only=False, mod
                 {"role": "user", "content": user_content},
             ],
             model=v_model,
-            max_tokens=520,
+            max_tokens=int(max_tokens or 520),
             temperature=0.25,
-            json_mode=False,
-            timeout=150,
+            json_mode=bool(json_mode),
+            timeout=180,
         )
     if not cpu_only:
         free_comfy_vram()
+    _OLLAMA_UNLOAD_CACHE["dirty"] = True
     avail = get_available_models()
     if not avail:
         raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama 服务，或切换为云端视觉 API 后再进行视觉诊断")
@@ -6525,6 +6662,7 @@ def call_ollama_vl(images_b64_list, sys_prompt, user_prompt, cpu_only=False, mod
         else:
             raise RuntimeError("当前已安装的 Ollama 模型不含视觉能力，请在顶栏「扩展与模型」中拉取任意多模态模型（如 gemma3:4b / qwen2.5vl:7b / minicpm-v:8b / gemma3:12b）。")
 
+    eff_predict = max(420, int(max_tokens or 420))
     payload = {
         "model": chosen,
         "messages": [
@@ -6535,11 +6673,13 @@ def call_ollama_vl(images_b64_list, sys_prompt, user_prompt, cpu_only=False, mod
         "keep_alive": "10m",
         "options": {
             "temperature": 0.25,
-            "num_predict": 420,
-            "num_ctx": 3072,
+            "num_predict": eff_predict,
+            "num_ctx": 4096 if eff_predict > 800 else 3072,
             "num_gpu": 0 if cpu_only else -1,
         },
     }
+    if json_mode:
+        payload["format"] = "json"
     req = urllib.request.Request(
         f"{OLLAMA_URL}/api/chat",
         data=json.dumps(payload).encode("utf-8"),
@@ -7216,7 +7356,7 @@ class Handler(BaseHTTPRequestHandler):
                 p_cnt = sum(len(c.get("items", [])) for c in load_pose_lib().get("categories", []))
                 sc_cnt = sum(len(c.get("items", [])) for c in load_scene_lib().get("categories", []))
                 s_cnt = len(load_styles().get("styles", []))
-                c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len([c for c in CHARACTERS_LIST if c.get("is_char_mode")])
+                c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len(CHARACTERS_LIST)
                 pa_cnt = len(load_pose_atlas_index().get("poses", []))
                 caps = _refresh_comfy_caps().get("nodes") or {} if comfy_ok else {}
                 ckpts = _get_available_checkpoints()
@@ -7241,6 +7381,11 @@ class Handler(BaseHTTPRequestHandler):
                 _HEALTH_CACHE["data"] = out
                 _HEALTH_CACHE["ts"] = time.time()
             self._send_json(200, out)
+            return
+        if self.path.startswith("/api/gallery/showcase"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            force_refresh = str((qs.get("refresh") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
+            self._send_json(200, load_community_showcase(force_refresh=force_refresh))
             return
         if self.path.startswith("/api/gallery/meta"):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -7267,16 +7412,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/gallery"):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            limit = min(100, max(1, int((qs.get("limit") or ["48"])[0])))
+            limit = min(300, max(1, int((qs.get("limit") or ["120"])[0])))
             sfw_only = str((qs.get("sfw") or ["0"])[0]).strip().lower() in ("1", "true", "yes")
             out_dir = COMFY_OUTPUT_DIR
             found = []
+            all_folders = set()
             if os.path.isdir(out_dir):
-                for root_d, _, fnames in os.walk(out_dir):
+                for root_d, dirnames, fnames in os.walk(out_dir):
                     rel = os.path.relpath(root_d, out_dir)
                     sub = "" if rel == "." else rel.replace("\\", "/")
-                    if sub.startswith(("_系统内部缓存", "pose_lib", "pose_fix", "wardrobe_classic", "_preview_tmp")):
+                    if _is_gallery_excluded_sub(sub):
+                        dirnames[:] = []
                         continue
+                    dirnames[:] = [
+                        d for d in dirnames
+                        if not _is_gallery_excluded_sub(f"{sub}/{d}" if sub else d)
+                    ]
+                    if sub:
+                        all_folders.add(sub)
                     for fn in fnames:
                         if not fn.lower().endswith(".png"):
                             continue
@@ -7303,7 +7456,13 @@ class Handler(BaseHTTPRequestHandler):
                     "mtime_str": time.strftime("%m-%d %H:%M", time.localtime(mt)),
                     "url": f"/api/comfy/image?{q}",
                 })
-            self._send_json(200, {"items": items, "sfw": sfw_only})
+            self._send_json(200, {
+                "items": items,
+                "folders": sorted(all_folders),
+                "total": len(found),
+                "sfw": sfw_only,
+                "trash_label": _get_os_trash_label(),
+            })
             return
         if self.path == "/favicon.ico":
             ico_path = os.path.join(BASE_DIR, "studio_web", "static", "brand", "xingying_logo_v2_favicon.ico")
@@ -7469,6 +7628,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raw = _decode_b64_img(b64)
                     if raw:
+                        os.makedirs(os.path.dirname(os.path.abspath(STUDIO_LAST_REF_PATH)), exist_ok=True)
                         im = Image.open(io.BytesIO(raw)).convert("RGB")
                         im.save(STUDIO_LAST_REF_PATH, "JPEG", quality=92)
                     out = {"ok": True, "has_ref_image": True}
@@ -7611,7 +7771,7 @@ class Handler(BaseHTTPRequestHandler):
                         "wardrobe": [WARDROBE_PREVIEW_DIR],
                         "poses": [POSE_PREVIEW_DIR],
                         "scenes": [SCENE_PREVIEW_DIR],
-                        "styles": [STYLE_PREVIEW_DIR, os.path.join(BASE_DIR, "public_style_previews")],
+                        "styles": [STYLE_PREVIEW_DIR, _resolve_repo_path("assets/public_style_previews", "public_style_previews")],
                     },
                     skeleton_dir=POSE_SKELETON_DIR,
                     selected_ids=body.get("selected_ids"),
@@ -7653,7 +7813,7 @@ class Handler(BaseHTTPRequestHandler):
                         "wardrobe": [WARDROBE_PREVIEW_DIR],
                         "poses": [POSE_PREVIEW_DIR],
                         "scenes": [SCENE_PREVIEW_DIR],
-                        "styles": [STYLE_PREVIEW_DIR, os.path.join(BASE_DIR, "public_style_previews")],
+                        "styles": [STYLE_PREVIEW_DIR, _resolve_repo_path("assets/public_style_previews", "public_style_previews")],
                     },
                     skeleton_dir=POSE_SKELETON_DIR,
                     selected_ids=body.get("selected_ids"),
@@ -7787,71 +7947,7 @@ class Handler(BaseHTTPRequestHandler):
                     "elapsed": round(time.time() - t0, 2),
                 }
             elif self.path == "/api/comfy/generate":
-                quality_mode = body.get("quality_mode", "draft")
-                client_id = body.get("client_id", "")
-                prompt_dict, used_seed, loras = build_05b_api_prompt(
-                    body.get("positive", ""),
-                    body.get("negative", ""),
-                    body.get("style_id", "twitter_cel_crisp"),
-                    body.get("width", 832),
-                    body.get("height", 1216),
-                    body.get("seed", 0),
-                    quality_mode,
-                    body.get("char_mode", DEFAULT_CHAR_MODE),
-                    bool(body.get("use_pose_cn", False)),
-                    body.get("pose_skeleton_file", ""),
-                    body.get("pose_ref_b64", ""),
-                    float(body.get("pose_cn_strength", 0.65)),
-                    float(body.get("pose_cn_end", 0.80)),
-                    body.get("pose_cn_type", "openpose"),
-                    body.get("pose_atlas_thumb", ""),
-                    body.get("checkpoint_name", ""),
-                    body.get("second_char_mode", ""),
-                    body.get("person_mode", "solo"),
-                    wardrobe_tags=body.get("wardrobe_tags", ""),
-                    second_wardrobe_tags=body.get("second_wardrobe_tags", ""),
-                    second_char_extra=body.get("second_char_extra", ""),
-                    second_char_side=body.get("second_char_side", ""),
-                    regional_split=bool(body.get("regional_split", True)),
-                    duo_gender=body.get("duo_gender", "auto"),
-                )
-                resp = comfy_submit_prompt(prompt_dict, client_id=client_id)
-                pid = resp.get("prompt_id")
-                is_anima = loras.get("arch") == "anima"
-                cn_mode = loras.get("pose_cn")
-                cn_label = (
-                    "Anima-Lineart" if cn_mode == "lineart"
-                    else (("Anima-Depth" if is_anima else "Depth") if cn_mode == "depth" else "OpenPose")
-                )
-                cn_soft = loras.get("pose_cn_softened") or ""
-                cn_badge = (
-                    (
-                        f" · 3D双人柔化({cn_label} {cn_soft})" if (loras.get("pose_cn_source") == "atlas" and cn_soft)
-                        else (f" · 3D锁姿({cn_label})" if loras.get("pose_cn_source") == "atlas"
-                              else (f" · 双人柔化({cn_label} {cn_soft})" if cn_soft else f" · {cn_label}"))
-                    )
-                    if cn_mode else ""
-                )
-                arch_badge = " · Anima 2.9B" if is_anima else ""
-                lora_badge = f" · LoRA:{loras.get('char_lora')}" if loras.get("char_lora") else ""
-                reg_badge = f" · 左右防串衣({loras.get('regional_split')})" if loras.get("regional_split") else ""
-                ab_list = loras.get("anti_bleed") or []
-                ab_badge = f" · 副角避让({'/'.join(ab_list)})" if ab_list else ""
-                fd_note = (
-                    " · 2x超分" if (is_anima and quality_mode == "2k")
-                    else (" · HiresFix" if (quality_mode == "2k" and not loras.get("face_detailer")) else "")
-                )
-                meta_badge = f"Seed {used_seed}{arch_badge}{lora_badge}{reg_badge}{ab_badge}{cn_badge}{fd_note}"
-                _record_comfy_job(
-                    pid,
-                    client_id=client_id,
-                    seed=used_seed,
-                    quality_mode=quality_mode,
-                    face_detailer=bool(loras.get("face_detailer")),
-                    meta_badge=meta_badge,
-                    is_anima=is_anima,
-                )
-                out = {"prompt_id": pid, "seed": used_seed, "loras": loras, "meta_badge": meta_badge}
+                out = _submit_comfy_generate_dict(body)
             elif self.path == "/api/comfy/interrupt":
                 out = comfy_interrupt(clear_queue=bool(body.get("clear_queue", False)))
             elif self.path == "/api/system/free_models":
@@ -8075,6 +8171,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
                 return
+            elif self.path == "/api/gallery/delete":
+                out = _gallery_delete_items(body.get("items") or [])
+            elif self.path == "/api/gallery/move":
+                out = _gallery_move_items(
+                    body.get("items") or [],
+                    body.get("target_subfolder", ""),
+                )
+            elif self.path == "/api/gallery/prepare_share":
+                out = _gallery_prepare_share(body)
             elif self.path == "/api/open_output":
                 out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
                 os.makedirs(out_dir, exist_ok=True)
@@ -8134,6 +8239,833 @@ def _resolve_comfy_output_file(filename, subfolder=""):
     return ""
 
 
+_GALLERY_EXCLUDED_TOP_DIRS = (
+    "_系统内部缓存", "_share_exports", "pose_lib", "pose_fix", "wardrobe_classic", "_preview_tmp", "__pycache__",
+)
+
+_SHOWCASE_CACHE = {"ts": 0.0, "data": None}
+_SHOWCASE_CACHE_LOCK = threading.Lock()
+_DEFAULT_COMMUNITY_REPO = "lingning0806/Anime_Prompt_Studio"
+
+
+def _resolve_showcase_repo() -> str:
+    repo = str(UPDATE_REPO or "").strip().strip("/")
+    if repo and "/" in repo:
+        return repo
+    return _DEFAULT_COMMUNITY_REPO
+
+
+def _sanitize_showcase_item(item: dict):
+    if not isinstance(item, dict):
+        return None
+    if item.get("nsfw") is True:
+        return None
+    img = str(item.get("image_url") or "").strip()
+    if not img:
+        return None
+    allowed_local = ("/style_preview/", "/char_preview/", "/pose_preview/", "/static/")
+    if not (img.startswith("https://") or img.startswith("http://") or img.startswith(allowed_local)):
+        return None
+    pos = str(item.get("positive") or "").strip()
+    if _is_nsfw_prompt_text(pos) or _is_nsfw_prompt_text(item.get("title")):
+        return None
+    raw_tags = item.get("tags") or []
+    tags = [str(t).strip() for t in raw_tags if str(t).strip()][:8] if isinstance(raw_tags, list) else []
+    return {
+        "id": str(item.get("id") or f"sc_{abs(hash(img)) % 100000}"),
+        "title": str(item.get("title") or "社区精选作品").strip()[:80],
+        "author": str(item.get("author") or "Community").strip()[:48],
+        "category": str(item.get("category") or "general").strip().lower()[:32],
+        "style_id": str(item.get("style_id") or "").strip()[:64],
+        "style_name": str(item.get("style_name") or "").strip()[:80],
+        "model_hint": str(item.get("model_hint") or "").strip()[:80],
+        "image_url": img,
+        "positive": pos,
+        "negative": str(item.get("negative") or "").strip(),
+        "seed": str(item.get("seed") or "").strip()[:32],
+        "resolution": str(item.get("resolution") or "").strip()[:32],
+        "note": str(item.get("note") or "").strip()[:300],
+        "tags": tags,
+        "featured": bool(item.get("featured")),
+        "created_at": str(item.get("created_at") or "").strip()[:32],
+    }
+
+
+def load_community_showcase(force_refresh: bool = False) -> dict:
+    """Fetch curated SFW community showcase artworks (remote GitHub raw JSON with local fallback)."""
+    now = time.time()
+    if not force_refresh:
+        with _SHOWCASE_CACHE_LOCK:
+            cached = _SHOWCASE_CACHE.get("data")
+            if cached is not None and (now - _SHOWCASE_CACHE.get("ts", 0.0)) < 300.0:
+                return cached
+
+    repo = _resolve_showcase_repo()
+    remote_urls = [
+        f"https://raw.githubusercontent.com/{repo}/main/data/community_showcase.json",
+    ]
+    raw_doc = None
+    source = "local"
+    warning = ""
+
+    for u in remote_urls:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": f"Konstellation-Atelier/{APP_VERSION}"})
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                if resp.status == 200:
+                    parsed = json.loads(resp.read().decode("utf-8", errors="replace"))
+                    if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
+                        raw_doc = parsed
+                        source = "github"
+                        break
+        except Exception:
+            continue
+
+    if raw_doc is None:
+        local_path = _resolve_repo_path("data/community_showcase.json", "community_showcase.json")
+        if os.path.isfile(local_path):
+            try:
+                with open(local_path, "r", encoding="utf-8") as f:
+                    raw_doc = json.load(f)
+                source = "local"
+            except Exception as e:
+                warning = f"本地 community_showcase.json 读取失败：{e}"
+                raw_doc = {"items": []}
+        else:
+            raw_doc = {"items": []}
+
+    items = []
+    for entry in (raw_doc.get("items") or []):
+        clean = _sanitize_showcase_item(entry)
+        if clean:
+            items.append(clean)
+
+    payload = {
+        "ok": True,
+        "source": source,
+        "repo": repo,
+        "updated_at": str((raw_doc or {}).get("updated_at") or ""),
+        "submit_url": f"https://github.com/{repo}/issues/new?template=submit-showcase.yml",
+        "items": items,
+        "count": len(items),
+        "warning": warning,
+    }
+    with _SHOWCASE_CACHE_LOCK:
+        _SHOWCASE_CACHE["ts"] = now
+        _SHOWCASE_CACHE["data"] = payload
+    return payload
+
+
+def _gallery_prepare_share(body: dict) -> dict:
+    """Prepare an SFW-verified lightweight preview image + prefilled GitHub Showcase submission URL."""
+    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    fp, fname, sub, err = _resolve_gallery_managed_png(body, out_dir)
+    if err:
+        return {"ok": False, "error": err}
+
+    title = str(body.get("title") or "").strip()[:80]
+    author = str(body.get("author") or "").strip()[:48]
+    category = str(body.get("category") or "lightnovel (轻小说 / 逆光通透)").strip()[:64]
+    style_model = str(body.get("style_model") or "").strip()[:120]
+    note = str(body.get("note") or "").strip()[:300]
+
+    # Extract original PNG metadata for verification and fallback
+    meta = {}
+    try:
+        with open(fp, "rb") as f:
+            meta = extract_comfy_png_meta(f.read()) or {}
+    except Exception:
+        meta = {}
+
+    orig_pos = str(meta.get("positive") or "").strip()
+    positive = str(body.get("positive") if body.get("positive") is not None else orig_pos).strip()
+    negative = str(body.get("negative") if body.get("negative") is not None else (meta.get("negative") or "")).strip()
+    seed = str(body.get("seed") if body.get("seed") is not None else (meta.get("seed") or "")).strip()[:32]
+    res_str = str(body.get("resolution") or "").strip()
+    if not res_str and meta.get("width") and meta.get("height"):
+        res_str = f"{meta.get('width')}×{meta.get('height')}"
+
+    # Strict public SFW guard (check both original PNG tags and user-edited text)
+    if (
+        _is_nsfw_prompt_text(orig_pos)
+        or _is_nsfw_prompt_text(positive)
+        or _is_nsfw_prompt_text(title)
+        or _is_nsfw_prompt_text(note)
+    ):
+        return {
+            "ok": False,
+            "nsfw_blocked": True,
+            "error": "检测到该图或提示词包含成人/敏感标签。公开社区灵感秀仅接收 100% 全年龄 (SFW) 作品，请更换全年龄成图。",
+        }
+
+    # Export clean, metadata-stripped lightweight JPEG preview into output/_share_exports/
+    share_dir = _safe_subpath(out_dir, "_share_exports")
+    if not share_dir:
+        return {"ok": False, "error": "无法创建分享导出目录"}
+    os.makedirs(share_dir, exist_ok=True)
+    stem = re.sub(r"[^0-9A-Za-z_\-\u4e00-\u9fff]+", "_", os.path.splitext(fname)[0]).strip("_")[:48] or "artwork"
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    share_fname = f"{stem}_{stamp}_share.jpg"
+    share_path = _safe_subpath(share_dir, share_fname)
+    if not share_path:
+        return {"ok": False, "error": "导出路径无效"}
+
+    try:
+        from PIL import Image
+        with Image.open(fp) as im:
+            w, h = im.size
+            if not res_str:
+                res_str = f"{w}×{h}"
+            rgb = im.convert("RGB")
+            max_side = 1280
+            if max(w, h) > max_side:
+                ratio = max_side / float(max(w, h))
+                rgb = rgb.resize((max(1, int(w * ratio)), max(1, int(h * ratio))), Image.Resampling.LANCZOS)
+            # Save clean JPEG without private local filesystem metadata
+            rgb.save(share_path, "JPEG", quality=88, optimize=True)
+    except Exception:
+        # Fallback if PIL is unavailable
+        share_fname = f"{stem}_{stamp}_share.png"
+        share_path = _safe_subpath(share_dir, share_fname)
+        shutil.copy2(fp, share_path)
+
+    size_kb = max(1, int(round(os.path.getsize(share_path) / 1024.0)))
+    display_title = title or os.path.splitext(fname)[0]
+    params_lines = []
+    if seed:
+        params_lines.append(f"Seed: {seed}")
+    if res_str:
+        params_lines.append(f"Resolution: {res_str}")
+    if note:
+        params_lines.append(f"Notes: {note}")
+    params_text = "\n".join(params_lines) if params_lines else "Shared from Konstellation Atelier Gallery"
+
+    repo = _resolve_showcase_repo()
+    query_params = {
+        "template": "submit-showcase.yml",
+        "title": f"[Showcase] {display_title}",
+        "author": author,
+        "category": category,
+        "style_model": style_model,
+        "positive": positive[:1600],
+        "negative": negative[:600],
+        "params": params_text[:600],
+        "artwork": f"⬇️ 请将刚导出的轻量预览图 `{share_fname}`（{size_kb} KB）直接拖入此处：",
+    }
+    issue_url = f"https://github.com/{repo}/issues/new?" + urllib.parse.urlencode(query_params)
+
+    md_card = (
+        f"### 🌟 {display_title}\n"
+        f"- **作者 / Author**: {author or 'Anonymous'}\n"
+        f"- **分类 / Category**: {category}\n"
+        + (f"- **画风与底模 / Style & Model**: {style_model}\n" if style_model else "")
+        + (f"- **参数 / Params**: {params_text.replace(chr(10), ' · ')}\n" if params_text else "")
+        + f"\n**正向提示词 / Positive Prompt:**\n```text\n{positive}\n```\n"
+        + (f"\n**负向提示词 / Negative Prompt:**\n```text\n{negative}\n```\n" if negative else "")
+    )
+
+    return {
+        "ok": True,
+        "issue_url": issue_url,
+        "repo": repo,
+        "share_subfolder": "_share_exports",
+        "share_filename": share_fname,
+        "share_path": share_path,
+        "size_kb": size_kb,
+        "resolution": res_str,
+        "markdown_card": md_card,
+    }
+
+
+def _is_gallery_excluded_sub(sub: str) -> bool:
+    norm = str(sub or "").replace("\\", "/").strip("/")
+    if not norm:
+        return False
+    first = norm.split("/", 1)[0]
+    return first in _GALLERY_EXCLUDED_TOP_DIRS or first.startswith(".")
+
+
+def _sanitize_gallery_subfolder(raw_sub: str) -> str:
+    s = str(raw_sub or "").replace("\\", "/").strip().strip("/")
+    if not s or s in ("根目录", "__ROOT__"):
+        return ""
+    parts = [p.strip() for p in s.split("/") if p.strip()]
+    clean = []
+    for p in parts:
+        if p in (".", ".."):
+            raise ValueError("目录名不允许包含相对路径 .. 或 .")
+        if re.search(r'[<>:"|?*\x00-\x1f]', p):
+            raise ValueError(f"目录名包含非法字符：{p}")
+        clean.append(p)
+    joined = "/".join(clean)
+    if _is_gallery_excluded_sub(joined):
+        raise ValueError(f"不能移动到系统内部目录：{clean[0]}")
+    return joined
+
+
+def _get_os_trash_label() -> str:
+    if sys.platform == "win32":
+        return "Windows 回收站"
+    if sys.platform == "darwin":
+        return "macOS 废纸篓"
+    return "系统回收站"
+
+
+def _send_file_to_os_trash(file_path: str):
+    """Move a single local file to the OS Recycle Bin / Trash without third-party dependencies."""
+    norm_p = os.path.normpath(os.path.abspath(file_path))
+    if not os.path.isfile(norm_p):
+        raise FileNotFoundError("文件不存在")
+
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class _SHFILEOPSTRUCTW(ctypes.Structure):
+            if ctypes.sizeof(ctypes.c_void_p) == 4:
+                _pack_ = 1
+            _fields_ = [
+                ("hwnd", wintypes.HWND),
+                ("wFunc", wintypes.UINT),
+                ("pFrom", ctypes.c_void_p),
+                ("pTo", ctypes.c_void_p),
+                ("fFlags", ctypes.c_ushort),
+                ("fAnyOperationsAborted", wintypes.BOOL),
+                ("hNameMappings", wintypes.LPVOID),
+                ("lpszProgressTitle", ctypes.c_void_p),
+            ]
+
+        FO_DELETE = 3
+        FOF_SILENT = 0x0004
+        FOF_NOCONFIRMATION = 0x0010
+        FOF_ALLOWUNDO = 0x0040
+        FOF_NOERRORUI = 0x0400
+
+        buf = ctypes.create_unicode_buffer(norm_p + "\0")
+        op = _SHFILEOPSTRUCTW()
+        op.hwnd = None
+        op.wFunc = FO_DELETE
+        op.pFrom = ctypes.cast(buf, ctypes.c_void_p)
+        op.pTo = None
+        op.fFlags = FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI
+        op.fAnyOperationsAborted = False
+        op.hNameMappings = None
+        op.lpszProgressTitle = None
+
+        shell32 = ctypes.windll.shell32
+        shell32.SHFileOperationW.argtypes = [ctypes.POINTER(_SHFILEOPSTRUCTW)]
+        shell32.SHFileOperationW.restype = ctypes.c_int
+        rc = shell32.SHFileOperationW(ctypes.byref(op))
+        if rc == 0 and not op.fAnyOperationsAborted and not os.path.exists(norm_p):
+            return
+
+        # Fallback: .NET Microsoft.VisualBasic RecycleOption
+        ps_cmd = (
+            "Add-Type -AssemblyName Microsoft.VisualBasic; "
+            "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile("
+            "$env:STUDIO_TRASH_TARGET, 'OnlyErrorDialogs', 'SendToRecycleBin')"
+        )
+        env = dict(os.environ)
+        env["STUDIO_TRASH_TARGET"] = norm_p
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            capture_output=True, text=True, timeout=15, env=env,
+        )
+        if proc.returncode != 0 or os.path.exists(norm_p):
+            err_msg = (proc.stderr or proc.stdout or f"SHFileOperationW rc={rc}").strip()
+            raise RuntimeError(f"移入回收站失败：{err_msg}")
+        return
+
+    if sys.platform == "darwin":
+        proc = subprocess.run(
+            [
+                "osascript",
+                "-e", "on run argv",
+                "-e", 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)',
+                "-e", "end run",
+                "--", norm_p,
+            ],
+            capture_output=True, text=True, timeout=15,
+        )
+        if proc.returncode == 0 and not os.path.exists(norm_p):
+            return
+        # Fallback if Finder automation permission is not granted
+        mac_trash = os.path.expanduser("~/.Trash")
+        os.makedirs(mac_trash, exist_ok=True)
+        base_name = os.path.basename(norm_p)
+        stem, ext = os.path.splitext(base_name)
+        dst = os.path.join(mac_trash, base_name)
+        idx = 1
+        while os.path.exists(dst):
+            dst = os.path.join(mac_trash, f"{stem}_{idx}{ext}")
+            idx += 1
+        shutil.move(norm_p, dst)
+        return
+
+    # Linux / FreeDesktop Trash spec
+    xdg_data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    trash_files = os.path.join(xdg_data, "Trash", "files")
+    trash_info = os.path.join(xdg_data, "Trash", "info")
+    os.makedirs(trash_files, exist_ok=True)
+    os.makedirs(trash_info, exist_ok=True)
+    base_name = os.path.basename(norm_p)
+    stem, ext = os.path.splitext(base_name)
+    cand_name = base_name
+    dst = os.path.join(trash_files, cand_name)
+    idx = 1
+    while os.path.exists(dst):
+        cand_name = f"{stem}_{idx}{ext}"
+        dst = os.path.join(trash_files, cand_name)
+        idx += 1
+    info_path = os.path.join(trash_info, cand_name + ".trashinfo")
+    with open(info_path, "w", encoding="utf-8") as tf:
+        tf.write("[Trash Info]\n")
+        tf.write("Path=" + urllib.parse.quote(norm_p, safe="/") + "\n")
+        tf.write("DeletionDate=" + time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + "\n")
+    shutil.move(norm_p, dst)
+
+
+def _resolve_gallery_managed_png(item: dict, out_dir: str):
+    if not isinstance(item, dict):
+        return "", "", "", "无效条目"
+    fname = os.path.basename(str(item.get("filename") or "").strip())
+    if not fname or not fname.lower().endswith(".png"):
+        return "", "", "", "仅支持管理 PNG 图片"
+    sub = str(item.get("subfolder") or "").replace("\\", "/").strip("/")
+    if sub in ("根目录", "__ROOT__"):
+        sub = ""
+    if _is_gallery_excluded_sub(sub):
+        return "", "", "", "系统内部目录受保护，禁止操作"
+    target = _safe_subpath(out_dir, sub, fname) if sub else _safe_subpath(out_dir, fname)
+    if not target or not os.path.isfile(target):
+        return "", fname, sub, "文件不存在或已被移除"
+    return target, fname, sub, ""
+
+
+def _gallery_delete_items(items) -> dict:
+    if not isinstance(items, list) or not items:
+        return {"ok": False, "error": "请先选择至少 1 张图片"}
+    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    deleted = []
+    failed = []
+    seen = set()
+    for it in items:
+        fp, fname, sub, err = _resolve_gallery_managed_png(it, out_dir)
+        if err:
+            failed.append({"filename": fname, "subfolder": sub, "error": err})
+            continue
+        norm_key = os.path.normcase(os.path.abspath(fp))
+        if norm_key in seen:
+            continue
+        seen.add(norm_key)
+        try:
+            _send_file_to_os_trash(fp)
+            deleted.append({"filename": fname, "subfolder": sub})
+        except Exception as e:
+            failed.append({"filename": fname, "subfolder": sub, "error": str(e)})
+    return {
+        "ok": len(deleted) > 0,
+        "deleted": deleted,
+        "failed": failed,
+        "count": len(deleted),
+        "trash_label": _get_os_trash_label(),
+        "error": (failed[0]["error"] if (not deleted and failed) else ""),
+    }
+
+
+def _gallery_move_items(items, target_subfolder: str) -> dict:
+    if not isinstance(items, list) or not items:
+        return {"ok": False, "error": "请先选择至少 1 张图片"}
+    out_dir = os.path.abspath(COMFY_OUTPUT_DIR)
+    os.makedirs(out_dir, exist_ok=True)
+    target_sub = _sanitize_gallery_subfolder(target_subfolder)
+    target_dir = _safe_subpath(out_dir, target_sub) if target_sub else out_dir
+    if not target_dir:
+        return {"ok": False, "error": "目标目录越界，已拒绝"}
+    os.makedirs(target_dir, exist_ok=True)
+
+    moved = []
+    skipped = []
+    failed = []
+    seen = set()
+    for it in items:
+        fp, fname, sub, err = _resolve_gallery_managed_png(it, out_dir)
+        if err:
+            failed.append({"filename": fname, "subfolder": sub, "error": err})
+            continue
+        norm_key = os.path.normcase(os.path.abspath(fp))
+        if norm_key in seen:
+            continue
+        seen.add(norm_key)
+        if sub == target_sub:
+            skipped.append({"filename": fname, "subfolder": sub})
+            continue
+        stem, ext = os.path.splitext(fname)
+        dst_name = fname
+        dst_path = _safe_subpath(target_dir, dst_name)
+        idx = 1
+        while dst_path and os.path.exists(dst_path):
+            dst_name = f"{stem}_{idx}{ext}"
+            dst_path = _safe_subpath(target_dir, dst_name)
+            idx += 1
+        if not dst_path:
+            failed.append({"filename": fname, "subfolder": sub, "error": "目标路径无效"})
+            continue
+        try:
+            shutil.move(fp, dst_path)
+            q = urllib.parse.urlencode({"filename": dst_name, "subfolder": target_sub, "type": "output"})
+            moved.append({
+                "from_filename": fname,
+                "from_subfolder": sub,
+                "filename": dst_name,
+                "subfolder": target_sub,
+                "url": f"/api/comfy/image?{q}",
+            })
+        except Exception as e:
+            failed.append({"filename": fname, "subfolder": sub, "error": str(e)})
+
+    return {
+        "ok": (len(moved) > 0 or (len(skipped) > 0 and not failed)),
+        "moved": moved,
+        "skipped": skipped,
+        "failed": failed,
+        "count": len(moved),
+        "target_subfolder": target_sub,
+        "error": (failed[0]["error"] if (not moved and not skipped and failed) else ""),
+    }
+
+
+def call_ollama_text(
+    sys_prompt,
+    user_prompt,
+    cpu_only=False,
+    model="",
+    max_tokens=2200,
+    json_mode=True,
+    vram_guard="auto",
+    auto_release_vram=True,
+    on_progress=None,
+    cancel_event=None,
+):
+    """Long-form structured text LLM helper with VRAM anti-OOM/anti-lag guard, streaming progress, and auto VRAM release."""
+    def _emit(stage, pct, detail="", **extra):
+        if callable(on_progress):
+            try:
+                on_progress(stage=stage, pct=pct, detail=detail, **extra)
+            except Exception:
+                pass
+
+    eff_tokens = max(400, int(max_tokens or 2200))
+    guard = "cpu" if cpu_only else str(vram_guard or "auto").strip().lower()
+    if guard not in ("auto", "fast_3b", "cpu", "gpu_full"):
+        guard = "auto"
+
+    if AI_PROVIDER == "openai_compat":
+        t_model = (AI_API_MODEL or AI_VISION_MODEL).strip()
+        if not t_model:
+            raise RuntimeError("请先在「✨ AI 助手」配置 OpenAI 兼容模型（如 gemini-2.5-flash / gpt-4o-mini / deepseek-chat）。")
+        _emit("streaming", 35, f"☁️ 正在调用云端 API ({t_model} · 0 显存占用)...", model_used=t_model, vram_mode_note="云端 API · 0 显存")
+        txt, used = _call_openai_compat_chat(
+            [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            model=t_model,
+            max_tokens=eff_tokens,
+            temperature=0.45,
+            json_mode=bool(json_mode),
+            timeout=180,
+        )
+        _emit("finalizing", 94, "✅ 云端脚本返回完成，正在组装分镜...", model_used=used, chars=len(txt))
+        return txt, used
+
+    _OLLAMA_UNLOAD_CACHE["dirty"] = True
+    avail = get_available_models()
+    if not avail:
+        raise RuntimeError("本地 Ollama (11434) 未启动，请先启动 Ollama 服务，或切换为云端 API")
+
+    # Query exact model sizes (in GB) from Ollama /api/tags so VRAM budgeting never guesses wrong
+    model_sizes_gb = {}
+    try:
+        with _urlopen_local(f"{OLLAMA_URL}/api/tags", timeout=4) as r:
+            tags_data = json.loads(r.read().decode("utf-8"))
+        for m in tags_data.get("models", []):
+            mn = m.get("name") or m.get("model") or ""
+            sz = m.get("size") or 0
+            if mn and sz > 0:
+                model_sizes_gb[mn] = round(float(sz) / (1024 ** 3), 2)
+    except Exception:
+        pass
+
+    def _find_pref(prefs):
+        for pref in prefs:
+            hit = next((m for m in avail if m == pref or m.startswith(pref)), "")
+            if hit:
+                return hit
+        return ""
+
+    if model:
+        chosen = _pick_ollama_model(model, avail)
+    elif guard in ("fast_3b", "cpu"):
+        chosen = _find_pref(("qwen2.5:3b", "qwen3:4b", "qwen2.5:7b", "qwen2.5vl:7b", "qwen3:8b", "llama3.1:8b"))
+        if not chosen:
+            chosen = min(avail, key=lambda m: model_sizes_gb.get(m, 99.0))
+    else:
+        # Prefer fast 7B/8B models (including qwen2.5vl:7b) before 12B+ giants like gemma3:12b
+        chosen = _find_pref(("qwen2.5:7b", "qwen3:8b", "qwen2.5vl:7b", "qwen2.5:3b", "llama3.1:8b"))
+        if not chosen:
+            chosen = min(avail, key=lambda m: model_sizes_gb.get(m, 99.0))
+
+    # 1. Pre-flight VRAM cleanup & desktop headroom check (prevents Windows mouse stutter & OOM)
+    vram_free_gb = None
+    vram_total_gb = None
+    if guard != "cpu":
+        _emit("vram_check", 8, "🧹 正在释放闲置 ComfyUI / 旧 Ollama 显存并检测可用 VRAM...")
+        free_comfy_vram()
+        # Unload any OTHER resident Ollama model so two models never fight for 8GB VRAM
+        try:
+            with _urlopen_local(f"{OLLAMA_URL}/api/ps", timeout=3) as r:
+                ps = json.loads(r.read().decode("utf-8"))
+            for m in ps.get("models", []):
+                mname = m.get("name") or m.get("model") or ""
+                if mname and mname != chosen:
+                    ureq = urllib.request.Request(
+                        f"{OLLAMA_URL}/api/generate",
+                        data=json.dumps({"model": mname, "keep_alive": 0}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with _urlopen_local(ureq, timeout=4) as ur:
+                        ur.read()
+        except Exception:
+            pass
+        time.sleep(0.28)
+        mem = _read_comfy_mem_stats()
+        vram_free_gb = mem.get("vram_free_gb")
+        vram_total_gb = mem.get("vram_total_gb")
+    else:
+        mem = _read_comfy_mem_stats()
+        vram_free_gb = mem.get("vram_free_gb")
+        vram_total_gb = mem.get("vram_total_gb")
+
+    # 2. Compute safe num_gpu using REAL disk size from /api/tags, reserving >= 1.8 GB for Windows DWM/mouse
+    low_name = chosen.lower()
+    m_size_gb = model_sizes_gb.get(chosen)
+    if not m_size_gb:
+        b_match = re.search(r"[:\-_](\d+(?:\.\d+)?)b\b", low_name)
+        b_num = float(b_match.group(1)) if b_match else 7.0
+        m_size_gb = round(b_num * 0.68, 2)
+    est_layers = 48 if m_size_gb >= 7.0 else (28 if m_size_gb >= 4.0 else 24)
+    needed_vram_gb = m_size_gb + 0.85
+    num_gpu = -1
+    vram_mode_note = ""
+
+    if guard == "cpu":
+        num_gpu = 0
+        vram_mode_note = f"纯 CPU 零显存（{m_size_gb:.1f}GB 模型 · 鼠标不卡）"
+    elif guard == "gpu_full":
+        num_gpu = -1
+        vram_mode_note = f"全速 GPU（{m_size_gb:.1f}GB · 用完即释放显存）"
+    else:
+        # Strictly reserve >= 1.8 GB VRAM for Windows desktop + browser so mouse never stutters
+        safe_budget = (float(vram_free_gb) - 1.8) if vram_free_gb is not None else 3.8
+        if safe_budget >= needed_vram_gb:
+            num_gpu = -1
+            vram_mode_note = f"显存充裕 ({vram_free_gb:.1f}GB) · 全 GPU 流畅运行" if vram_free_gb is not None else "全 GPU 流畅运行"
+        elif safe_budget >= 2.2:
+            ratio = max(0.25, min(0.78, (safe_budget - 0.70) / max(1.0, m_size_gb)))
+            num_gpu = max(8, min(est_layers - 4, int(round(est_layers * ratio))))
+            vram_mode_note = f"防卡顿分层 GPU ({num_gpu}/{est_layers}层 · 预留 ~1.8GB 桌面显存)"
+        else:
+            num_gpu = 0
+            vram_mode_note = f"可用显存偏紧 ({vram_free_gb:.1f}GB) → 自动转纯 CPU 防爆显存" if vram_free_gb is not None else "安全 CPU 模式"
+
+    _emit(
+        "loading_model",
+        16,
+        f"📦 正在加载 {chosen}（{vram_mode_note}）...",
+        model_used=chosen,
+        vram_mode_note=vram_mode_note,
+        vram_free_gb=vram_free_gb,
+        vram_total_gb=vram_total_gb,
+    )
+
+    payload = {
+        "model": chosen,
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "stream": True,
+        "keep_alive": 0 if auto_release_vram else "3m",
+        "options": {
+            "temperature": 0.45,
+            "num_predict": eff_tokens,
+            "num_ctx": 3072,
+            "num_gpu": num_gpu,
+        },
+    }
+    if json_mode:
+        payload["format"] = "json"
+
+    req = urllib.request.Request(
+        f"{OLLAMA_URL}/api/chat",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+
+    chunks = []
+    token_count = 0
+    last_emit_ts = 0.0
+    expected_chars = max(900, min(2400, int(eff_tokens * 0.95)))
+    cancelled = False
+
+    try:
+        with _urlopen_local(req, timeout=240) as resp:
+            for raw_line in resp:
+                if cancel_event is not None and cancel_event.is_set():
+                    cancelled = True
+                    break
+                line = raw_line.decode("utf-8", errors="ignore").strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except Exception:
+                    continue
+                if ev.get("error"):
+                    raise RuntimeError(str(ev["error"]))
+                piece = str((ev.get("message") or {}).get("content") or ev.get("response") or "")
+                if piece:
+                    chunks.append(piece)
+                    token_count += 1
+                now = time.time()
+                if now - last_emit_ts >= 0.25 or ev.get("done"):
+                    last_emit_ts = now
+                    cur_txt = "".join(chunks)
+                    cur_chars = len(cur_txt)
+                    panels_detected = len(re.findall(r'"label"\s*:', cur_txt))
+                    pct = min(92, 20 + int((cur_chars / float(expected_chars)) * 72))
+                    _emit(
+                        "streaming",
+                        pct,
+                        f"✍️ 正在流式生成分镜脚本（已拆出 {panels_detected} 格 · {token_count} tokens）...",
+                        model_used=chosen,
+                        vram_mode_note=vram_mode_note,
+                        vram_free_gb=vram_free_gb,
+                        vram_total_gb=vram_total_gb,
+                        chars=cur_chars,
+                        tokens=token_count,
+                        panels_detected=panels_detected,
+                    )
+                if ev.get("done"):
+                    break
+    finally:
+        if cancelled or (auto_release_vram and num_gpu != 0):
+            try:
+                unload_ollama_vram()
+            except Exception:
+                pass
+
+    if cancelled:
+        raise RuntimeError("AI_WRITER_CANCELLED")
+
+    full_text = "".join(chunks)
+    _emit(
+        "finalizing",
+        95,
+        "🧹 脚本生成完毕，正在校验分镜 JSON 并回收显存...",
+        model_used=chosen,
+        vram_mode_note=vram_mode_note,
+        chars=len(full_text),
+        tokens=token_count,
+    )
+    return full_text, chosen
+
+
+def _submit_comfy_generate_dict(body: dict) -> dict:
+    quality_mode = body.get("quality_mode", "draft")
+    client_id = body.get("client_id", "")
+    init_img = str(body.get("init_image_path") or "").strip()
+    if not init_img and body.get("init_image_ref"):
+        ref = str(body.get("init_image_ref") or "").strip()
+        if ref.startswith("gallery://"):
+            rel = ref[len("gallery://"):].lstrip("/\\")
+            if "/" in rel:
+                sf, fn = rel.rsplit("/", 1)
+            else:
+                sf, fn = "", rel
+            init_img = _resolve_comfy_output_file(fn, sf) or ""
+        elif os.path.isfile(ref):
+            init_img = ref
+    denoise_val = float(body.get("denoise", 1.0)) if body.get("denoise") is not None else 1.0
+    prompt_dict, used_seed, loras = build_05b_api_prompt(
+        body.get("positive", ""),
+        body.get("negative", ""),
+        body.get("style_id", "twitter_cel_crisp"),
+        body.get("width", 832),
+        body.get("height", 1216),
+        body.get("seed", 0),
+        quality_mode,
+        body.get("char_mode", DEFAULT_CHAR_MODE),
+        bool(body.get("use_pose_cn", False)),
+        body.get("pose_skeleton_file", ""),
+        body.get("pose_ref_b64", ""),
+        float(body.get("pose_cn_strength", 0.65)),
+        float(body.get("pose_cn_end", 0.80)),
+        body.get("pose_cn_type", "openpose"),
+        body.get("pose_atlas_thumb", ""),
+        body.get("checkpoint_name", ""),
+        body.get("second_char_mode", ""),
+        body.get("person_mode", "solo"),
+        wardrobe_tags=body.get("wardrobe_tags", ""),
+        second_wardrobe_tags=body.get("second_wardrobe_tags", ""),
+        second_char_extra=body.get("second_char_extra", ""),
+        second_char_side=body.get("second_char_side", ""),
+        regional_split=bool(body.get("regional_split", True)),
+        duo_gender=body.get("duo_gender", "auto"),
+        init_image_path=init_img,
+        denoise=denoise_val,
+    )
+    resp = comfy_submit_prompt(prompt_dict, client_id=client_id)
+    pid = resp.get("prompt_id")
+    is_anima = loras.get("arch") == "anima"
+    cn_mode = loras.get("pose_cn")
+    cn_label = (
+        "Anima-Lineart" if cn_mode == "lineart"
+        else (("Anima-Depth" if is_anima else "Depth") if cn_mode == "depth" else "OpenPose")
+    )
+    cn_soft = loras.get("pose_cn_softened") or ""
+    cn_badge = (
+        (
+            f" · 3D双人柔化({cn_label} {cn_soft})" if (loras.get("pose_cn_source") == "atlas" and cn_soft)
+            else (f" · 3D锁姿({cn_label})" if loras.get("pose_cn_source") == "atlas"
+                  else (f" · 双人柔化({cn_label} {cn_soft})" if cn_soft else f" · {cn_label}"))
+        )
+        if cn_mode else ""
+    )
+    arch_badge = " · Anima 2.9B" if is_anima else ""
+    lora_badge = f" · LoRA:{loras.get('char_lora')}" if loras.get("char_lora") else ""
+    reg_badge = f" · 左右防串衣({loras.get('regional_split')})" if loras.get("regional_split") else ""
+    ab_list = loras.get("anti_bleed") or []
+    ab_badge = f" · 副角避让({'/'.join(ab_list)})" if ab_list else ""
+    i2i_badge = f" · 差分重绘({denoise_val:.2f})" if (init_img and denoise_val < 0.99) else ""
+    fd_note = (
+        " · 2x超分" if (is_anima and quality_mode == "2k")
+        else (" · HiresFix" if (quality_mode == "2k" and not loras.get("face_detailer")) else "")
+    )
+    meta_badge = f"Seed {used_seed}{arch_badge}{lora_badge}{reg_badge}{ab_badge}{cn_badge}{i2i_badge}{fd_note}"
+    _record_comfy_job(
+        pid,
+        client_id=client_id,
+        seed=used_seed,
+        quality_mode=quality_mode,
+        face_detailer=bool(loras.get("face_detailer")),
+        meta_badge=meta_badge,
+        is_anima=is_anima,
+    )
+    return {"prompt_id": pid, "seed": used_seed, "loras": loras, "meta_badge": meta_badge}
+
+
 def _build_dlc_host_ctx():
     return {
         "base_dir": BASE_DIR,
@@ -8141,10 +9073,23 @@ def _build_dlc_host_ctx():
         "comfy_url": COMFY_URL,
         "default_char_mode": DEFAULT_CHAR_MODE,
         "characters": CHARACTERS_LIST,
+        "load_char_lib": load_char_lib,
         "load_styles": load_styles,
         "clean_and_assemble": clean_and_assemble,
         "resolve_comfy_output_file": _resolve_comfy_output_file,
         "open_local_path": _open_local_path,
+        "call_vision_llm": call_ollama_vl,
+        "call_text_llm": call_ollama_text,
+        "resize_for_vl_b64": _resize_for_vl_b64,
+        "get_ai_status": _get_ai_status_summary,
+        "read_mem_stats": _read_comfy_mem_stats,
+        "free_loaded_models": free_loaded_models,
+        "run_camie_from_b64": run_camie_from_b64,
+        "extract_dwpose_skeleton_bytes": extract_dwpose_skeleton_bytes,
+        "pose_skeleton_dir": POSE_SKELETON_DIR,
+        "submit_comfy_generate": _submit_comfy_generate_dict,
+        "check_comfy_status": comfy_check_status,
+        "interrupt_comfy": comfy_interrupt,
     }
 
 
@@ -8228,7 +9173,7 @@ def run_doctor(write_config=False):
     }
 
     if write_config:
-        cfg_path = os.path.join(BASE_DIR, "studio_config.json")
+        cfg_path = _studio_config_path()
         cfg = dict(STUDIO_CONFIG)
         cfg.setdefault("studio_title", STUDIO_TITLE)
         cfg.setdefault("port", PORT)

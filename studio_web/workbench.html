@@ -790,19 +790,24 @@ function toggleTopMoreMenu(force) {
   pop.classList.toggle('open', next);
   if (next) toggleLoadoutMoreMenu(false);
 }
+function _positionLoadoutMorePop() {
+  const pop = document.getElementById('wbLoadoutMorePop');
+  const btn = document.getElementById('pill_loadout_more');
+  if (!pop || !btn) return;
+  const z = (window.StudioUiScale && typeof window.StudioUiScale.getZoom === 'function') ? (window.StudioUiScale.getZoom() || 1) : 1;
+  const r = btn.getBoundingClientRect();
+  const vw = window.innerWidth / z;
+  const sbMinLeft = (vw > 1180 && document.body.classList.contains('sidebar-open')) ? 248 : 12;
+  pop.style.left = Math.max(sbMinLeft, Math.min(vw - 310, r.left / z)) + 'px';
+  pop.style.top = (r.bottom / z + 6) + 'px';
+}
 function toggleLoadoutMoreMenu(force) {
   const pop = document.getElementById('wbLoadoutMorePop');
   if (!pop) return;
   const next = typeof force === 'boolean' ? force : !pop.classList.contains('open');
   if (next) {
     toggleTopMoreMenu(false);
-    const btn = document.getElementById('pill_loadout_more');
-    if (btn) {
-      const r = btn.getBoundingClientRect();
-      const sbMinLeft = (window.innerWidth > 1180 && document.body.classList.contains('sidebar-open')) ? 248 : 12;
-      pop.style.left = Math.max(sbMinLeft, Math.min(window.innerWidth - 310, r.left)) + 'px';
-      pop.style.top = (r.bottom + 6) + 'px';
-    }
+    _positionLoadoutMorePop();
     _renderLoadoutMorePop();
   }
   pop.classList.toggle('open', next);
@@ -4929,15 +4934,21 @@ function _showHoverPreview(idx, anchorEl) {
     </div>
   `;
 
+  const z = (window.StudioUiScale && typeof window.StudioUiScale.getZoom === 'function') ? (window.StudioUiScale.getZoom() || 1) : 1;
   const mRect = menu.getBoundingClientRect();
   const aRect = anchorEl ? anchorEl.getBoundingClientRect() : mRect;
+  const vw = window.innerWidth / z;
+  const vh = window.innerHeight / z;
+  const mLeft = mRect.left / z;
+  const mRight = mRect.right / z;
+  const aTop = aRect.top / z;
   const cardW = 236;
-  const rightSpace = window.innerWidth - mRect.right - 16;
-  const sbMinLeft = (window.innerWidth > 1180 && document.body.classList.contains('sidebar-open')) ? 248 : 10;
+  const rightSpace = vw - mRight - 16;
+  const sbMinLeft = (vw > 1180 && document.body.classList.contains('sidebar-open')) ? 248 : 10;
   const leftPos = (rightSpace >= cardW)
-    ? (mRect.right + 10)
-    : ((mRect.left - cardW - 10 >= sbMinLeft) ? (mRect.left - cardW - 10) : Math.max(sbMinLeft, window.innerWidth - cardW - 14));
-  const topPos = Math.max(54, Math.min(window.innerHeight - 360, aRect.top - 16));
+    ? (mRight + 10)
+    : ((mLeft - cardW - 10 >= sbMinLeft) ? (mLeft - cardW - 10) : Math.max(sbMinLeft, vw - cardW - 14));
+  const topPos = Math.max(54, Math.min(vh - 360, aTop - 16));
   box.style.left = Math.round(leftPos) + 'px';
   box.style.top = Math.round(topPos) + 'px';
   box.classList.add('show');
@@ -7160,6 +7171,7 @@ async function openOutputFolder() {
       document.getElementById('btnTopAtlas'),
       document.getElementById('agySidebarToggle'),
       document.getElementById('agyLangToggle'),
+      document.getElementById('agyZoomToggle'),
       document.getElementById('btnToggleLeft'),
       document.getElementById('btnToggleExpert'),
       document.getElementById('wbContentFilterSeg'),
@@ -7170,21 +7182,15 @@ async function openOutputFolder() {
     const inside = keepOpenEls.some(el => path.includes(el) || el.contains(e.target));
     if (!inside) closeMegaMenu();
   });
-  window.addEventListener('studio-sidebar-change', () => {
+  const _repositionOverlays = () => {
     _hideHoverPreview();
     const pop = document.getElementById('wbLoadoutMorePop');
     if (pop && pop.classList.contains('open')) {
-      const btn = document.getElementById('pill_loadout_more');
-      if (btn) {
-        requestAnimationFrame(() => {
-          const r = btn.getBoundingClientRect();
-          const sbMinLeft = (window.innerWidth > 1180 && document.body.classList.contains('sidebar-open')) ? 248 : 12;
-          pop.style.left = Math.max(sbMinLeft, Math.min(window.innerWidth - 310, r.left)) + 'px';
-          pop.style.top = (r.bottom + 6) + 'px';
-        });
-      }
+      requestAnimationFrame(() => _positionLoadoutMorePop());
     }
-  });
+  };
+  window.addEventListener('studio-sidebar-change', _repositionOverlays);
+  window.addEventListener('studio-ui-zoom-change', _repositionOverlays);
   // Cross-tab live sync: when Composer (or Asset Galleries) updates prompt/loadout in another tab
   window.addEventListener('storage', (ev) => {
     if (ev.key !== STORE_KEY) return;

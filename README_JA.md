@@ -186,5 +186,5 @@ Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio の MCP 設定に�
 ## クレジット・ライセンス
 
 - **企画・アーキテクチャ**：[lingning0806](https://github.com/lingning0806)
-- **AI 協同開発**：**Google Antigravity (Gemini)**、**OpenAI (GPT/Codex)**
+- **AI 協同開発**：**Google Antigravity (Gemini)**、**[OpenAI (GPT/Codex)](https://github.com/apps/chatgpt-codex-connector)**
 - **ライセンス**：[MIT License](LICENSE)

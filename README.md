@@ -186,5 +186,5 @@
 ## 致谢与共创 · License
 
 - **发起与架构**：[lingning0806](https://github.com/lingning0806)
-- **AI 协同开发**：**Google Antigravity (Gemini)**
+- **AI 协同开发**：**Google Antigravity (Gemini)**、**OpenAI (GPT/Codex)**
 - **开源协议**：本项目采用 [MIT License](LICENSE) 开源。

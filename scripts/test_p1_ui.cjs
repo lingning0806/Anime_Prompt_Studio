@@ -14,6 +14,15 @@ function section(source, start, end) {
   assert(i >= 0 && j > i, start);
   return source.slice(i, j);
 }
+const markdown = vm.runInNewContext(
+  section(read('static/store.js'), 'function _escapeSafeHtml', 'function _pickFeaturedAnnouncement')
+    + '\n_renderSafeMarkdown');
+const notes = '## 简体中文\n甲\n## English\nBravo\n## 日本語\n丙\n### Release Packages & SHA-256 Checksums\nHASH';
+for (const [language, expected] of [['zh','甲'],['en','Bravo'],['ja','丙']]) {
+  const rendered = markdown(notes, language);
+  assert(rendered.includes('HASH'));
+  for (const s of ['甲','Bravo','丙']) assert.equal(rendered.includes(s), s === expected);
+}
 const fields = {};
 const document = {getElementById: id => fields[id] ??= {style:{}, options:[], value:''}};
 const noop = () => {};

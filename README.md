@@ -1,7 +1,7 @@
 # 星映 · Konstellation Atelier (Anime Prompt Studio)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v2.1.1-5b8def?style=flat-square" alt="v2.1.1" />
+  <img src="https://img.shields.io/badge/version-v2.4.0-5b8def?style=flat-square" alt="v2.4.0" />
   <img src="https://img.shields.io/badge/ComfyUI-SDXL%20%7C%20NoobAI%20%7C%20Illustrious%20%7C%20Anima-e5c687?style=flat-square" alt="ComfyUI Models" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20MPS%20%7C%20Linux-2ea44f?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/UI-中文%20%7C%20EN%20%7C%20日本語-8957e5?style=flat-square" alt="Trilingual UI" />

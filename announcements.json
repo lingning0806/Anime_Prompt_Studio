@@ -1,11 +1,28 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-10",
+  "updated_at": "2026-12-12",
   "announcements": [
+    {
+      "id": "v2.4.0-release",
+      "level": "release",
+      "pinned": true,
+      "date": "2026-12-12",
+      "min_version": "2.1.0",
+      "title": "v2.4.0 · 角色模型预检、双人分区与画廊放大",
+      "title_en": "v2.4.0 · Model checks, adjustable duo regions and gallery upscaling",
+      "title_ja": "v2.4.0 · モデルの事前チェック、2 人の領域調整、ギャラリー拡大",
+      "body": "- **出图前检查模型**。SDXL 与 Anima 可分别绑定角色 LoRA。遇到重名或缺失时，工作台会提示修复路径。读取原生 PNG 时优先按模型路径区分同触发词的角色版本。\n- **双人分区**支持左右或上下分界，范围 10%–90%。旧方案默认均分。柔边遮罩有助于减少串衣，但不能保证人物站位或发饰完全独立。\n- **画廊 2× 放大**。本机有兼容模型和节点时，可将单帧 PNG 放大并另存，保留原图。\n- **Mac 双工作台**支持自定义目录、端口和独立数据目录。首次启用或升级切换功能请使用 macOS 完整包，按包内文档登记已有环境。\n- Windows 启动器优先读取 `config/studio_config.json`，也兼容根目录旧配置。通用增量包不替换平台启动脚本。",
+      "body_en": "- **Preflight checks** support separate SDXL and Anima character LoRAs. Resolve missing or ambiguous paths before submission. Original PNGs can distinguish variants sharing a trigger by their model paths.\n- **Duo regions** split horizontally or vertically from 10% to 90%. Existing presets default to 50%. Feathering helps separate outfits but does not lock poses or accessories.\n- **Gallery upscaling** saves a separate 2× copy of a single-frame PNG when compatible local models and nodes are available.\n- **Mac profiles** support custom paths, ports and separate data directories. Install the full macOS package to add or upgrade profile switching, then register your existing environment using the bundled guide.\n- Windows launchers read `config/studio_config.json` first and still accept the legacy root file. The universal patch leaves platform launchers unchanged.",
+      "body_ja": "- **生成前のチェック**。SDXL と Anima のキャラクター LoRA を別々に設定できます。ファイルの不足や同名候補を確認でき、元の PNG から同じトリガーの別バージョンをモデルのパスで識別します。\n- **2 人の領域分け**。左右または上下の境界を 10～90% で変更できます。既存の設定は 50% が標準です。衣装の混在を抑えますが、立ち位置や髪飾りの分離を保証するものではありません。\n- **ギャラリーで 2 倍に拡大**。対応するローカルモデルとノードがあれば、静止 PNG を別ファイルに保存できます。\n- **Mac の環境切替**。任意のパス、ポート、データディレクトリに対応しました。切替機能の導入・更新には macOS 完全版を使い、同梱の手順に従って既存環境を登録してください。\n- Windows 版は `config/studio_config.json` を優先し、従来のルート設定にも対応します。共通差分パッチは起動スクリプトを置き換えません。",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.4.0",
+      "link_label": "查看 v2.4.0 发行说明",
+      "link_label_en": "View v2.4.0 release",
+      "link_label_ja": "v2.4.0 のリリースを見る"
+    },
     {
       "id": "v2.3.1-release",
       "level": "release",
-      "pinned": true,
+      "pinned": false,
       "date": "2026-12-10",
       "expires_at": "2027-06-30",
       "min_version": "2.1.0",
@@ -15,7 +32,7 @@
       "body": "本次重点修复与体验优化：\n- **根治未开 ComfyUI 首次 `/api/health` 卡顿 ~28 秒**：`_get_available_checkpoints` 离线直走本地扫描、`_refresh_comfy_caps` 首个节点失连即刻熔断，离线首屏秒开（感谢星奏定位反馈！）\n- **唤起星映自动后台拉起 ComfyUI（策略 A）**：本机 `comfyui` 模式下启动工作台自动后台异步拉起标准版 / ComfyUI Desktop（可在「环境体检」开关，远程与云端生图模式自动跳过），顶栏与出图区支持 **▶ 一键启动 ComfyUI**\n- **未安装温和引导**：未检测到本机 ComfyUI 时不阻塞弹错，直接提供「下载安装 ↗ / 指定目录 / ☁️ 切云端出图」三路入口",
       "body_en": "Fixes & UX improvements in v2.3.1:\n- **Fixed ~28s `/api/health` Stall When ComfyUI Is Offline**: `_get_available_checkpoints(comfy_online=False)` skips HTTP and scans disk directly, while `_refresh_comfy_caps()` fails fast on the first offline probe\n- **Auto-Start Local ComfyUI (Strategy A)**: Automatically launches standard or Desktop ComfyUI asynchronously in the background when starting Studio in local `comfyui` mode (toggleable in Setup Diagnostics; skipped in cloud/remote modes), plus one-click launch buttons\n- **Not-Installed Guidance**: Shows a non-blocking banner with Download / Locate Folder / Switch to Cloud Image API actions when ComfyUI is absent",
       "body_ja": "v2.3.1 の修正・改善内容：\n- **ComfyUI オフライン時の `/api/health` 約28秒停止を解消**：オフライン時は HTTP 探索を行わずローカルディスクを直接スキャンするよう修正\n- **ComfyUI バックグラウンド自動起動（戦略 A）**：ローカル `comfyui` モード起動時に通常版 / Desktop 版を非同期で自動起動（環境診断から切替可能、クラウド・リモート時はスキップ）\n- **未導入時の案内バー**：未検出時はダウンロード・ディレクトリ指定・クラウド生成切替の3ルートを非ブロッキング表示",
-      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.3.1",
       "link_label": "查看 Release 详情",
       "link_label_en": "View Release",
       "link_label_ja": "リリースを見る"
@@ -23,7 +40,7 @@
     {
       "id": "v2.3.0-release",
       "level": "release",
-      "pinned": true,
+      "pinned": false,
       "date": "2026-12-10",
       "expires_at": "2027-06-30",
       "min_version": "2.1.0",
@@ -33,7 +50,7 @@
       "body": "本次重点升级：\n- **Harness 风格多槽位 AI API 控制台**：支持任意新建/删改多个自定义槽位、`/models` 自动拉取与快速选模型、5 档推理强度（`auto / off / low / medium / high`）一键切换\n- **ComfyUI Desktop 自动识别 ＋ `/v1` 对外生图桥接**：开箱自动读取 ComfyUI Desktop `config.json`、`extra_model_paths.yaml` 与 `:8000 / :8188` 端口探测；开放 OpenAI 兼容 `GET /v1/models` 与 `POST /v1/images/generations`，可被外部 Agent/客户端直接驱动出图\n- **内置云端生图 API 引擎**：支持魔搭 ModelScope（异步轮询）、硅基流动 SiliconFlow 与 OpenAI 兼容 `/images/generations`，工作台左侧一键切换「🖥️ 本地 ComfyUI / ☁️ 云端生图 API」，成图自动写入兼容 PNG 元数据并进入本地画廊\n- **版本检测提示升级**：版本说明弹窗新增 `✅ 已是最新` 状态徽标与手动检查回执\n- **状态说明**：手机端连接功能当前标记为 **测试中 · 暂时不可用**，将在后续版本完成跨设备适配后开放",
       "body_en": "Highlights in v2.3.0:\n- **Harness-Style Multi-Slot AI API Console**: Create/edit/delete arbitrary custom slots, discover `/models` on demand, pick models quickly, and switch 5 reasoning-effort stops (`auto / off / low / medium / high`)\n- **ComfyUI Desktop Auto-Detection + `/v1` Images Bridge**: Automatically detects ComfyUI Desktop `config.json`, `extra_model_paths.yaml`, and `:8000 / :8188` ports; exposes OpenAI-compatible `GET /v1/models` & `POST /v1/images/generations` so external agents/apps can drive local rendering\n- **Built-In Cloud Image Generation Engine**: Supports ModelScope (async polling), SiliconFlow, and OpenAI-compatible `/images/generations`, toggleable in the Workbench with ComfyUI-compatible PNG metadata saved straight into your local gallery\n- **Updater UX Polish**: Version modal now displays an `✅ Up to date` badge and explicit manual check timestamp receipt\n- **Notice**: Mobile Remote Connection is currently marked as **Testing · Temporarily Unavailable** while cross-device compatibility is refined",
       "body_ja": "v2.3.0 の主な変更点：\n- **Harness 風マルチスロット AI API コンソール**：カスタムスロットの作成・編集・削除、`/models` 自動取得、クイックモデル選択、5段階推論強度（`auto / off / low / medium / high`）に対応\n- **ComfyUI Desktop 自動検出 ＋ `/v1` 画像生成ブリッジ**：ComfyUI Desktop の `config.json`・`extra_model_paths.yaml`・`:8000 / :8188` ポートを自動検出し、OpenAI 互換の `GET /v1/models` / `POST /v1/images/generations` を公開\n- **クラウド画像生成 API エンジン内蔵**：ModelScope（非同期ポーリング）・SiliconFlow・OpenAI 互換 `/images/generations` をワークベンチからワンクリック切替し、メタデータ付き PNG をローカルギャラリーへ保存\n- **更新確認表示の改善**：バージョンモーダルに `✅ 最新です` バッジと手動チェック通知を追加\n- **ご注意**：モバイル接続機能は現在 **テスト中・一時利用不可** としてマークされています",
-      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.3.0",
       "link_label": "查看 Release 详情",
       "link_label_en": "View Release",
       "link_label_ja": "リリースを見る"
@@ -41,7 +58,7 @@
     {
       "id": "v2.2.1-release",
       "level": "release",
-      "pinned": true,
+      "pinned": false,
       "date": "2026-12-10",
       "expires_at": "2027-03-31",
       "min_version": "2.1.0",
@@ -51,7 +68,7 @@
       "body": "本次体验升级：\n- **标准网页缩放热键**：支持 Ctrl +/- 按 9 档（75%–150%）双向放大或缩小、Ctrl + 滚轮 防抖步进与 Ctrl + 0 一键复位 100%，避免桌面独立窗双重缩放打架\n- **可拖动挡位滑块**：点击顶栏 A·% 胶囊展开暗房缩放面板，支持拖动吸附滑块（松手生效防漂移）、快捷刻度、自动 开关与 复位",
       "body_en": "Highlights in v2.2.1:\n- **Desktop Web Zoom Shortcuts**: Supports Ctrl +/- across 9 stops (75%–150%), throttled Ctrl + wheel stepping, and Ctrl + 0 reset to 100%\n- **Draggable Stop-Snapping Slider**: Click the topbar A·% pill to open the zoom popover with a zero-jitter draggable slider, quick ticks, Auto toggle, and Reset",
       "body_ja": "v2.2.1 の変更点：\n- **デスクトップ Web ズーム操作**：9段階（75%–150%）の Ctrl +/-・Ctrl + ホイール・Ctrl + 0 リセットに対応\n- **ドラッグ対応スライダー**：トップバー A·% からスライダー・目盛り・自動・リセット を操作可能",
-      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.2.1",
       "link_label": "查看 Release 详情",
       "link_label_en": "View Release",
       "link_label_ja": "リリースを見る"
@@ -59,17 +76,17 @@
     {
       "id": "v2.2.0-release",
       "level": "release",
-      "pinned": true,
+      "pinned": false,
       "date": "2026-12-10",
       "expires_at": "2027-03-31",
       "min_version": "2.1.0",
       "title": "v2.2.0 上线：高分屏自适应缩放、画廊 v2 ＋ 社区灵感秀、Anima FP8 提速",
       "title_en": "v2.2.0 Released: Auto High-DPI UI Scaling, Gallery v2 + Showcase & Anima FP8 Boost",
       "title_ja": "v2.2.0 リリース：高解像度UI自動スケール、ギャラリー v2＋作品集、Anima FP8高速化",
-      "body": "本次更新重点优化不同显示器比例、画廊管理效率与 8GB 显存出图稳定性：\n- **高分屏自适应缩放 ＋ 顶栏快捷切换**：自动识别 2K / 4K 低缩放屏幕并按需放大（100% / 112% / 130% / 145%），顶栏新增 A·% 缩放按钮，弹窗与悬浮卡精准对齐\n- **画廊 v2 ＋ 社区灵感秀**：新增本地画廊目录筛选、Shift 区间多选、批量移动目录、系统回收站安全删除与灯箱快捷键（←/→、Del、M），同步上线「🌟 社区灵感秀」一键抄作业\n- **Anima FP8 ＋ 8GB 显存稳态**：CUDA 显卡默认启用 \fp8_e4m3fn_fast 与大分辨率自动 VAEDecodeTiled，修复 ComfyUI 轮询竞态并优化 Ollama 显存释放缓存\n- **体检与启动体验完善**：已装任意底模时其余备选底模标为可选，macOS start_studio.sh 自动探测 ComfyUI venv",
-      "body_en": "Highlights in v2.2.0:\n- **Adaptive High-DPI Scaling + Topbar Zoom Toggle**: Automatically scales UI on 2K/4K low-OS-scaling displays while keeping 1080p/1440p at 100%, plus an A·% topbar switcher with pixel-accurate popover alignment\n- **Gallery v2 + Community Showcase**: Adds folder filter, Shift range multi-select, batch move, OS trash deletion, lightbox shortcuts (←/→, Del, M), and 1-click prompt loading in Community Showcase\n- **Anima FP8 + 8GB VRAM Stability**: Enables CUDA \fp8_e4m3fn_fast, automatic VAEDecodeTiled for high-res renders, TOCTOU polling fix, and smarter Ollama VRAM unload caching\n- **Setup & Launcher Polish**: Marks extra checkpoints as optional once one is installed and improves macOS ComfyUI venv auto-detection",
-      "body_ja": "v2.2.0 の主な変更点：\n- **高解像度 UI 自動スケール＆トップバー倍率切替**：2K/4K 環境の UI 表示サイズを自動最適化し、トップバーの A·% ボタンで手動切替も可能に\n- **ギャラリー v2 ＋ コミュニティ作品集**：フォルダ絞り込み、Shift 範囲選択、一括移動、ゴミ箱削除、ライトボックス操作とワンクリックレシピ適用に対応\n- **Anima FP8 ＋ 8GB VRAM 安定化**：CUDA 環境で \fp8_e4m3fn_fast と高解像度時 VAEDecodeTiled を自動有効化し、ポーリング競合と Ollama VRAM 解放を改善\n- **環境診断・起動改善**：ベースモデル導入済みの追加候補を任意表示に改善し、macOS start_studio.sh の ComfyUI venv 自動検出を強化",
-      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "body": "本次更新重点优化不同显示器比例、画廊管理效率与 8GB 显存出图稳定性：\n- **高分屏自适应缩放 ＋ 顶栏快捷切换**：自动识别 2K / 4K 低缩放屏幕并按需放大（100% / 112% / 130% / 145%），顶栏新增 A·% 缩放按钮，弹窗与悬浮卡精准对齐\n- **画廊 v2 ＋ 社区灵感秀**：新增本地画廊目录筛选、Shift 区间多选、批量移动目录、系统回收站安全删除与灯箱快捷键（←/→、Del、M），同步上线「🌟 社区灵感秀」一键抄作业\n- **Anima FP8 ＋ 8GB 显存稳态**：CUDA 显卡默认启用 `fp8_e4m3fn_fast` 与大分辨率自动 VAEDecodeTiled，修复 ComfyUI 轮询竞态并优化 Ollama 显存释放缓存\n- **体检与启动体验完善**：已装任意底模时其余备选底模标为可选，macOS start_studio.sh 自动探测 ComfyUI venv",
+      "body_en": "Highlights in v2.2.0:\n- **Adaptive High-DPI Scaling + Topbar Zoom Toggle**: Automatically scales UI on 2K/4K low-OS-scaling displays while keeping 1080p/1440p at 100%, plus an A·% topbar switcher with pixel-accurate popover alignment\n- **Gallery v2 + Community Showcase**: Adds folder filter, Shift range multi-select, batch move, OS trash deletion, lightbox shortcuts (←/→, Del, M), and 1-click prompt loading in Community Showcase\n- **Anima FP8 + 8GB VRAM Stability**: Enables CUDA `fp8_e4m3fn_fast`, automatic VAEDecodeTiled for high-res renders, TOCTOU polling fix, and smarter Ollama VRAM unload caching\n- **Setup & Launcher Polish**: Marks extra checkpoints as optional once one is installed and improves macOS ComfyUI venv auto-detection",
+      "body_ja": "v2.2.0 の主な変更点：\n- **高解像度 UI 自動スケール＆トップバー倍率切替**：2K/4K 環境の UI 表示サイズを自動最適化し、トップバーの A·% ボタンで手動切替も可能に\n- **ギャラリー v2 ＋ コミュニティ作品集**：フォルダ絞り込み、Shift 範囲選択、一括移動、ゴミ箱削除、ライトボックス操作とワンクリックレシピ適用に対応\n- **Anima FP8 ＋ 8GB VRAM 安定化**：CUDA 環境で `fp8_e4m3fn_fast` と高解像度時 VAEDecodeTiled を自動有効化し、ポーリング競合と Ollama VRAM 解放を改善\n- **環境診断・起動改善**：ベースモデル導入済みの追加候補を任意表示に改善し、macOS start_studio.sh の ComfyUI venv 自動検出を強化",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.2.0",
       "link_label": "查看 Release 详情",
       "link_label_en": "View Release",
       "link_label_ja": "リリースを見る"
@@ -77,7 +94,7 @@
     {
       "id": "v2.1.1-welcome",
       "level": "release",
-      "pinned": true,
+      "pinned": false,
       "date": "2026-12-09",
       "expires_at": "2027-01-31",
       "min_version": "2.1.0",
@@ -87,10 +104,27 @@
       "body": "本次更新亮点：\n- **软件内公告与 What's New**：点击侧栏底部版本号可随时查看当前版本更新日志、官方公告并手动检查更新\n- **轻量安全 Markdown 渲染**：自动匹配当前界面语言，清晰呈现标题、列表与校验表格\n- **跨平台补丁增强**：在线一键增量更新自动保留 macOS / Linux 脚本可执行权限\n\n欢迎前往 GitHub 社区扩展市场分享你的自定义画风与服设扩展包！",
       "body_en": "Highlights in v2.1.1:\n- **In-App Notices & What's New**: Click the sidebar version pill anytime to view release notes, announcements, and manually check for updates\n- **Safe Markdown Renderer**: Automatically picks your UI language section and renders clean headings, lists, and tables\n- **Cross-Platform Patching**: Preserves executable permissions for macOS/Linux scripts during 1-click updates\n\nShare your custom style or wardrobe packs via the GitHub Community Marketplace!",
       "body_ja": "v2.1.1 の主な変更点：\n- **アプリ内お知らせ＆What's New**：サイドバー下部のバージョンをクリックして更新履歴・お知らせ・手動更新チェックが可能に\n- **軽量 Markdown レンダリング**：表示言語に合わせて見出し・リスト・表を整形表示\n- **クロスプラットフォーム補完**：ワンクリック更新時に macOS / Linux スクリプトの実行権限を自動維持",
-      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/latest",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.1.1",
       "link_label": "查看 Release 详情",
       "link_label_en": "View Release",
       "link_label_ja": "リリースを見る"
+    },
+    {
+      "id": "v2.1.0-release",
+      "level": "release",
+      "pinned": false,
+      "date": "2026-12-09",
+      "min_version": "2.1.0",
+      "title": "v2.1.0 · 工作台、环境体检与社区扩展",
+      "title_en": "v2.1.0 · Studio workbench, setup checks and community packs",
+      "title_ja": "v2.1.0 · ワークベンチ、環境診断、コミュニティ拡張",
+      "body": "- 通过三栏工作台组合角色、服装和姿势，支持双人站位与分区提示。\n- 新增环境体检、Apple Silicon 启动入口、MCP 工具和社区扩展包导入导出。",
+      "body_en": "- Combine characters, outfits and poses in the three-pane workbench with duo positioning and regional prompts.\n- Run setup checks, launch on Apple Silicon, use MCP tools and exchange community packs.",
+      "body_ja": "- 3 ペインのワークベンチでキャラクター、衣装、ポーズを組み合わせ、2 人の配置と領域別プロンプトを設定できます。\n- 環境診断、Apple Silicon 向け起動、MCP ツール、拡張パックの入出力に対応しました。",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v2.1.0",
+      "link_label": "查看 v2.1.0 发行说明",
+      "link_label_en": "View v2.1.0 release",
+      "link_label_ja": "v2.1.0 のリリースを見る"
     }
   ]
 }

@@ -40,10 +40,10 @@ def smoke(site, launcher):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    # Both the current and legacy launcher layouts support a root config.
+    # Check the current config layout, including paths with spaces and non-ASCII characters.
     config = {"port": port, "auto_start_comfy": False, "update_repo": "",
               "comfy_url": "http://127.0.0.1:1", "ollama_url": "http://127.0.0.1:1"}
-    (site / "studio_config.json").write_text(json.dumps(config), encoding="utf-8")
+    (site / "config" / "studio_config.json").write_text(json.dumps(config), encoding="utf-8")
     base = f"http://127.0.0.1:{port}"
     env = dict(os.environ, PY_EXE=sys.executable, PYTHONDONTWRITEBYTECODE="1")
     cmd = [sys.executable, "-B", "Qwen_Prompt_Helper.py"]
@@ -68,6 +68,11 @@ def smoke(site, launcher):
                 time.sleep(0.25)
         assert info["port"] == port and info["comfy_url"] == config["comfy_url"]
         assert info["mac_profile"] == ""
+        with HTTP.open(base + "/api/announcements", timeout=5) as response:
+            notices = json.load(response)
+        assert notices["current_version"] == info["app_version"]
+        assert notices["announcements"][0]["id"] == f"v{info['app_version']}-release"
+        assert notices["source"] == "local"
         with HTTP.open(base + "/workbench.html", timeout=5) as response:
             assert b'id="renderBtn"' in response.read()
         payload = {"currentPrompt": "portable smoke", "regionalPct": 30}

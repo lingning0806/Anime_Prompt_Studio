@@ -42,7 +42,7 @@ def _studio_api_url():
 
 STUDIO_API_URL = _studio_api_url()
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.1.1"}
+SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.4.0"}
 
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

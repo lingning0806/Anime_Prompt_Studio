@@ -167,6 +167,24 @@ def write_zip(out_path: str, mode: str) -> tuple[int, str]:
         Path(tmp).unlink(missing_ok=True)
 
 
+def release_notes(ver):
+    """Publish the same localized highlights as the app, followed by one checksum table."""
+    path = _source("data/announcements.json") or _source("announcements.json")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    tag = f"v{ver}"
+    matches = [n for n in doc["announcements"] if n["id"] in (tag + "-release", tag + "-welcome")]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one release announcement for {tag}")
+    item = matches[0]
+    sections = []
+    for lang, suffix in (("简体中文", ""), ("English", "_en"), ("日本語", "_ja")):
+        body = item["body" + suffix].strip()
+        if not body or any(ord(c) < 32 and c != "\n" for c in body):
+            raise ValueError(f"Missing or invalid {lang} notes for {tag}")
+        sections.append(f"## {lang}\n\n{body}\n\n")
+    return "".join(sections)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build split Windows/macOS release packages + unified patch.")
     parser.add_argument("--version", default="", help="Release version without leading v (defaults to APP_VERSION)")
@@ -176,6 +194,7 @@ def main():
     ver = (args.version or detect_app_version()).strip().lstrip("vV")
     if not re.fullmatch(r"[0-9][A-Za-z0-9._+-]*", ver):
         parser.error("Invalid version")
+    highlights = release_notes(ver)
     out_dir = os.path.abspath(args.out or os.path.join(REPO_ROOT, "share_releases", f"v{ver}"))
     os.makedirs(out_dir, exist_ok=True)
 
@@ -210,6 +229,7 @@ def main():
     notes_path = os.path.join(out_dir, "release_notes.md")
     notes_md = (
         f"# 星映 · Konstellation Atelier v{ver}\n\n"
+        f"{highlights}"
         "### Release Packages & SHA-256 Checksums\n\n"
         "| Package | Target | SHA-256 |\n"
         "| --- | --- | --- |\n"

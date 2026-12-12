@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title Anime Prompt Studio (Desktop Mode)
 
 set "PORT=8199"
-for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "try { $c = Get-Content -Raw -Encoding UTF8 '%~dp0studio_config.json' | ConvertFrom-Json; if ($c.port) { $c.port } else { 8199 } } catch { 8199 }"`) do set "PORT=%%p"
+for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "try { $f = if (Test-Path -LiteralPath 'config\studio_config.json') { 'config\studio_config.json' } else { 'studio_config.json' }; $c = Get-Content -Raw -Encoding UTF8 -LiteralPath $f | ConvertFrom-Json; if ($c.port) { $c.port } else { 8199 } } catch { 8199 }"`) do set "PORT=%%p"
 
 set "PY_EXE="
 if exist "%~dp0venv\Scripts\python.exe" set "PY_EXE=%~dp0venv\Scripts\python.exe"

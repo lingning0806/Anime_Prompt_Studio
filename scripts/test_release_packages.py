@@ -51,6 +51,18 @@ class ReleasePackages(unittest.TestCase):
                     'studio_web/static/old.zip','studio_web/extra.js','nested/run.BAT','scripts/work.sh'):
             self.put(rel,b'NEVER_INCLUDE')
 
+    def test_announcement_notes(self):
+        item = {"id": "v1.2.3-release", "body": "本次更新", "body_en": "Changes", "body_ja": "変更点"}
+        path = self.put("data/announcements.json", json.dumps({"announcements": [item]}).encode())
+        notes = build.release_notes("1.2.3")
+        for key in ("body", "body_en", "body_ja"):
+            self.assertIn(item[key], notes)
+        with self.assertRaises(ValueError):
+            build.release_notes("1.2.4")
+        path.write_text(json.dumps({"announcements": [item, item]}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            build.release_notes("1.2.3")
+
     def test_formats_and_integrity(self):
         for mode in ('windows','macos','patch'):
             with self.subTest(mode=mode):

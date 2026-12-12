@@ -659,7 +659,7 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.3.1"
+APP_VERSION = "2.4.0"
 AUTO_START_COMFY = bool(STUDIO_CONFIG.get("auto_start_comfy", True))
 COMFY_LAUNCH_ARGS = str(STUDIO_CONFIG.get("comfy_launch_args", "") or "").strip()
 _COMFY_LAUNCH_LOCK = threading.Lock()

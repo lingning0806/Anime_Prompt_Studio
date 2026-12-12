@@ -1,5 +1,22 @@
 'use strict';
 const $ = id => document.getElementById(id);
+function syncPrivacy(){
+  document.documentElement.classList.toggle('blur-all-media',localStorage.getItem('studio_blur_all')==='1');
+}
+syncPrivacy();
+window.addEventListener('storage',syncPrivacy);
+window.addEventListener('keydown',e=>{
+  if(e.altKey && e.code==='KeyB'){
+    e.preventDefault();
+    localStorage.setItem('studio_blur_all',document.documentElement.classList.contains('blur-all-media')?'0':'1');
+    syncPrivacy();
+  }
+});
+function onlySafe(){
+  try{return JSON.parse(localStorage.getItem('anime_prompt_studio_state_v2')||'{}').contentFilter==='sfw';}
+  catch{return false;}
+}
+
 const node = (type, text='', cls='') => {
   const el = document.createElement(type);
   el.className=cls; el.textContent=text; return el;
@@ -25,7 +42,7 @@ async function api(url, data) {
   if (!res.ok || d.error) throw Error(d.error || '请求失败');
   return d;
 }
-const call = (verb, data={}) => api('/api/creator/'+verb, data);
+const call = (verb, data={}) => api('/api/creator/'+verb, {...data,sfw:onlySafe()});
 function download(name, data) {
   const a=node('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -53,8 +70,9 @@ async function refresh(id) {
 function draw(id=active?.id) {
   const q=$('query').value.toLowerCase().trim();
   const group=$('filter').value;
+  const labels=new Map(people);
   const rows=all.filter(r=>(!group||group===r.group) && (!favorites||r.favorite) &&
-    [r.title,r.group,r.request.char_mode,r.request.second_char_mode,...r.models.map(m=>m.name)]
+    [r.title,r.group,r.request.char_mode,r.request.second_char_mode,labels.get(r.request.char_mode),labels.get(r.request.second_char_mode),...r.models.map(m=>m.name)]
     .join(' ').toLowerCase().includes(q));
   const grid=$('cards');
   grid.replaceChildren();
@@ -87,12 +105,13 @@ function draw(id=active?.id) {
   $('editor').hidden=!active;
   if (!active) return;
   const r=active, p=r.request;
+  const person=id=>people.find(row=>row[0]===id)?.[1] || id;
   forkLayout=p.duo_layout||null;
   $('title').value=r.title; $('group').value=r.group;
   $('star').textContent=r.favorite?'★':'☆';
-  $('params').textContent=[p.checkpoint_name||'未绑定底模',p.char_mode,p.second_char_mode,
+  $('params').textContent=[p.checkpoint_name||'未绑定底模',person(p.char_mode),person(p.second_char_mode),
     (p.width||'?')+' × '+(p.height||'?'), 'Seed '+(p.seed||'随机'),
-    p.person_mode!=='solo' && p.regional_split!==false ? (p.regional_axis==='tb'?'上':'左')+(p.regional_pct||50)+'%':''].filter(Boolean).join(' · ');
+    p.duo_layout?.boxes?'自由框':p.person_mode!=='solo' && p.regional_split!==false ? (p.regional_axis==='tb'?'上':'左')+(p.regional_pct||50)+'%':''].filter(Boolean).join(' · ');
   $('warning').textContent=r.warning;
   $('deps').replaceChildren(...r.models.map(m=>node('p',m.name+(m.model!=null?' · '+m.model+' / '+(m.clip??'—'):''))));
   $('override').open=!!r.warning;
@@ -105,6 +124,7 @@ function draw(id=active?.id) {
 function updateButtons(){
   $('replay').disabled=busy||!active?.fingerprint||!!active?.warning;
   $('fork').disabled=busy;
+  $('toComic').disabled=!active?.fingerprint || !!active?.warning;
 }
 async function edit(patch) {
   const {id,rev}=active;
@@ -144,7 +164,8 @@ function settings() {
     throw Error('请填写底模、正向提示词和有效种子');
   if(req.second_char_mode && req.second_char_mode===req.char_mode)throw Error('请选择不同的主角与副角');
   if(req.second_char_mode && !req.person_mode?.startsWith('duo')) req.person_mode='duo';
-  if(!req.second_char_mode && req.person_mode?.startsWith('duo'))throw Error('双人模板需要绑定副角');
+  if(req.person_mode?.startsWith('duo') && (!req.second_char_mode || !req.char_mode || req.char_mode==='general'))
+    throw Error('双人模板需要绑定主角与副角');
   if(forkLayout) req.regional_split=true;
   return req;
 }
@@ -162,6 +183,7 @@ async function waitForImage(pid, report) {
 function imageUrl(image){return '/api/comfy/image?'+new URLSearchParams({...image,type:'output'})}
 async function generate(exact) {
   if(busy||!active)return;
+  if(drawing || running())return notify('请先完成分镜任务');
   const data=exact?{...active.request,expected_graph:active.fingerprint}:settings();
   if(!exact && active.warning && !confirm('当前为模板或非完整记录。已核对绑定，继续另生成？'))return;
   busy=true; updateButtons();
@@ -191,17 +213,18 @@ async function route() {
     $(name).hidden=name!==key;
   }
   if (key==='recipe') await refresh(id);
+  if (key==='comic') await loadStories(id);
 }
 async function init(){
   const config=await api('/api/config');
   const rows=[...(config.characters||[]),...(config.preset_characters||[])];
-  people=[...new Map([['general','通用'],...rows.map(c=>[c.id,c.name||c.label||c.id])])];
+  people=[...new Map([['general','通用'],...rows.map(c=>[c.id,c.label||c.name||c.id])])];
   window.onhashchange=action(route);
   await route();
   health=await api('/api/health');
   if(active)options('model',[['','选择底模'],...(health.checkpoints||[]).map(m=>[m,m])],$('model').value);
 }
-action(init)();
+window.addEventListener('DOMContentLoaded',action(init));
 
 let inspected=null;
 const labels={ok:'可用',missing:'缺失',unknown:'待核对',ambiguous:'同名冲突',rename:'路径不符'};

@@ -19,12 +19,14 @@ pose_skeleton_file pose_atlas_thumb checkpoint_name duo_layout
 
 def dependencies(graph):
     rows = []
-    for node in graph.values():
+    for key, node in graph.items():
         i = node.get("inputs", {})
         for name in ("ckpt_name", "unet_name", "vae_name", "clip_name", "lora_name", "control_net_name", "model_name"):
             if isinstance(i.get(name), str):
                 rows.append(dict(kind=node["class_type"], name=i[name],
                                  model=i.get("strength_model"), clip=i.get("strength_clip")))
+                if key.startswith("fix"):
+                    rows[-1]["branch"]=True
     return rows
 
 
@@ -40,6 +42,9 @@ def fingerprint(graph):
 def capture(body, graph, seed):
     request = {key: body[key] for key in FIELDS if key in body}
     request["seed"] = seed
+    request.setdefault("width",832)
+    request.setdefault("height",1216)
+    request.setdefault("person_mode","solo")
     request.setdefault("char_mode", body.get("mode") or "general")
     request.setdefault("quality_mode", body.get("quality", "draft"))
     models = dependencies(graph)
@@ -87,6 +92,10 @@ def from_image(root, path, parse_legacy):
             if not meta.get("found"):
                 raise ValueError("没有找到可用的原生 PNG 提示词，请改选原始出图。")
             request = {k: meta.get(k) for k in ("positive", "negative", "width", "height", "seed")}
+            for field, actual in (("width",im.width), ("height",im.height)):
+                v = request.get(field)
+                if type(v) is not int or not 256 <= v <= 4096:
+                    request[field] = max(256,min(4096,actual//16*16))
             request.update(char_mode="general", style_id="none", quality_mode="draft", person_mode="solo")
             entry = capture(request, graph, meta["seed"])
             entry.update(fingerprint="", warning="仅恢复旧图提示词和基础参数。核对角色、模型与画幅后再生成。")

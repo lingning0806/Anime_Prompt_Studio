@@ -36,7 +36,7 @@ def unpack(tmp):
     return tmp / "Studio 测试" / "Anime_Prompt_Studio"
 
 
-def smoke(site, launcher):
+def smoke(site, launcher, browser=False):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -75,6 +75,13 @@ def smoke(site, launcher):
         assert notices["source"] == "local"
         with HTTP.open(base + "/workbench.html", timeout=5) as response:
             assert b'id="renderBtn"' in response.read()
+        for page in ("creator.html", "static/creator.js", "static/comic.js", "static/duo_editor.js"):
+            with HTTP.open(base + "/" + page, timeout=5) as response:
+                assert response.status == 200 and response.read()
+        request = urllib.request.Request(base + "/api/creator/list", data=b"{}",
+                                         headers={"Content-Type": "application/json"})
+        with HTTP.open(request, timeout=5) as response:
+            assert json.load(response)["items"] == []
         payload = {"currentPrompt": "portable smoke", "regionalPct": 30}
         request = urllib.request.Request(base + "/api/state", data=json.dumps(payload).encode(),
                                          headers={"Content-Type": "application/json"})
@@ -83,6 +90,9 @@ def smoke(site, launcher):
         with HTTP.open(base + "/api/state", timeout=5) as response:
             state = json.load(response)
         assert all(state[k] == v for k, v in payload.items())
+        if browser:
+            subprocess.run(["node", "scripts/test_creator_browser.cjs"], cwd=ROOT, check=True,
+                           env=dict(os.environ, STUDIO_TEMP_TEST_URL=base), timeout=100)
         print(f"PASS {sys.platform}: {cmd[-1]}, workbench, config and state round trip")
     finally:
         if proc.poll() is None:
@@ -96,6 +106,7 @@ def smoke(site, launcher):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--launcher", action="store_true", help="Exercise the native launcher on a CI runner")
+    parser.add_argument("--browser", action="store_true", help="Run optional offline UI checks with Node Playwright and Chromium")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        smoke(unpack(Path(tmp)), args.launcher)
+        smoke(unpack(Path(tmp)), args.launcher, args.browser)

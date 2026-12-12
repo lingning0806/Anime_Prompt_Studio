@@ -117,6 +117,7 @@ if BASE_DIR not in sys.path:
 import studio_creator as creator
 import studio_regions as regions
 import studio_workflow
+import studio_comics
 
 # Optional Mac companion. Other installations keep their usual startup and routes.
 _MAC_PROFILE = ""
@@ -6239,15 +6240,13 @@ def build_05b_api_prompt(
     choices = snapshot["models"].get(loader)
     char_lora = sec_char_lora = ""
     weights = layout.get("weights", [None, None])
-    if anima or ep08_w > 0 or weights[0] or weights[1]:
-        if weights[0] == 0:
-            pass
-        elif field in char_cfg:
+    if weights[0] != 0 and (anima or ep08_w > 0 or weights[0]):
+        if field in char_cfg:
             char_lora = _resolve_character_lora(char_cfg, field, "主角", char_mode, choices, warnings)
         elif not anima and char_cfg and char_mode not in ("general", "scenery"):
             char_lora = _resolve_model_name(DEFAULT_CHAR_LORA_NAME, choices)
-        if sec_mode and weights[1] != 0:
-            sec_char_lora = _resolve_character_lora(sec_char_cfg, field, "副角", sec_mode, choices, warnings)
+    if sec_mode and weights[1] != 0 and (anima or ep08_w > 0 or weights[1]):
+        sec_char_lora = _resolve_character_lora(sec_char_cfg, field, "副角", sec_mode, choices, warnings)
     if anima:
         roles = (("主角", char_cfg, char_lora), ("副角", sec_char_cfg, sec_char_lora))
         _check_anima_binding(active_ckpt, roles, snapshot, choices, warnings)
@@ -9827,6 +9826,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         length = int(self.headers.get("Content-Length", "0"))
         if self.path.startswith("/api/creator/"):
+            origin = self.headers.get("Origin")
+            host = self.headers.get("Host", "")
+            if origin and origin not in ("http://" + host, "https://" + host):
+                self._send_json(403, {"error":"请从当前星映工作台打开创作库"})
+                return
             try:
                 if not 0 < length <= 2 * 1024 * 1024:
                     raise ValueError("请求为空或超过 2 MiB")
@@ -10998,10 +11002,18 @@ def _creator_image(item):
 
 def _creator_action(action, data):
     root = _creator_root()
+    if action.startswith("comic/"):
+        def cards():
+            return {**_get_char_preset_map(), **CHARACTERS_MAP}
+        return studio_comics.dispatch(root, action[6:], data, cards, _submit_comfy_generate_dict, comfy_check_status,
+                                     _is_nsfw_prompt_text if data.get("sfw") else None)
     if action == "inspect":
         return studio_workflow.inspect(data.get("graph"), _refresh_comfy_caps(force=data.get("refresh") is True))
     if action == "list":
-        return {"items": creator.items(root)}
+        rows = creator.items(root)
+        if data.get("sfw"):
+            rows = [r for r in rows if not _is_nsfw_prompt_text(r["request"].get("positive"))]
+        return {"items": rows}
     if action == "add":
         entry = creator.from_image(root, _creator_image(data), extract_comfy_png_meta)
         return creator.change(root, "add", data, entry)
@@ -11494,6 +11506,12 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         duo_layout=_prepare_duo_layout(body, snapshot),
     )
     _preflight_prompt(prompt_dict, snapshot)
+    if "expected_base_models" in body:
+        main_graph={k:v for k,v in prompt_dict.items() if not k.startswith("fix")}
+        if body["expected_base_models"] != creator.dependencies(main_graph):
+            raise ValueError("当前模型或权重与项目不符，已暂停局部修复。")
+    if "expected_models" in body and body["expected_models"] != creator.dependencies(prompt_dict):
+        raise ValueError("底模、LoRA、权重或辅助模型已变化，暂停分镜生成。请检查原配方。")
     expected = body.get("expected_graph")
     if expected and creator.fingerprint(prompt_dict) != expected:
         raise ValueError("角色、模型或参数已有变化，已暂停复现。请核对配方并使用「另生成」。")

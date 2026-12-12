@@ -1,5 +1,5 @@
 // The coordinate system is the output canvas, in percent. Boxes always belong to roles.
-function editDuoLayout(initial, width, height, apply) {
+function editDuoLayout(initial, width, height, apply, fixing=false) {
   const dlg=document.createElement('dialog');
   dlg.className='xy-duo';
   dlg.setAttribute('aria-label','双人构图与精修');
@@ -87,7 +87,7 @@ function editDuoLayout(initial, width, height, apply) {
   const sources=[q('xySource'),q('xyRef0'),q('xyRef1')];
   function fill(images) {
     sources.forEach((sel,i)=>{
-      const value=sel.value||key(i?cfg.references?.[i-1]:cfg.repair);
+      const value=sel.options.length ? sel.value : key(i?cfg.references?.[i-1]:cfg.repair);
       sel.replaceChildren(new Option(i?'不用参考图':'从头生成',''));
       for(const im of images)sel.add(new Option([im.subfolder,im.filename].filter(Boolean).join('/'),key(im)));
       if(value&&![...sel.options].some(o=>o.value===value))sel.add(new Option('原图未列出 · 生成时核验',value));
@@ -105,7 +105,7 @@ function editDuoLayout(initial, width, height, apply) {
     refresh();
     if(!fetched&&q('xyRefine').value!=='off'){
       fetched=true;
-      const sfw=typeof StudioStore!=='undefined' && StudioStore.get().contentFilter==='sfw';
+      const sfw=typeof onlySafe==='function'?onlySafe():typeof StudioStore!=='undefined' && StudioStore.get().contentFilter==='sfw';
       fetch('/api/gallery?limit=100'+(sfw?'&sfw=1':'')).then(r=>r.json()).then(r=>fill(r.items||[]))
         .catch(()=>q('xyError').textContent='画廊暂不可用');
     }
@@ -130,5 +130,12 @@ function editDuoLayout(initial, width, height, apply) {
     }
     apply(next);dlg.close();
   };
+  if(fixing){
+    for(const id of ['w0','w1','xySource'])q(id).disabled=true;
+    q('xyReset').hidden=true;
+    q('xyRefine').options[0].disabled=true;
+    q('xyApply').textContent='提交本格修复';
+    q('xyDetails').textContent='沿用项目角色权重。只修复当前格，上一版会保留。';
+  }
   toggle();dlg.showModal();
 }

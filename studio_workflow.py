@@ -66,10 +66,11 @@ def link(raw):
 def inspect(doc, snapshot):
     if not isinstance(doc,dict) or not doc:
         raise ValueError("请选择 ComfyUI API 图或画布工作流 JSON")
-    if isinstance(doc.get("workflow"),dict):
-        doc=doc["workflow"]
-    if "nodes" not in doc and isinstance(doc.get("prompt"),dict):
-        doc=doc["prompt"]
+    for wrapper in ("workflow","prompt","graph"):
+        candidate = doc.get(wrapper)
+        if "nodes" not in doc and isinstance(candidate,dict) and "class_type" not in candidate:
+            doc=candidate
+            break
     ui = isinstance(doc.get("nodes"),list)
     reg = snapshot.get("nodes",{})
     catalog = snapshot.get("workflow_choices",{})
@@ -158,7 +159,13 @@ def inspect(doc, snapshot):
                 deps.append(dict(at=where,node=cls,field=key,value=val,status=status,alternatives=candidates,
                                  folder="models/"+folder if folder else ""))
     if ui:
-        index(doc)
+        pending=[doc]
+        while pending:
+            here=pending.pop()
+            index(here)
+            if len(definitions)>256:
+                raise ValueError("子图定义过多")
+            pending.extend(here.get("definitions",{}).get("subgraphs",[]))
     walk(doc,(),"图")
     return {"format":"LiteGraph" if ui else "API","online":bool(reg),
             "nodes":[{"type":k,"count":v,"status":("ok" if reg.get(k) else "missing") if reg else "unknown"}

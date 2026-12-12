@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 def isolated_run():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", root / "studio_regions.py", root / "studio_workflow.py", Path(__file__)):
+        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", root / "studio_regions.py", root / "studio_workflow.py", root / "studio_comics.py", Path(__file__)):
             if getattr(path.stat(), "st_flags", 0) & 0x40000000:
                 raise RuntimeError(f"Offline file: {path}")
             (Path(tmp) / path.name).write_bytes(path.read_bytes())
@@ -168,6 +168,88 @@ class Generation(unittest.TestCase):
         self.blocked(self.web(checkpoint_name="anima"), "KSampler", "VAELoader", app.ANIMA_VAE_NAME)
         self.blocked(self.web(checkpoint_name="wrong"), "CheckpointLoaderSimple", "wrong")
 
+    def test_comic_recovery_retry_and_guards(self):
+        import studio_creator as lib
+        base=dict(person_mode="duo_ff",char_mode="a",second_char_mode="b",positive="other",seed=12,
+                  width=512,height=320,checkpoint_name="xl")
+        self.web(**base)
+        entry=lib.capture(base,self.posts[-1],12)
+        root=app._creator_root()
+        r=lib.change(root,"add",{"title":"first"},entry)
+        def call(verb,p=None,**kw):
+            args={"id":p["id"],"rev":p["rev"]} if p else {}
+            return app._creator_action("comic/"+verb,dict(args,**kw))
+        proj=call("new",recipe=r["id"])
+        lib.change(root,"delete",r)
+        a=call("edit",proj,title="manga",strategy="step",columns=1,
+               panels=[dict(action="reading",caption="one"),dict(action="walking")])
+        self.assertEqual([p["next_seed"] for p in a["panels"]],[12,13])
+        b=call("start",a,index=0)
+        with self.assertRaises(ValueError):
+            call("start",a,index=0)
+        with self.assertRaises(ValueError):
+            call("start",b,index=1)
+        self.assertEqual(len(self.posts),2)
+        self.assertEqual(call("get",a)["panels"][0]["task"],"job")
+        with patch.object(app,"comfy_check_status",return_value=dict(done=True,images=[dict(type="output",filename="comic.png")])):
+            c=call("poll",b)
+        self.assertEqual(c["panels"][0]["image"]["filename"],"comic.png")
+        d=call("start",c,index=1)
+        with patch.object(app,"comfy_check_status",return_value=dict(done=True,error="failed")):
+            e=call("poll",d)
+        self.assertEqual(e["panels"][1]["error"],"failed")
+        self.assertTrue(e["panels"][0]["image"])
+        f=call("start",e,index=1)
+        self.assertEqual(f["panels"][1]["attempt"],2)
+        g=call("detach",f)
+        self.cards["a"]["trigger_token"]="changed"
+        with self.assertRaisesRegex(ValueError,"角色卡"):
+            call("start",g,index=1)
+        self.assertEqual(len(self.posts),4)
+
+    def test_comic_retouch_undo_and_base_lock(self):
+        import studio_comics as comic
+        import studio_creator as lib
+        with tempfile.TemporaryDirectory() as tmp:
+            recipe=lib.change(tmp,"add",{},dict(models=[{"kind":"CheckpointLoaderSimple"}],fingerprint="abc",
+                request=dict(checkpoint_name="xl",char_mode="a",positive="pair",seed=12),warning=""))
+            status=Mock()
+            send=Mock(return_value={"prompt_id":"test","seed":12})
+            def call(action, doc=None, **kw):
+                if doc:
+                    kw.update(id=doc["id"],rev=doc["rev"])
+                return comic.dispatch(tmp,action,kw,lambda:self.cards,send,status)
+            doc=call("new",recipe=recipe["id"])
+            for n in range(2):
+                opts=dict(index=0,regenerate=True)
+                if n:
+                    opts["repair"]=dict(refine="primary",weights=[1.2,1.2],repair={"filename":"wrong.png"})
+                job=call("start",doc,**opts)
+                status.return_value=dict(done=True,images=[dict(type="output",filename=str(n)+".png")])
+                doc=call("poll",job)
+            req=send.call_args[0][0]
+            self.assertEqual(req["duo_layout"]["repair"]["filename"],"0.png")
+            self.assertEqual(req["duo_layout"]["weights"],[None,None])
+            self.assertTrue(req["expected_base_models"])
+            for name in ["0.png","1.png"]:
+                doc=call("undo",doc,index=0)
+                self.assertEqual(doc["panels"][0]["image"]["filename"],name)
+        self.assertIn("模型",self.web(expected_models=[])["error"])
+        self.assertIn("模型",self.web(expected_base_models=[])["error"])
+        self.assertFalse(self.posts)
+
+    def test_anonymous_region_template(self):
+        import studio_creator as lib
+        data=dict(positive="private",char_mode="private",duo_layout=dict(
+            boxes=[[0,0,50,98],[52,0,48,90]],refine="primary",weights=[0,.5],denoise=.52,
+            references=[dict(filename="private.png"),None],repair=dict(filename="private2.png")))
+        doc=lib.public_template(data)
+        self.assertNotIn("private",json.dumps(doc))
+        self.assertEqual(lib.import_template({"template":doc})["request"]["duo_layout"]["weights"],[0,.5])
+        doc["settings"]["duo_layout"]["boxes"][0][0]=True
+        with self.assertRaises(ValueError):
+            lib.import_template({"template":doc})
+
     def test_readonly_workflow_inspection(self):
         call = lambda graph: app._creator_action("inspect", {"graph":graph})
         self.info["DualCLIPLoader"]={"input":{"required":{"clip_name1":[["a"]],"clip_name2":["COMBO",{"options":["b"]}]}}}
@@ -180,6 +262,7 @@ class Generation(unittest.TestCase):
         }}
         d=call(doc)
         self.assertTrue(d["online"])
+        self.assertEqual(d,call({"request":{}, "graph":doc["prompt"]}))
         self.assertIn("UnknownXYZ",[r["type"] for r in d["nodes"] if r["status"]=="missing"])
         self.assertEqual([r["status"] for r in d["dependencies"]], ["ok","ok","ambiguous","rename","missing"])
         self.assertEqual(len(self.gets),1)
@@ -509,6 +592,15 @@ class Generation(unittest.TestCase):
         self.assertIn("prompt_id", result, result)
         self.assertIn("副上/主下", result["meta_badge"])
         self.assertIn("上 30%", result["meta_badge"])
+
+    def test_mcp_box_weights(self):
+        with patch.object(mcp, "_api_request", self.route):
+            result=mcp._handle_tool_call("studio_generate_image",dict(positive="2girls", mode="a",
+                person_mode="duo",second_char_mode="b",checkpoint_name="anima",width=512,height=320,
+                duo_layout=dict(boxes=[[2,6,45,85],[54,4,44,90]],weights=[.6,.7])))
+        self.assertIn("自由框",result["meta_badge"])
+        self.assertEqual(self.posts[-1]["4b"]["inputs"]["strength_clip"],.7)
+        self.assertEqual(self.posts[-1]["43"]["inputs"]["x"],10)
 
     def test_split_legacy(self):
         args = dict(positive="2girls", person_mode="duo_ff", second_char_mode="b", second_char_side="front")

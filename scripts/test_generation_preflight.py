@@ -168,6 +168,26 @@ class Generation(unittest.TestCase):
         self.blocked(self.web(checkpoint_name="anima"), "KSampler", "VAELoader", app.ANIMA_VAE_NAME)
         self.blocked(self.web(checkpoint_name="wrong"), "CheckpointLoaderSimple", "wrong")
 
+    def test_offline_nested_models(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ck, dm = Path(tmp)/"ck", Path(tmp)/"other"
+            for path in [ck/"a"/"same.ckpt", ck/"b"/"same.ckpt", ck/".old"/"bad.pt", dm/"nested"/"Anima.SAFETENSORS"]:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            try:
+                (ck/"cycle").symlink_to(ck, target_is_directory=True)
+            except OSError:
+                pass
+            dirs = {"checkpoints": [str(ck),str(dm)], "diffusion_models": [str(dm)]}
+            with patch.object(app, "_get_comfy_model_dirs", side_effect=dirs.get), patch.object(app, "_anima_aux_ready", return_value=True), patch.object(app, "_refresh_comfy_caps", side_effect=AssertionError):
+                names = app._get_available_checkpoints(False)
+                self.assertEqual(names, ["a/same.ckpt", "b/same.ckpt", "nested/Anima.SAFETENSORS"])
+                (ck/"a"/"new.ckpt").touch()
+                with patch.object(os, "scandir", side_effect=AssertionError):
+                    self.assertEqual(names, app._get_available_checkpoints(False))
+                app._reset_model_files()
+                self.assertIn("a/new.ckpt", app._get_available_checkpoints(False))
+
     def test_offline_transport_feedback(self):
         with patch.object(app, "_urlopen_local", side_effect=app.urllib.error.URLError("refused")):
             result = self.web()

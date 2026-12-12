@@ -2942,7 +2942,7 @@ async function saveWbCloudImgConfig() {
 
 async function refreshServiceHealth(manual, forceHealth) {
   try {
-    const url = forceHealth ? '/api/health?force=1' : '/api/health';
+    const url = manual || forceHealth ? '/api/health?force=1' : '/api/health';
     const d = await fetch(url, { cache: 'no-store' }).then(r => r.json());
     const models = Array.isArray(d.ollama_models) ? d.ollama_models : [];
     _svcHealth = {

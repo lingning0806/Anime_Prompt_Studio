@@ -1648,16 +1648,7 @@ def list_local_loras():
     model_only = caps["models"].get("LoraLoaderModelOnly")
     if online is not None or model_only is not None:
         return sorted(set(online or ()) | set(model_only or ()), key=str.casefold)
-    found = set()
-    lora_dirs = _get_comfy_model_dirs("loras") or [os.path.join(COMFY_DATA_ROOT, "models", "loras")]
-    for lora_root in lora_dirs:
-        if os.path.isdir(lora_root):
-            for r, _, fnames in os.walk(lora_root):
-                for fn in fnames:
-                    if fn.lower().endswith((".safetensors", ".pt", ".ckpt")):
-                        rel = os.path.relpath(os.path.join(r, fn), lora_root).replace("\\", "/")
-                        found.add(rel)
-    return sorted(found, key=lambda s: s.lower())
+    return list(_model_files(_get_comfy_model_dirs("loras"), (".safetensors", ".pt", ".ckpt")))
 
 
 _CHAR_APPEARANCE_KEEP_RE = re.compile(
@@ -2417,32 +2408,68 @@ def _anima_aux_ready():
     return _installed_model(ANIMA_QWEN3_TE_NAME, "text_encoders", "clip") and _installed_model(ANIMA_VAE_NAME, "vae")
 
 
+_MODEL_FILES_LOCK = threading.Lock()
+_MODEL_FILES_CACHE = {}
+
+
+def _model_files(directories, suffixes):
+    """Metadata-only, per-root cache for offline pickers and setup. Never submit from this cache."""
+    found = set()
+    with _MODEL_FILES_LOCK:
+        for root in directories:
+            root = os.path.abspath(root)
+            now = time.monotonic()
+            cached = _MODEL_FILES_CACHE.get(root)
+            if not cached or now - cached[0] >= 120:
+                names = set()
+                stack = [root]
+                while stack:
+                    path = stack.pop()
+                    try:
+                        if getattr(os.stat(path), "st_flags", 0) & 0x40000000:
+                            continue
+                        with os.scandir(path) as entries:
+                            for f in entries:
+                                if f.name.startswith("."):
+                                    continue
+                                try:
+                                    if f.is_dir(follow_symlinks=False):
+                                        if not getattr(os.path, "isjunction", lambda p: False)(f.path):
+                                            stack.append(f.path)
+                                    elif f.name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".onnx")):
+                                        if f.is_file() and not getattr(f.stat(), "st_flags", 0) & 0x40000000:
+                                            names.add(os.path.relpath(f.path, root).replace(os.sep, "/"))
+                                except OSError:
+                                    continue
+                    except OSError:
+                        continue
+                if len(_MODEL_FILES_CACHE) >= 64:
+                    _MODEL_FILES_CACHE.clear()
+                cached = _MODEL_FILES_CACHE[root] = (now, names)
+            found.update(f for f in cached[1] if f.lower().endswith(suffixes))
+    return sorted(found, key=lambda f: (f.casefold(), f))
+
+
+def _reset_model_files():
+    with _MODEL_FILES_LOCK:
+        _MODEL_FILES_CACHE.clear()
+
+
 def _get_available_checkpoints(comfy_online=None):
     caps = {} if comfy_online is False else _refresh_comfy_caps()
     out = []
     ckpts = caps.get("checkpoints")
-    if ckpts:
-        out.extend(list(ckpts))
+    if ckpts is not None:
+        out.extend(ckpts)
     else:
-        ckpt_dirs = [d for d in _get_comfy_model_dirs("checkpoints") if not d.lower().endswith("diffusion_models")]
-        if not ckpt_dirs:
-            ckpt_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints")]
-        for ckpt_dir in ckpt_dirs:
-            if os.path.isdir(ckpt_dir):
-                for f in sorted(os.listdir(ckpt_dir)):
-                    if f.lower().endswith((".safetensors", ".ckpt")) and f not in out:
-                        out.append(f)
+        unet_dirs = set(_get_comfy_model_dirs("diffusion_models"))
+        dirs = [d for d in _get_comfy_model_dirs("checkpoints") if d not in unet_dirs]
+        out.extend(_model_files(dirs, (".safetensors", ".ckpt")))
     # Also surface locally installed Anima 2.9B DiT models from diffusion_models/ when TE+VAE are ready
     if _anima_aux_ready():
         unets = caps.get("unets")
         if unets is None:
-            dm_dirs = _get_comfy_model_dirs("diffusion_models") or [os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
-            unets = []
-            for dm_dir in dm_dirs:
-                if os.path.isdir(dm_dir):
-                    for f in sorted(os.listdir(dm_dir)):
-                        if f.lower().endswith(".safetensors") and f not in unets:
-                            unets.append(f)
+            unets = _model_files(_get_comfy_model_dirs("diffusion_models"), (".safetensors",))
         for u in unets:
             if _is_anima_checkpoint(u) and u not in out:
                 out.append(u)
@@ -7682,6 +7709,7 @@ def update_comfy_autostart_config(body):
 
 
 def _refresh_runtime_model_globals():
+    _reset_model_files()
     global CHECKPOINT_NAME, CONTROLNET_UNION_NAME, ANIMA_UPSCALE_NAME
     ckpt_dirs = _get_comfy_model_dirs("checkpoints")
     if not ckpt_dirs:
@@ -7811,14 +7839,7 @@ def build_setup_diagnostics():
     ck_dirs = _get_comfy_model_dirs("checkpoints")
     if not ck_dirs:
         ck_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints"), os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
-    ck_list = []
-    ck_seen = set()
-    for d in ck_dirs:
-        if os.path.isdir(d):
-            for fn in sorted(os.listdir(d)):
-                if fn.lower().endswith((".safetensors", ".ckpt")) and fn not in ck_seen:
-                    ck_seen.add(fn)
-                    ck_list.append(fn)
+    ck_list = _model_files(ck_dirs, (".safetensors", ".ckpt"))
     has_any_ckpt = len(ck_list) > 0
 
     models_out = []
@@ -7836,11 +7857,11 @@ def build_setup_diagnostics():
                 alt_installed = True
         elif not all_exist and item["id"] == "upscaler_anime_4x":
             up_dir = _setup_dest_dir("upscalers")
-            if os.path.isdir(up_dir) and any(f.lower().endswith((".pth", ".safetensors", ".onnx")) for f in os.listdir(up_dir)):
+            if _model_files([up_dir], (".pth", ".safetensors", ".onnx")):
                 alt_installed = True
         elif not all_exist and item["id"] == "controlnet_union_promax":
             cn_dir = _setup_dest_dir("controlnet")
-            if os.path.isdir(cn_dir) and any("union" in f.lower() and f.lower().endswith(".safetensors") for f in os.listdir(cn_dir)):
+            if any("union" in f.lower() for f in _model_files([cn_dir], (".safetensors",))):
                 alt_installed = True
         part_bytes = sum(os.path.getsize(p + ".part") for p in f_paths if os.path.isfile(p + ".part"))
         installed = bool(all_exist or alt_installed)
@@ -9579,7 +9600,9 @@ class Handler(BaseHTTPRequestHandler):
                 s_cnt = len(load_styles().get("styles", []))
                 c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len(CHARACTERS_LIST)
                 pa_cnt = len(load_pose_atlas_index().get("poses", []))
-                snapshot = _refresh_comfy_caps() if comfy_ok else {}
+                if force_h:
+                    _reset_model_files()
+                snapshot = _refresh_comfy_caps(force=force_h) if comfy_ok else {}
                 caps = snapshot.get("nodes") or {}
                 ckpts = _get_available_checkpoints(comfy_online=comfy_ok)
                 launch_cap = _inspect_comfy_launch_capability()

@@ -3,6 +3,8 @@ import base64
 import csv
 import difflib
 import hashlib
+import http.client
+import unicodedata
 import io
 import ipaddress
 import json
@@ -12,6 +14,7 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -21,6 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try:
     import numpy as np
@@ -48,6 +52,7 @@ except Exception:
 # Bypass system HTTP/HTTPS proxy (e.g. Clash / v2rayN) for localhost ComfyUI & Ollama calls
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _JSON_WRITE_LOCK = threading.Lock()
+_STATE_UPDATE_LOCK = threading.Lock()
 _COMFY_CAPS_CACHE = {"ts": 0.0, "loras": None, "nodes": {}}
 
 _FAVICON_SVG = (
@@ -108,6 +113,12 @@ def _atomic_write_json(path, data):
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
+
+# Optional Mac companion. Other installations keep their usual startup and routes.
+_MAC_PROFILE = ""
+if sys.platform == "darwin" and os.path.isfile(os.path.join(BASE_DIR, "studio_mac.py")):
+    import studio_mac
+    _MAC_PROFILE = studio_mac.profile(BASE_DIR)
 try:
     import 提取服设部件库 as wardrobe_extractor
 except Exception:
@@ -144,6 +155,22 @@ def _models_map_path() -> str:
 
 def _characters_path() -> str:
     return _resolve_repo_path("config/characters.json", "characters.json")
+
+
+def _patch_studio_state(patch):
+    # Concurrent UI actions patch different keys. Serialize the full read/merge/write.
+    if not isinstance(patch, dict):
+        raise ValueError("工作台状态必须为对象")
+    with _STATE_UPDATE_LOCK:
+        try:
+            with open(STUDIO_STATE_PATH, "r", encoding="utf-8") as f:
+                state = json.load(f)
+        except FileNotFoundError:
+            state = {}
+        if not isinstance(state, dict):
+            raise ValueError("工作台状态格式异常，已保留原文件")
+        state.update(patch)
+        _atomic_write_json(STUDIO_STATE_PATH, state)
 
 
 def _load_studio_config():
@@ -322,6 +349,8 @@ AI_API_PRESETS = [
 ]
 COMFY_ROOT = _resolve_path(STUDIO_CONFIG.get("comfy_root"), "ComfyUI")
 COMFY_DATA_ROOT = _resolve_path(STUDIO_CONFIG.get("comfy_data_root"), COMFY_ROOT)
+if _MAC_PROFILE == "local" and hasattr(studio_mac, "engine_paths"):
+    COMFY_ROOT, COMFY_DATA_ROOT = map(str, studio_mac.engine_paths(STUDIO_CONFIG))
 COMFY_INSTALL_TYPE = str(
     STUDIO_CONFIG.get("comfy_install_type")
     or ("desktop" if os.path.abspath(COMFY_DATA_ROOT) != os.path.abspath(COMFY_ROOT) else "standard")
@@ -565,12 +594,23 @@ def _probe_comfy_url(preferred_url="", desktop_port=8000):
             pass
     pp = parsed.port or 8188
     return pref, False, pp
+
+
+def _model_slot_dirs(*kinds):
+    return [os.path.join(root, "models", kind)
+            for root in dict.fromkeys((COMFY_DATA_ROOT, COMFY_ROOT)) for kind in kinds]
+
+
+def _installed_model(name, *kinds):
+    return bool(name) and any(os.path.isfile(os.path.join(d, name)) for d in _model_slot_dirs(*kinds))
+
+
 CAMIE_ONNX_PATH = _resolve_path(STUDIO_CONFIG.get("camie_onnx_path"), os.path.join("models", "camie_tagger", "camie-tagger-v2.onnx"))
 CAMIE_META_PATH = _resolve_path(STUDIO_CONFIG.get("camie_meta_path"), os.path.join("models", "camie_tagger", "camie-tagger-v2-metadata.json"))
 CHECKPOINT_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("checkpoint_name"),
     MODELS_MAP.get("checkpoint_name"),
-    [os.path.join(COMFY_ROOT, "models", "checkpoints"), os.path.join(COMFY_ROOT, "models", "diffusion_models")],
+    _model_slot_dirs("checkpoints", "diffusion_models"),
     (".safetensors", ".ckpt"),
     preferred_keywords=("noobai", "illustrious", "animagine", "pony", "sdxl", "anima"),
     fallback="",
@@ -580,7 +620,7 @@ DEFAULT_CHAR_LORA_NAME = str(STUDIO_CONFIG.get("char_lora_name") or _OPT_LORAS.g
 ANIMA_QWEN3_TE_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("anima_qwen3_te_name"),
     _ANIMA_MAP.get("text_encoder"),
-    [os.path.join(COMFY_ROOT, "models", "text_encoders"), os.path.join(COMFY_ROOT, "models", "clip")],
+    _model_slot_dirs("text_encoders", "clip"),
     (".safetensors", ".pt"),
     preferred_keywords=("qwen_3_06b", "qwen3"),
     fallback="",
@@ -588,7 +628,7 @@ ANIMA_QWEN3_TE_NAME = _resolve_model_slot(
 ANIMA_VAE_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("anima_vae_name"),
     _ANIMA_MAP.get("vae"),
-    [os.path.join(COMFY_ROOT, "models", "vae")],
+    _model_slot_dirs("vae"),
     (".safetensors", ".pt"),
     preferred_keywords=("qwen_image_vae", "anima_vae"),
     fallback="",
@@ -596,7 +636,7 @@ ANIMA_VAE_NAME = _resolve_model_slot(
 ANIMA_LLLITE_DEPTH_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("anima_lllite_depth_name"),
     _ANIMA_MAP.get("lllite_depth"),
-    [os.path.join(COMFY_ROOT, "models", "model_patches"), os.path.join(COMFY_ROOT, "models", "controlnet")],
+    _model_slot_dirs("model_patches", "controlnet"),
     (".safetensors",),
     preferred_keywords=("anima-lllite-depth", "lllite-depth"),
     fallback="",
@@ -604,7 +644,7 @@ ANIMA_LLLITE_DEPTH_NAME = _resolve_model_slot(
 ANIMA_LLLITE_LINEART_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("anima_lllite_lineart_name"),
     _ANIMA_MAP.get("lllite_lineart"),
-    [os.path.join(COMFY_ROOT, "models", "model_patches"), os.path.join(COMFY_ROOT, "models", "controlnet")],
+    _model_slot_dirs("model_patches", "controlnet"),
     (".safetensors",),
     preferred_keywords=("anima-lllite-lineart", "lllite-lineart"),
     fallback="",
@@ -612,7 +652,7 @@ ANIMA_LLLITE_LINEART_NAME = _resolve_model_slot(
 ANIMA_UPSCALE_NAME = _resolve_model_slot(
     STUDIO_CONFIG.get("anima_upscale_name"),
     MODELS_MAP.get("upscaler_name"),
-    [os.path.join(COMFY_ROOT, "models", "upscale_models")],
+    _model_slot_dirs("upscale_models"),
     (".pth", ".safetensors", ".onnx"),
     preferred_keywords=("realesrgan_x4plus_anime", "realesrgan", "ultrasharp"),
     fallback="",
@@ -1571,6 +1611,8 @@ def _get_char_preset_map():
                     "short_label": it.get("name", cid).split(" (")[0],
                     "header": hdr,
                     "multi_header": _strip_count_tokens(hdr),
+                    "anima_lora_name": (it.get("anima_lora_name") or "").strip(),
+                    "trigger_token": str(it.get("trigger_token") or "").strip(),
                     "lora_name": (it.get("lora_name") or "").strip(),
                     "extra_neg": (it.get("extra_neg") or "").strip(),
                     "preview": prev,
@@ -1578,6 +1620,8 @@ def _get_char_preset_map():
                     "nsfw": bool(it.get("nsfw", cat_nsfw)),
                     "is_char_mode": True,
                     "is_preset_lib": True,
+                    "editable": not (cat.get("_pack_id") or it.get("_pack_id")) and
+                                (it.get("source") == "custom" or cat.get("id") == "07_自定义收藏角色"),
                     "cat_id": cat.get("id", ""),
                     "cat_name": cat.get("name", ""),
                 }
@@ -1598,7 +1642,12 @@ def _save_preview_jpg(preview_b64, dst_dir, item_id, url_prefix, max_size=(512, 
 
 
 def list_local_loras():
-    """List local LoRA model files under ComfyUI models/loras (including Desktop basePath & extra_model_paths)."""
+    """Prefer server paths. Scan configured roots only for an offline picker."""
+    caps = _refresh_comfy_caps()
+    online = caps.get("loras")
+    model_only = caps["models"].get("LoraLoaderModelOnly")
+    if online is not None or model_only is not None:
+        return sorted(set(online or ()) | set(model_only or ()), key=str.casefold)
     found = set()
     lora_dirs = _get_comfy_model_dirs("loras") or [os.path.join(COMFY_DATA_ROOT, "models", "loras")]
     for lora_root in lora_dirs:
@@ -1608,15 +1657,6 @@ def list_local_loras():
                     if fn.lower().endswith((".safetensors", ".pt", ".ckpt")):
                         rel = os.path.relpath(os.path.join(r, fn), lora_root).replace("\\", "/")
                         found.add(rel)
-    if not found:
-        try:
-            caps = _refresh_comfy_caps()
-            for x in (caps.get("loras") or []):
-                sx = str(x or "").replace("\\", "/")
-                if sx.lower().endswith((".safetensors", ".pt", ".ckpt")):
-                    found.add(sx)
-        except Exception:
-            pass
     return sorted(found, key=lambda s: s.lower())
 
 
@@ -1677,7 +1717,7 @@ def extract_wardrobe_from_image(image_b64, threshold=0.42):
     return {"tags": cleaned, "raw_tags": raw_tags}
 
 
-def add_char_preset(cat_id, name, tags, lora_name="", extra_neg="", gender="", preview_b64=""):
+def add_char_preset(cat_id, name, tags, lora_name="", extra_neg="", gender="", preview_b64="", anima_lora_name="", trigger_token=""):
     name = (name or "").strip()
     tags = (tags or "").strip()
     if not name or not tags:
@@ -1701,6 +1741,8 @@ def add_char_preset(cat_id, name, tags, lora_name="", extra_neg="", gender="", p
         "gender": eff_gender,
         "tags": tags,
         "lora_name": (lora_name or "").strip(),
+        "anima_lora_name": (anima_lora_name or "").strip(),
+        "trigger_token": str(trigger_token or "").strip(),
         "extra_neg": (extra_neg or "").strip(),
         "source": "custom",
     }
@@ -1711,7 +1753,7 @@ def add_char_preset(cat_id, name, tags, lora_name="", extra_neg="", gender="", p
     return {"ok": True, "item": item, "lib": load_char_lib()}
 
 
-def update_char_preset(item_id, name=None, tags=None, lora_name=None, extra_neg=None, gender=None, cat_id=None, preview_b64=""):
+def update_char_preset(item_id, name=None, tags=None, lora_name=None, extra_neg=None, gender=None, cat_id=None, preview_b64="", anima_lora_name=None, trigger_token=None):
     iid = str(item_id or "").strip()
     if not iid:
         raise ValueError("缺少角色 ID")
@@ -1730,6 +1772,10 @@ def update_char_preset(item_id, name=None, tags=None, lora_name=None, extra_neg=
         found_item["name"] = str(name).strip()
     if tags is not None and str(tags).strip():
         found_item["tags"] = str(tags).strip()
+    if trigger_token is not None:
+        found_item["trigger_token"] = str(trigger_token).strip()
+    if anima_lora_name is not None:
+        found_item["anima_lora_name"] = str(anima_lora_name).strip()
     if lora_name is not None:
         found_item["lora_name"] = str(lora_name).strip()
     if extra_neg is not None:
@@ -2308,78 +2354,67 @@ def get_pose_atlas_thumb_path(name):
     p = os.path.join(POSE_ATLAS_THUMBS_DIR, safe)
     return p if os.path.isfile(p) else ""
 
+_CAPS_LOCK = threading.Lock()
+_MODEL_INPUTS = {
+    "CheckpointLoaderSimple": "ckpt_name", "UNETLoader": "unet_name",
+    "CLIPLoader": "clip_name", "VAELoader": "vae_name",
+    "LoraLoader": "lora_name", "LoraLoaderModelOnly": "lora_name",
+    "ControlNetLoader": "control_net_name", "ModelPatchLoader": "name",
+    "UpscaleModelLoader": "model_name", "UltralyticsDetectorProvider": "model_name",
+    "DepthAnythingPreprocessor": "ckpt_name",
+}
+
+
+def _model_choices(info, cls):
+    inputs = info.get(cls, {}).get("input", {})
+    key = _MODEL_INPUTS[cls]
+    spec = inputs.get("required", {}).get(key) or inputs.get("optional", {}).get(key)
+    if not isinstance(spec, list) or not spec:
+        return None
+    choices = spec[0]
+    if choices == "COMBO" and len(spec) > 1 and isinstance(spec[1], dict):
+        choices = spec[1].get("options")
+    if isinstance(choices, list) and all(isinstance(x, str) for x in choices):
+        return tuple(dict.fromkeys(choices))
+    return None
+
+
 def _refresh_comfy_caps(force=False):
-    now = time.time()
-    if not force and (now - _COMFY_CAPS_CACHE["ts"]) < 30.0:
-        return _COMFY_CAPS_CACHE
-    loras = None
-    ckpts = None
-    nodes = dict(_COMFY_CAPS_CACHE.get("nodes") or {})
-    try:
-        with _urlopen_local(f"{COMFY_URL}/object_info/CheckpointLoaderSimple", timeout=2.5) as r:
-            cinfo = json.loads(r.read().decode("utf-8"))
-        creq = cinfo.get("CheckpointLoaderSimple", {}).get("input", {}).get("required", {})
-        cn = creq.get("ckpt_name", [])
-        if isinstance(cn, list) and cn and isinstance(cn[0], list):
-            ckpts = [str(x) for x in cn[0]]
-    except Exception:
-        # Fail-fast when ComfyUI is offline so /api/health does not stall ~28s across 14 object_info probes
-        _COMFY_CAPS_CACHE["ts"] = now
-        return _COMFY_CAPS_CACHE
-    try:
-        with _urlopen_local(f"{COMFY_URL}/object_info/LoraLoader", timeout=2.5) as r:
-            info = json.loads(r.read().decode("utf-8"))
-        req_in = info.get("LoraLoader", {}).get("input", {}).get("required", {})
-        ln = req_in.get("lora_name", [])
-        if isinstance(ln, list) and ln and isinstance(ln[0], list):
-            loras = set(str(x) for x in ln[0]) | {os.path.basename(str(x)) for x in ln[0]}
-    except Exception:
-        pass
-    for node_cls in (
-        "FaceDetailer", "UltralyticsDetectorProvider", "DWPreprocessor", "DepthAnythingPreprocessor",
-        "AnimaLLLiteApply", "ModelPatchLoader",
-        "CreateHookLora", "CreateHookLoraModelOnly", "SetClipHooks",
-        "PairConditioningSetProperties", "PairConditioningSetPropertiesAndCombine",
-    ):
+    global _COMFY_CAPS_CACHE
+    with _CAPS_LOCK:
+        url = COMFY_URL
+        cached = _COMFY_CAPS_CACHE
+        if not force and cached.get("url") == url and 0 <= time.time() - cached["ts"] < 30:
+            return cached
+        # One full registry replaces the serial per-node probes. Never retain stale negatives.
+        fresh = {"url": url, "nodes": {}, "models": {}, "loras": None}
         try:
-            with _urlopen_local(f"{COMFY_URL}/object_info/{node_cls}", timeout=2.0) as r:
-                d = json.loads(r.read().decode("utf-8"))
-            nodes[node_cls] = node_cls in d
-        except (urllib.error.URLError, TimeoutError, OSError):
-            nodes.setdefault(node_cls, False)
-            break
-        except Exception:
-            nodes.setdefault(node_cls, False)
-    unets = None
-    try:
-        with _urlopen_local(f"{COMFY_URL}/object_info/UNETLoader", timeout=2.5) as r:
-            uinfo = json.loads(r.read().decode("utf-8"))
-        ureq = uinfo.get("UNETLoader", {}).get("input", {}).get("required", {})
-        un = ureq.get("unet_name", [])
-        if isinstance(un, list) and un and isinstance(un[0], list):
-            unets = [str(x) for x in un[0]]
-    except Exception:
-        pass
-    _COMFY_CAPS_CACHE["ts"] = now
-    if loras is not None:
-        _COMFY_CAPS_CACHE["loras"] = loras
-    if ckpts is not None:
-        _COMFY_CAPS_CACHE["checkpoints"] = ckpts
-    if unets is not None:
-        _COMFY_CAPS_CACHE["unets"] = unets
-    _COMFY_CAPS_CACHE["nodes"] = nodes
-    return _COMFY_CAPS_CACHE
+            with _urlopen_local(f"{url}/object_info", timeout=2.5) as r:
+                info = json.loads(r.read())
+            if isinstance(info, dict) and info and all(isinstance(v, dict) and "input" in v for v in info.values()):
+                models = {cls: _model_choices(info, cls) for cls in _MODEL_INPUTS}
+                fresh.update(nodes=dict.fromkeys(info, True), models=models,
+                             loras=models["LoraLoader"], checkpoints=models["CheckpointLoaderSimple"],
+                             unets=models["UNETLoader"])
+        except urllib.error.HTTPError as exc:
+            exc.close()
+        except (OSError, ValueError, AttributeError, TypeError, http.client.HTTPException):
+            pass
+        fresh["ts"] = time.time()
+        _COMFY_CAPS_CACHE = fresh
+        return fresh
 
 
-def _is_anima_checkpoint(ckpt_name):
-    low = str(ckpt_name or "").lower()
-    return "anima" in low
+def _is_anima_checkpoint(ckpt_name, caps=None):
+    # Never route a complete checkpoint (including Animagine XL) to the DiT loader.
+    if caps and ckpt_name in (caps.get("checkpoints") or ()):
+        return False
+    leaf = str(ckpt_name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return bool(re.search(r"anima(?!gine|l|tion|ted)", leaf, re.I))
 
 
 def _anima_aux_ready():
-    te_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "text_encoders", ANIMA_QWEN3_TE_NAME)) or os.path.isfile(os.path.join(COMFY_ROOT, "models", "clip", ANIMA_QWEN3_TE_NAME))
-    vae_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "vae", ANIMA_VAE_NAME))
-    return te_ok and vae_ok
+    return _installed_model(ANIMA_QWEN3_TE_NAME, "text_encoders", "clip") and _installed_model(ANIMA_VAE_NAME, "vae")
 
 
 def _get_available_checkpoints(comfy_online=None):
@@ -2415,20 +2450,138 @@ def _get_available_checkpoints(comfy_online=None):
         out.append(CHECKPOINT_NAME)
     return out
 
-def _lora_file_exists_local(lora_name):
-    if not lora_name:
-        return False
-    ln = str(lora_name).strip()
-    if not ln:
-        return False
-    for base in (_get_comfy_model_dirs("loras") or [os.path.join(COMFY_DATA_ROOT, "models", "loras")]):
-        if os.path.isfile(os.path.join(base, ln)) or os.path.isfile(os.path.join(base, os.path.basename(ln))):
-            return True
-    caps = _refresh_comfy_caps()
-    comfy_loras = caps.get("loras")
-    if comfy_loras is not None:
-        return (ln in comfy_loras) or (os.path.basename(ln) in comfy_loras)
-    return False
+
+def _model_key(name):
+    return unicodedata.normalize("NFC", name.replace("\\", "/")).casefold()
+
+
+class _CharacterBindingError(ValueError):
+    def __init__(self, message, repair=None):
+        super().__init__(message)
+        self.repair = repair
+
+
+def _resolve_model_name(name, choices, role="", warnings=None, repair=None):
+    """Keep server spelling. An empty role denotes an optional model."""
+    name = (name or "").strip()
+    if not name:
+        return ""
+    if choices is None:
+        return name if role else ""
+    if name in choices:
+        return name
+    key = _model_key(name)
+    matches = [x for x in choices if _model_key(x) == key]
+    if not matches:
+        filename = key.rsplit("/", 1)[-1]
+        matches = [x for x in choices if _model_key(x).rsplit("/", 1)[-1] == filename]
+        if len(matches) == 1 and "/" in key and role and warnings is not None:
+            warnings.append(f"{role} LoRA 路径已变更，本次使用 {matches[0]}（原 {name}），请更新角色绑定")
+    if len(matches) == 1:
+        return matches[0]
+    if not role:
+        return ""
+    reason = "重名，可选路径为 " + "、".join(sorted(matches)) if matches else "在 ComfyUI 中未找到"
+    hint = ("请在角色预设馆选择完整相对路径或清空绑定。" if repair else
+            "请检查 config/characters.json 或对应扩展包的角色绑定，修改后重启星映。")
+    if not matches:
+        hint += "如需补装，请将模型放入 models/loras，刷新 ComfyUI 后等待 30 秒再试。"
+    raise _CharacterBindingError(f"{role} LoRA「{name}」{reason}。{hint}", repair)
+
+
+def _resolve_character_lora(cfg, field, slot, cid, choices, warnings):
+    repair = {"id": cid, "field": field} if cfg.get("editable") else None
+    display = cfg.get("label") or cid
+    arch = "Anima" if field == "anima_lora_name" else "SDXL"
+    return _resolve_model_name(cfg.get(field), choices, f"{slot} {display} · {arch}", warnings, repair)
+
+
+@lru_cache(maxsize=96)
+def _anima_blocks(path, size, modified_ns, inode):
+    """Inspect only the JSON header. File identity and timestamp invalidate the cache."""
+    with open(path, "rb") as stream:
+        length = int.from_bytes(stream.read(8), "little")
+        if not 0 < length <= min(size - 8, 4 * 1024 * 1024):
+            return None
+        header = json.loads(stream.read(length))
+    if not isinstance(header, dict):
+        return None
+    # The separate llm_adapter.blocks hierarchy is unrelated to the DiT depth.
+    indices = set()
+    for key in header:
+        match = re.match(r"^(?:(?:net\.|diffusion_model\.)?blocks\.|lora_unet_blocks_)(\d{1,3})[._]", key)
+        if match:
+            indices.add(int(match[1]))
+    return frozenset(indices) or None
+
+
+def _local_anima_blocks(category, name):
+    # Use only paths advertised by this local server. No directory scan or network probes.
+    if not _is_localhost_url(COMFY_URL) or not name.lower().endswith(".safetensors"):
+        return None
+    for root in dict.fromkeys((COMFY_DATA_ROOT, COMFY_ROOT)):
+        path = _safe_subpath(os.path.join(root, "models", category), name)
+        if not path:
+            return None
+        try:
+            st = os.stat(path)
+            if not stat.S_ISREG(st.st_mode) or getattr(st, "st_flags", 0) & 0x40000000:
+                return None
+            return _anima_blocks(path, st.st_size, st.st_mtime_ns, st.st_ino)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RecursionError):
+            return None
+    return None
+
+
+def _check_anima_binding(ckpt, roles, snapshot, choices, warnings):
+    if ckpt not in (snapshot.get("unets") or ()):
+        return
+    blocks = _local_anima_blocks("diffusion_models", ckpt)
+    if not blocks or len(blocks) != max(blocks) + 1:
+        return
+    for slot, cfg, name in roles:
+        if not name or name not in (choices or ()):
+            continue
+        needed = _local_anima_blocks("loras", name)
+        if needed and not needed.issubset(blocks):
+            label = cfg.get("label") or cfg.get("id") or ""
+            repair = {"id": cfg["id"], "field": "anima_lora_name"} if cfg.get("editable") else None
+            raise _CharacterBindingError(
+                f"{slot} {label} 的 LoRA「{name}」需要至少 {max(needed) + 1} 层，"
+                f"底模「{ckpt}」只有 {len(blocks)} 层。请选择匹配的 Anima 底模或更换角色绑定。", repair)
+    health = _HEALTH_CACHE.get("data") or {}
+    if (len(blocks) == 40 and warnings is not None and health.get("comfy_url") == COMFY_URL
+            and health.get("comfy_version") == "0.28.0"):
+        warnings.append("原版 ComfyUI 0.28.0 只加载 28 层。使用 40 层 Anima 时请确认已安装兼容补丁，或使用支持 40 层的版本。")
+
+
+def _preflight_prompt(prompt, snapshot):
+    nodes = snapshot["nodes"]
+    if not nodes:
+        return
+    errors = []
+    for node in prompt.values():
+        cls = node["class_type"]
+        if not nodes.get(cls):
+            errors.append(f"缺少节点 {cls}，请安装或启用对应节点并重启 ComfyUI")
+            continue
+        choices = snapshot["models"].get(cls)
+        if choices is None:
+            continue
+        key = _MODEL_INPUTS[cls]
+        value = node["inputs"].get(key)
+        if isinstance(value, str) and value not in choices:
+            if not value and cls in ("CLIPLoader", "VAELoader"):
+                slot = ("文本编码器 models/text_encoders/qwen_3_06b_base.safetensors"
+                        if cls == "CLIPLoader" else "VAE models/vae/qwen_image_vae.safetensors")
+                errors.append(f"{cls} 未配置 Anima {slot}，请安装后重启星映")
+            else:
+                errors.append(f"{cls}.{key} 找不到「{value}」，请重新选择或安装该模型并刷新 ComfyUI")
+    if errors:
+        raise ValueError("生成预检失败，" + "。".join(dict.fromkeys(errors)) + "。刷新后请等待 30 秒再试。")
+
 
 def _is_vpred_checkpoint(ckpt_name):
     if PREDICTION_TYPE in ("v_prediction", "vpred", "v-pred"):
@@ -2646,8 +2799,8 @@ def build_studio_api_schema():
             {"method": "GET", "path": "/api/loras", "desc": "List local LoRA files under ComfyUI/models/loras/"},
             {"method": "GET", "path": "/api/char_presets", "desc": "List core characters and character preset library"},
             {"method": "POST", "path": "/api/char_presets/extract_appearance", "body": {"image_b64": "data:image/..."}, "desc": "Extract pure appearance tags + gender from portrait"},
-            {"method": "POST", "path": "/api/char_presets/add", "body": {"cat_id": "07_自定义收藏角色", "name": "...", "tags": "1girl, solo, ...", "lora_name": "", "extra_neg": "", "gender": "female", "preview_b64": ""}, "desc": "Add custom character preset"},
-            {"method": "POST", "path": "/api/char_presets/update", "body": {"id": "char_...", "name": "...", "tags": "...", "lora_name": "", "extra_neg": "", "gender": "", "preview_b64": ""}, "desc": "Update custom character preset"},
+            {"method": "POST", "path": "/api/char_presets/add", "body": {"cat_id": "07_自定义收藏角色", "name": "...", "tags": "1girl, solo, ...", "lora_name": "", "anima_lora_name": "", "trigger_token": "", "extra_neg": "", "gender": "female", "preview_b64": ""}, "desc": "Add custom character preset"},
+            {"method": "POST", "path": "/api/char_presets/update", "body": {"id": "char_...", "name": "...", "tags": "...", "lora_name": "", "anima_lora_name": "", "trigger_token": "", "extra_neg": "", "gender": "", "preview_b64": ""}, "desc": "Update custom character preset"},
             {"method": "POST", "path": "/api/char_presets/delete", "body": {"id": "char_..."}, "desc": "Delete custom character preset"},
             {"method": "GET", "path": "/api/wardrobe", "desc": "List wardrobe & accessory categories"},
             {"method": "POST", "path": "/api/wardrobe/extract_tags", "body": {"image_b64": "data:image/..."}, "desc": "Extract pure outfit tags from reference image"},
@@ -2667,7 +2820,8 @@ def build_studio_api_schema():
             {"method": "POST", "path": "/api/styles/update", "body": {"id": "style_custom_...", "name": "...", "tags": "...", "use_case": "...", "tip": "...", "preview_b64": ""}, "desc": "Update custom style recipe"},
             {"method": "POST", "path": "/api/styles/delete", "body": {"id": "style_custom_..."}, "desc": "Delete custom style recipe"},
             {"method": "POST", "path": "/api/sync_prompt", "body": {"mode": "general", "wardrobe_tags": "", "style_preset": "none", "scene_tags": "", "person_mode": "solo|duo|duo_ff|duo_fm|duo_mm|multi", "duo_gender": "auto|ff|fm|mm"}, "desc": "Zero-AI instant prompt assembly (supports 3-mode solo/duo/multi + auto duo_gender & legacy duo_ff/duo_fm/duo_mm)"},
-            {"method": "POST", "path": "/api/comfy/generate", "body": {"positive": "...", "negative": "", "width": 832, "height": 1216, "quality": "draft", "mode": "general"}, "desc": "Render image via local ComfyUI"},
+            {"method": "POST", "path": "/api/gallery/upscale", "body": {"filename": "image.png", "subfolder": ""}, "desc": "Queue a separate 2x copy when gallery metadata reports can_upscale"},
+            {"method": "POST", "path": "/api/comfy/generate", "body": {"positive": "...", "negative": "", "width": 832, "height": 1216, "quality_mode": "draft", "char_mode": "general", "person_mode": "solo", "second_char_mode": "", "regional_split": True, "regional_axis": "lr", "regional_pct": 50}, "desc": "Render image via local ComfyUI"},
             {"method": "POST", "path": "/api/preview/bind", "body": {"kind": "char|wardrobe|style|modifier", "item_id": "...", "filename": "..."}, "desc": "Bind rendered image as asset preview thumbnail"},
             {"method": "GET", "path": "/api/packs/list", "desc": "List installed extension packs / DLCs"},
             {"method": "GET", "path": "/api/packs/community", "desc": "Browse SFW community extension pack registry (local + remote GitHub)"},
@@ -2747,6 +2901,7 @@ _STRIP_PROTECT_GENERIC_LOW = {
 
 
 _SPATIAL_ANCHOR_LOW = {
+    "girl at top", "girl at bottom", "boy at top", "boy at bottom",
     "girl on left", "girl on right",
     "boy on left", "boy on right",
     "girl in foreground", "girl in background",
@@ -5262,10 +5417,23 @@ def _build_cross_side_neg(base_neg, other_unit, my_unit, other_trigger="", my_tr
     return (str(base_neg or "").strip().rstrip(", ") + ", " + ", ".join(add_toks)).lstrip(", ")
 
 
+def _split_percent(value):
+    try:
+        return max(10, min(90, round(float(value)))) if not isinstance(value, bool) else 50
+    except (TypeError, ValueError, OverflowError):
+        return 50
+
+
+def _preset_trigger(cfg):
+    if cfg.get("is_preset_lib") and cfg.get("anima_lora_name"):
+        return str(cfg.get("trigger_token") or "").strip()
+    return ""
+
+
 def _build_dual_regional_prompts(
     pos_prompt, neg_prompt, char_mode, second_char_mode="", person_mode="solo",
     wardrobe_tags="", second_wardrobe_tags="", second_char_extra="", second_char_side="",
-    regional_split=True, duo_gender="auto",
+    regional_split=True, duo_gender="auto", regional_axis="lr", regional_pct=50, anima=False,
 ):
     """Build isolated 3-layer (Global Base + Left + Right) regional prompts & cross-side anti-bleed negatives."""
     if not regional_split:
@@ -5291,6 +5459,13 @@ def _build_dual_regional_prompts(
     sec_cfg = (CHARACTERS_MAP.get(sec_mode) or _get_char_preset_map().get(sec_mode) or {}) if sec_mode else {}
     prim_traits = _char_traits_tokens(char_mode)
     sec_traits = _char_traits_tokens(sec_mode)
+    if anima:
+        prompt_tags = {_bare_danbooru_tok(t).casefold(): t.strip() for t in pos_prompt.split(",")}
+        for cfg, traits in ((prim_cfg, prim_traits), (sec_cfg, sec_traits)):
+            token = _preset_trigger(cfg)
+            if token:
+                traits[:] = [t for t in traits if _bare_danbooru_tok(t).casefold() != token.casefold()]
+                traits.insert(0, prompt_tags.get(token.casefold(), token))
     prim_w = _clean_wardrobe_list(wardrobe_tags, char_mode)
     sec_w = _clean_wardrobe_list(second_wardrobe_tags, sec_mode)
 
@@ -5394,9 +5569,7 @@ def _build_dual_regional_prompts(
     prim_trig = (prim_cfg.get("trigger_token") or "").strip()
     sec_trig = (sec_cfg.get("trigger_token") or "").strip()
 
-    # Both L/R and Front/Back modes use a FULL-HEIGHT vertical split mask (so each girl gets her own head + hair + eyes + full outfit!).
-    # A horizontal Top/Bottom mask puts BOTH heads in Top and BOTH bodies in Bottom, causing head/outfit fusion!
-    # In Front/Back mode, Left-Foreground vs Right-Background naturally matches over-the-shoulder / hug-from-behind anime framing.
+    # Legacy depth presets keep their left/right composition unless explicitly rotated.
     if eff_side == "front":
         axis = "lr"
         sec_in_region_a = False  # Region A (Left-Front) = Primary, Region B (Right-Back) = Secondary
@@ -5434,6 +5607,13 @@ def _build_dual_regional_prompts(
         reg_a_trig, reg_b_trig = prim_trig, sec_trig
         side_label = "主左/副右"
 
+    if regional_axis == "tb":
+        axis = "tb"
+        reg_a_anchors[0] = reg_a_anchors[0].replace("on left", "at top")
+        reg_b_anchors[0] = reg_b_anchors[0].replace("on right", "at bottom")
+        side_label = side_label.replace("左", "上").replace("右", "下")
+    pct = _split_percent(regional_pct)
+
     def _assemble_toks(tok_list):
         out, seen_r = [], set()
         for tok in tok_list:
@@ -5466,7 +5646,8 @@ def _build_dual_regional_prompts(
         "base_neg": _scrub_neg_conflicts(neg_prompt, pos_prompt),
         "face_pos": face_pos,
         "sec_on_left": sec_in_region_a,
-        "side_label": side_label,
+        "pct": pct,
+        "side_label": f"{side_label} · {'上' if axis == 'tb' else '左'} {pct}%",
     }
 
 
@@ -5479,16 +5660,20 @@ def _attach_regional_lr_conditioning(
     mw = max(64, int(width))
     mh = max(64, int(height))
     axis = regional_cfg.get("axis", "lr")
+    extent = mh if axis == "tb" else mw
+    center = extent * _split_percent(regional_cfg.get("pct")) // 100
+    # Keep the entire transition inside both edges, even on small canvases.
+    limit = 2 * min(center, extent - center) - 2
     if axis == "tb":
-        # Top (Behind) / Bottom (Foreground) layered depth mask with smooth 11% feather
-        feather_px = min(mh // 4, max(32, int(round(mh * 0.11))))
-        top_h = min(mh, mh // 2 + feather_px // 2)
+        # Upper/lower regions use an 11% transition.
+        feather_px = min(limit, mh // 4, max(32, int(round(mh * 0.11))))
+        top_h = center + feather_px // 2
         prompt["40"] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": mw, "height": top_h}}
         prompt["41"] = {"class_type": "FeatherMask", "inputs": {"mask": ["40", 0], "left": 0, "top": 0, "right": 0, "bottom": feather_px}}
     else:
-        # Smooth 16% L/R feather prevents hard center vertical lighting seam on V-Pred / SDXL while keeping characters isolated
-        feather_px = min(mw // 3, max(48, int(round(mw * 0.16))))
-        left_w = min(mw, mw // 2 + feather_px // 2)
+        # Preserve the original 16% transition for side-by-side compositions.
+        feather_px = min(limit, mw // 3, max(48, int(round(mw * 0.16))))
+        left_w = center + feather_px // 2
         prompt["40"] = {"class_type": "SolidMask", "inputs": {"value": 1.0, "width": left_w, "height": mh}}
         prompt["41"] = {"class_type": "FeatherMask", "inputs": {"mask": ["40", 0], "left": 0, "top": 0, "right": feather_px, "bottom": 0}}
     prompt["42"] = {"class_type": "SolidMask", "inputs": {"value": 0.0, "width": mw, "height": mh}}
@@ -5598,14 +5783,13 @@ def _stage_i2i_input_image(init_image_path, target_w, target_h):
 
 def _build_anima_api_prompt(
     pos_prompt, neg, active_ckpt, width, height, seed,
-    quality_mode="2k", char_cfg=None, sec_char_cfg=None,
+    quality_mode="2k", anima_lora="", sec_anima_lora="", caps=None, lora_loader="LoraLoader",
     use_pose_cn=False, pose_skeleton_file="", pose_ref_b64="",
     pose_cn_strength=0.65, pose_cn_end=0.80, pose_cn_type="depth",
     pose_atlas_thumb="", is_multi=False, regional_pair=None, anti_bleed=None,
     init_image_path="", denoise=1.0,
 ):
-    char_cfg = char_cfg or {}
-    sec_char_cfg = sec_char_cfg or {}
+    caps = caps or {}
     # Anima 2.9B (40-block DiT) native workflow (fp8_e4m3fn on CUDA 8GB VRAM; auto default/bf16 on Apple Silicon MPS)
     anima_dtype = _resolve_anima_weight_dtype()
     prompt = {
@@ -5613,46 +5797,19 @@ def _build_anima_api_prompt(
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": ANIMA_QWEN3_TE_NAME, "type": "stable_diffusion"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": ANIMA_VAE_NAME}},
     }
-    cur_model = ["1", 0]
-    caps = _refresh_comfy_caps().get("nodes") or {}
-    # NOTE: ComfyUI's experimental CreateHookLora triggers Half/BFloat16 mismatch & clones full UNet backups into CPU RAM (OOM on 32GB laptops).
-    # Instead, use zero-overhead standard LoraLoader (at balanced 0.64 dual weight) + 3-layer masked regional conditioning + per-region cross-side negatives!
-    anima_lora = (char_cfg.get("anima_lora_name") or "").strip()
-    sec_anima_lora = (sec_char_cfg.get("anima_lora_name") or "").strip()
-    has_p = bool(anima_lora and _lora_file_exists_local(anima_lora))
-    has_s = bool(sec_anima_lora and sec_anima_lora != anima_lora and _lora_file_exists_local(sec_anima_lora))
-    use_regional_hooks = False
-    hooks_avail = False
-    single_w = 0.68 if is_multi else 0.85
+    # Some Anima LoRAs also modify Qwen. Route the patched encoder to all text nodes.
+    cur_model, cur_clip = ["1", 0], ["2", 0]
+    names = list(dict.fromkeys(x for x in (anima_lora, sec_anima_lora) if x))
+    strength = (0.64 if regional_pair else 0.70) if len(names) == 2 else (0.68 if is_multi else 0.85)
     applied_char_w = 0.0
-    reg_left_lora, reg_left_w = "", 0.0
-    reg_right_lora, reg_right_w = "", 0.0
-    if has_p and has_s:
-        dual_w = 0.64 if regional_pair else 0.70
-        prompt["4"] = {
-            "class_type": "LoraLoaderModelOnly",
-            "inputs": {"model": cur_model, "lora_name": anima_lora, "strength_model": dual_w},
-        }
-        prompt["4b"] = {
-            "class_type": "LoraLoaderModelOnly",
-            "inputs": {"model": ["4", 0], "lora_name": sec_anima_lora, "strength_model": dual_w},
-        }
-        cur_model = ["4b", 0]
-        applied_char_w = f"{dual_w}+{dual_w}"
-    elif has_p:
-        prompt["4"] = {
-            "class_type": "LoraLoaderModelOnly",
-            "inputs": {"model": cur_model, "lora_name": anima_lora, "strength_model": single_w},
-        }
-        cur_model = ["4", 0]
-        applied_char_w = single_w
-    elif has_s:
-        prompt["4"] = {
-            "class_type": "LoraLoaderModelOnly",
-            "inputs": {"model": cur_model, "lora_name": sec_anima_lora, "strength_model": single_w},
-        }
-        cur_model = ["4", 0]
-        applied_char_w = single_w
+    for nid, name in zip(("4", "4b"), names):
+        inputs = {"model": cur_model, "lora_name": name, "strength_model": strength}
+        if lora_loader == "LoraLoader":
+            inputs.update(clip=cur_clip, strength_clip=strength)
+            cur_clip = [nid, 1]
+        prompt[nid] = {"class_type": lora_loader, "inputs": inputs}
+        cur_model = [nid, 0]
+        applied_char_w = strength if len(names) == 1 else f"{strength}+{strength}"
 
     prompt["5"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": cur_model, "shift": 3.0}}
     cur_model = ["5", 0]
@@ -5665,8 +5822,8 @@ def _build_anima_api_prompt(
     cn_active = False
     cn_source = ""
     cn_softened = ""
-    depth_patch_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "model_patches", ANIMA_LLLITE_DEPTH_NAME))
-    lineart_patch_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "model_patches", ANIMA_LLLITE_LINEART_NAME))
+    depth_patch_ok = _installed_model(ANIMA_LLLITE_DEPTH_NAME, "model_patches")
+    lineart_patch_ok = _installed_model(ANIMA_LLLITE_LINEART_NAME, "model_patches")
     if use_pose_cn and caps.get("AnimaLLLiteApply") and caps.get("ModelPatchLoader") and (depth_patch_ok or lineart_patch_ok):
         os.makedirs(COMFY_INPUT_DIR, exist_ok=True)
         atlas_path = get_pose_atlas_thumb_path(pose_atlas_thumb) if pose_atlas_thumb else ""
@@ -5751,18 +5908,13 @@ def _build_anima_api_prompt(
                 cur_model = ["32", 0]
                 cn_active = "depth"
 
-    prompt["7"] = {"class_type": "CLIPTextEncode", "inputs": {"text": pos_prompt, "clip": ["2", 0]}}
-    prompt["8"] = {"class_type": "CLIPTextEncode", "inputs": {"text": neg, "clip": ["2", 0]}}
+    prompt["7"] = {"class_type": "CLIPTextEncode", "inputs": {"text": pos_prompt, "clip": cur_clip}}
+    prompt["8"] = {"class_type": "CLIPTextEncode", "inputs": {"text": neg, "clip": cur_clip}}
     anima_pos, anima_neg = ["7", 0], ["8", 0]
     regional_label = ""
     if regional_pair:
-        regional_label = regional_pair["side_label"] + ("·Hook隔离" if use_regional_hooks else "")
-        anima_pos, anima_neg = _attach_regional_lr_conditioning(
-            prompt, ["2", 0], w16, h16, regional_pair,
-            left_lora=reg_left_lora, left_lora_w=reg_left_w,
-            right_lora=reg_right_lora, right_lora_w=reg_right_w,
-            model_only_lora=True, use_hooks=hooks_avail,
-        )
+        regional_label = regional_pair["side_label"]
+        anima_pos, anima_neg = _attach_regional_lr_conditioning(prompt, cur_clip, w16, h16, regional_pair)
     use_tiled_vae = (not _comfy_uses_mps()) and (w16 * h16 >= 786432)
     eff_denoise = max(0.12, min(1.0, float(denoise if denoise is not None else 1.0)))
     i2i_staged = _stage_i2i_input_image(init_image_path, w16, h16) if (init_image_path and eff_denoise < 0.99) else ""
@@ -5802,8 +5954,7 @@ def _build_anima_api_prompt(
     else:
         prompt["16"] = {"class_type": "VAEDecode", "inputs": {"samples": ["15", 0], "vae": ["3", 0]}}
 
-    up_path = os.path.join(COMFY_ROOT, "models", "upscale_models", ANIMA_UPSCALE_NAME)
-    if q_low not in ("draft", "turbo", "fast") and os.path.isfile(up_path):
+    if q_low not in ("draft", "turbo", "fast") and _installed_model(ANIMA_UPSCALE_NAME, "upscale_models"):
         prompt["20"] = {"class_type": "UpscaleModelLoader", "inputs": {"model_name": ANIMA_UPSCALE_NAME}}
         prompt["21"] = {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["20", 0], "image": ["16", 0]}}
         prompt["22"] = {"class_type": "ImageScaleBy", "inputs": {"image": ["21", 0], "upscale_method": "lanczos", "scale_by": 0.5}}
@@ -5958,15 +6109,16 @@ def build_05b_api_prompt(
     pose_atlas_thumb="", checkpoint_name="", second_char_mode="",
     person_mode="solo", wardrobe_tags="", second_wardrobe_tags="",
     second_char_extra="", second_char_side="", regional_split=True,
-    duo_gender="auto", init_image_path="", denoise=1.0,
+    duo_gender="auto", init_image_path="", denoise=1.0, snapshot=None, warnings=None,
+    regional_axis="lr", regional_pct=50,
 ):
     char_mode = char_mode or DEFAULT_CHAR_MODE
     sec_mode = (second_char_mode or "").strip()
-    if sec_mode == char_mode or sec_mode in ("general", "scenery"):
+    if str(person_mode or "solo").strip().lower() == "solo" or sec_mode == char_mode or sec_mode in ("general", "scenery"):
         sec_mode = ""
     eff_pm = _resolve_effective_person_mode(person_mode, char_mode, sec_mode, duo_gender=duo_gender)
-    # Auto-align solo OC LoRA if user pasted an explicit character trigger token while topbar stayed on another OC
-    if not sec_mode:
+    # Infer a character from pasted triggers only in general mode.
+    if not sec_mode and char_mode == "general":
         _pl = (pos_prompt or "").lower()
         _matched_cands = []
         for _ch in CHARACTERS_LIST:
@@ -6023,11 +6175,14 @@ def build_05b_api_prompt(
         second_char_extra=second_char_extra,
         char_mode=char_mode, second_char_mode=sec_mode, duo_gender=duo_gender,
     )
+    snapshot = snapshot or _refresh_comfy_caps()
+    anima = _is_anima_checkpoint(active_ckpt, snapshot)
     regional_pair = _build_dual_regional_prompts(
         pos_prompt, neg, char_mode, second_char_mode=sec_mode, person_mode=eff_pm,
         wardrobe_tags=wardrobe_tags, second_wardrobe_tags=second_wardrobe_tags,
         second_char_extra=second_char_extra, second_char_side=second_char_side,
         regional_split=regional_split, duo_gender=duo_gender,
+        regional_axis=regional_axis, regional_pct=regional_pct, anima=anima,
     )
     # Pack-driven outfit/LoRA bleed guards
     if (not is_multi) and (not sec_mode):
@@ -6043,10 +6198,38 @@ def build_05b_api_prompt(
                 neg += ", " + _g["add_neg"]
 
     neg = _scrub_neg_conflicts(neg, pos_prompt)
-    if _is_anima_checkpoint(active_ckpt):
+    field = "anima_lora_name" if anima else "lora_name"
+    model_only = anima and not snapshot["nodes"].get("LoraLoader") and snapshot["nodes"].get("LoraLoaderModelOnly")
+    loader = "LoraLoaderModelOnly" if model_only else "LoraLoader"
+    choices = snapshot["models"].get(loader)
+    char_lora = sec_char_lora = ""
+    if anima or ep08_w > 0:
+        if field in char_cfg:
+            char_lora = _resolve_character_lora(char_cfg, field, "主角", char_mode, choices, warnings)
+        elif not anima and char_cfg and char_mode not in ("general", "scenery"):
+            char_lora = _resolve_model_name(DEFAULT_CHAR_LORA_NAME, choices)
+        if sec_mode:
+            sec_char_lora = _resolve_character_lora(sec_char_cfg, field, "副角", sec_mode, choices, warnings)
+    if anima:
+        roles = (("主角", char_cfg, char_lora), ("副角", sec_char_cfg, sec_char_lora))
+        _check_anima_binding(active_ckpt, roles, snapshot, choices, warnings)
+        # An explicitly bound preset can still be used with a hand-written scene.
+        # Leave weighted tokens alone. Never infer the LoRA version from a shared token.
+        seen = {_bare_danbooru_tok(t).casefold() for t in pos_prompt.split(",")}
+        missing = []
+        for _, cfg, binding in roles:
+            token = _preset_trigger(cfg) if binding else ""
+            if token and token.casefold() not in seen:
+                missing.append(token)
+                seen.add(token.casefold())
+        if missing:
+            pos_prompt = ", ".join(missing + [pos_prompt]).strip(", ")
+        if model_only and (char_lora or sec_char_lora) and warnings is not None:
+            warnings.append("ComfyUI 缺少 LoraLoader，当前只能加载扩散模型部分，无法加载文本编码器部分。")
         return _build_anima_api_prompt(
             pos_prompt, neg, active_ckpt, width, height, seed,
-            quality_mode=quality_mode, char_cfg=char_cfg, sec_char_cfg=sec_char_cfg,
+            quality_mode=quality_mode, anima_lora=char_lora, sec_anima_lora=sec_char_lora, caps=snapshot["nodes"],
+            lora_loader=loader,
             use_pose_cn=use_pose_cn, pose_skeleton_file=pose_skeleton_file,
             pose_ref_b64=pose_ref_b64, pose_cn_strength=pose_cn_strength,
             pose_cn_end=pose_cn_end, pose_cn_type=pose_cn_type,
@@ -6070,13 +6253,11 @@ def build_05b_api_prompt(
     # Use rock-solid standard LoraLoader (balanced 0.62 dual weight) + 3-layer ConditioningSetMask + per-region cross-side negatives!
     hooks_avail = False
     use_regional_hooks = False
-    char_lora = ((char_cfg.get("lora_name") if "lora_name" in char_cfg else DEFAULT_CHAR_LORA_NAME) or "").strip()
-    sec_char_lora = ((sec_char_cfg.get("lora_name") if "lora_name" in sec_char_cfg else "") or "").strip() if sec_mode else ""
     applied_char_w = 0.0
     applied_smooth_w = 0.0
     applied_scenery_w = 0.0
-    has_p_lora = bool(char_lora and ep08_w > 0 and _lora_file_exists_local(char_lora))
-    has_s_lora = bool(sec_char_lora and sec_char_lora != char_lora and ep08_w > 0 and _lora_file_exists_local(sec_char_lora))
+    has_p_lora = bool(char_lora)
+    has_s_lora = bool(sec_char_lora and sec_char_lora != char_lora)
     reg_left_lora, reg_left_w = "", 0.0
     reg_right_lora, reg_right_w = "", 0.0
     if has_p_lora and has_s_lora:
@@ -6111,18 +6292,20 @@ def build_05b_api_prompt(
         }}
         cur_model, cur_clip = ["4", 0], ["4", 1]
         applied_char_w = eff_w
-    if SMOOTH_LORA_NAME and smooth_w > 0 and _lora_file_exists_local(SMOOTH_LORA_NAME):
+    smooth_lora = _resolve_model_name(SMOOTH_LORA_NAME, choices) if smooth_w > 0 else ""
+    if smooth_lora:
         prompt["5"] = {"class_type": "LoraLoader", "inputs": {
             "model": cur_model, "clip": cur_clip,
-            "lora_name": SMOOTH_LORA_NAME,
+            "lora_name": smooth_lora,
             "strength_model": smooth_w, "strength_clip": smooth_w,
         }}
         cur_model, cur_clip = ["5", 0], ["5", 1]
         applied_smooth_w = smooth_w
-    if SCENERY_LORA_NAME and scenery_w > 0 and _lora_file_exists_local(SCENERY_LORA_NAME):
+    scenery_lora = _resolve_model_name(SCENERY_LORA_NAME, choices) if scenery_w > 0 else ""
+    if scenery_lora:
         prompt["6"] = {"class_type": "LoraLoader", "inputs": {
             "model": cur_model, "clip": cur_clip,
-            "lora_name": SCENERY_LORA_NAME,
+            "lora_name": scenery_lora,
             "strength_model": scenery_w, "strength_clip": scenery_w,
         }}
         cur_model, cur_clip = ["6", 0], ["6", 1]
@@ -6134,9 +6317,10 @@ def build_05b_api_prompt(
             _cands = _st_entry.get("optional_style_lora")
             if isinstance(_cands, str):
                 _cands = [_cands]
-            _opt_w = float(_st_entry.get("optional_style_lora_strength") or 0.80)
+            _opt_w = float(_st_entry.get("optional_style_lora_strength", 0.80))
             for _cand_lora in _cands:
-                if _cand_lora and _opt_w > 0 and _lora_file_exists_local(_cand_lora):
+                _cand_lora = _resolve_model_name(_cand_lora, choices)
+                if _cand_lora and _opt_w > 0:
                     prompt["6b"] = {"class_type": "LoraLoader", "inputs": {
                         "model": cur_model, "clip": cur_clip,
                         "lora_name": _cand_lora,
@@ -6318,9 +6502,9 @@ def build_05b_api_prompt(
             "positive": base_pos, "negative": base_neg, "latent_image": ["20", 0], "denoise": 0.35,
         }}
         prompt["23"] = {"class_type": "VAEDecode", "inputs": {"samples": ["22", 0], "vae": ["1", 2]}}
-        caps = _refresh_comfy_caps().get("nodes") or {}
+        caps = snapshot["nodes"]
         has_fd = bool(caps.get("FaceDetailer") and caps.get("UltralyticsDetectorProvider"))
-        yolo_ok = os.path.isfile(os.path.join(COMFY_ROOT, "models", "ultralytics", "bbox", "face_yolov8m.pt"))
+        yolo_ok = _installed_model("bbox/face_yolov8m.pt", "ultralytics")
         if has_fd and yolo_ok:
             # In regional dual-char mode, NEVER feed mixed global ["7", 0] to FaceDetailer (it would blend both faces into one!).
             # Use character-neutral face quality prompt + gentler denoise (0.24) to sharpen eyes while preserving each girl's identity.
@@ -6641,10 +6825,13 @@ def _ensure_comfy_ws_bridge():
         threading.Thread(target=_comfy_ws_bridge_loop, name="comfy-ws-bridge", daemon=True).start()
 
 
-def comfy_submit_prompt(prompt_dict, client_id=""):
+def comfy_submit_prompt(prompt_dict, client_id="", extra_pnginfo=None):
     _ensure_comfy_ws_bridge()
-    unload_ollama_vram()
+    if STUDIO_CONFIG.get("unload_ollama_before_render", True):
+        unload_ollama_vram()
     payload = {"prompt": prompt_dict, "client_id": _STUDIO_WS_CLIENT_ID}
+    if extra_pnginfo:
+        payload["extra_data"] = {"extra_pnginfo": extra_pnginfo}
     req = urllib.request.Request(
         f"{COMFY_URL}/prompt",
         data=json.dumps(payload).encode("utf-8"),
@@ -6670,7 +6857,11 @@ def comfy_submit_prompt(prompt_dict, client_id=""):
             detail = " | ".join(p for p in parts if p) or err_body[:240]
         except Exception:
             detail = str(e)
+        finally:
+            e.close()
         raise RuntimeError(f"ComfyUI 拒绝工作流 (HTTP {e.code})：{detail}")
+    except (OSError, http.client.HTTPException) as exc:
+        raise RuntimeError("无法确认 ComfyUI 是否已接收任务。请检查服务连接和队列，确认未入队后再重试。") from exc
 
 
 _COMFY_JOB_LOCK = threading.Lock()
@@ -6859,6 +7050,24 @@ def comfy_check_status(prompt_id):
     return {"done": True, "images": images}
 
 
+def _png_model_loras(graph, link):
+    """Return upstream LoRAs in load order, ignoring unconnected nodes and cycles."""
+    names, visited = [], set()
+    while isinstance(link, list) and link and str(link[0]) not in visited:
+        node_id = str(link[0])
+        visited.add(node_id)
+        node = graph.get(node_id)
+        if not isinstance(node, dict) or not isinstance(node.get("inputs"), dict):
+            break
+        inputs = node["inputs"]
+        if node.get("class_type") in ("LoraLoader", "LoraLoaderModelOnly"):
+            name = inputs.get("lora_name")
+            if isinstance(name, str) and name and inputs.get("strength_model") != 0:
+                names.append(name)
+        link = inputs.get("model")
+    return list(dict.fromkeys(reversed(names)))
+
+
 def extract_comfy_png_meta(img_bytes):
     """Extract positive prompt, negative prompt, seed, width, height from a ComfyUI PNG."""
     im = Image.open(io.BytesIO(img_bytes))
@@ -6873,11 +7082,13 @@ def extract_comfy_png_meta(img_bytes):
 
     pos_text, neg_text, seed, width, height = "", "", 0, 0, 0
 
+    lora_names = []
     # 1. Try following KSampler positive/negative links first (most accurate)
     for nid, node in graph.items():
         ct = node.get("class_type", "")
         inp = node.get("inputs", {})
         if ct == "KSampler" and not pos_text:
+            lora_names = _png_model_loras(graph, inp.get("model"))
             seed = inp.get("seed", 0) if isinstance(inp.get("seed"), int) else 0
             pos_ref = inp.get("positive")
             neg_ref = inp.get("negative")
@@ -6891,7 +7102,7 @@ def extract_comfy_png_meta(img_bytes):
                 t = nnode.get("inputs", {}).get("text", "")
                 if isinstance(t, str):
                     neg_text = t.strip()
-        elif ct == "EmptyLatentImage" and not width:
+        elif ct in ("EmptyLatentImage", "EmptyHunyuanLatentVideo") and not width:
             width = inp.get("width", 0)
             height = inp.get("height", 0)
 
@@ -6906,6 +7117,7 @@ def extract_comfy_png_meta(img_bytes):
 
     return {
         "found": bool(pos_text),
+        "lora_names": lora_names,
         "positive": pos_text,
         "negative": neg_text,
         "seed": seed,
@@ -9206,6 +9418,7 @@ class Handler(BaseHTTPRequestHandler):
             _pb = studio_packs.get_packs_bundle() if studio_packs else {}
             out = {
                 "studio_title": STUDIO_TITLE,
+                "mac_profile": _MAC_PROFILE if RUNTIME_BIND_HOST == "127.0.0.1" else "",
                 "default_char_mode": DEFAULT_CHAR_MODE,
                 "characters": enriched_chars,
                 "preset_characters": list(_get_char_preset_map().values()),
@@ -9341,11 +9554,13 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(200, _HEALTH_CACHE["data"])
                     return
                 comfy_ok = False
+                comfy_version = ""
                 gpu_name = ""
                 try:
                     with _urlopen_local(f"{COMFY_URL}/system_stats", timeout=1.2) as r:
                         comfy_ok = r.status == 200
                         stats = json.loads(r.read().decode("utf-8"))
+                        comfy_version = (stats.get("system") or {}).get("comfyui_version", "")
                         devs = stats.get("devices") or []
                         if devs:
                             raw_dev = str(devs[0].get("name") or "")
@@ -9364,13 +9579,15 @@ class Handler(BaseHTTPRequestHandler):
                 s_cnt = len(load_styles().get("styles", []))
                 c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len(CHARACTERS_LIST)
                 pa_cnt = len(load_pose_atlas_index().get("poses", []))
-                caps = _refresh_comfy_caps().get("nodes") or {} if comfy_ok else {}
+                snapshot = _refresh_comfy_caps() if comfy_ok else {}
+                caps = snapshot.get("nodes") or {}
                 ckpts = _get_available_checkpoints(comfy_online=comfy_ok)
                 launch_cap = _inspect_comfy_launch_capability()
                 launch_state = _get_comfy_launch_status(comfy_ok)
                 out = {
                     "comfy": comfy_ok,
                     "comfy_url": COMFY_URL,
+                    "comfy_version": comfy_version,
                     "comfy_install_type": COMFY_INSTALL_TYPE,
                     "comfy_installed": launch_cap["installed"],
                     "comfy_can_launch": launch_cap["can_launch"],
@@ -9391,6 +9608,7 @@ class Handler(BaseHTTPRequestHandler):
                     "image_api_presets": IMAGE_API_PRESETS,
                     "image_bridge_url": f"http://127.0.0.1:{RUNTIME_BIND_PORT}/v1",
                     "checkpoints": ckpts,
+                    "anima_checkpoints": [c for c in ckpts if _is_anima_checkpoint(c, snapshot)],
                     "default_checkpoint": CHECKPOINT_NAME,
                     "controlnet": cn_ok,
                     "camie": camie_ok,
@@ -9422,7 +9640,23 @@ class Handler(BaseHTTPRequestHandler):
                             break
             if target and os.path.isfile(target):
                 with open(target, "rb") as f:
-                    meta = extract_comfy_png_meta(f.read())
+                    raw = f.read()
+                try:
+                    meta = extract_comfy_png_meta(raw)
+                except (TypeError, AttributeError, ValueError, IndexError, KeyError):
+                    meta = {"found": False, "error": "无法解析图片工作流"}
+                with Image.open(io.BytesIO(raw)) as im:
+                    source = im.info.get("studio_upscale_source")
+                    if source:
+                        try:
+                            source = json.loads(source)
+                            if isinstance(source, str):
+                                meta["upscale_source"] = source
+                        except (ValueError, TypeError):
+                            pass
+                    if im.format == "PNG" and not im.is_animated and _gallery_upscale_model(_refresh_comfy_caps()):
+                        meta["can_upscale"] = True
+                        meta["upscale_size"] = [im.width * 2, im.height * 2]
             else:
                 meta = {"found": False, "error": "文件不存在"}
             self.send_response(200)
@@ -9543,6 +9777,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b"404 Not Found")
 
     def do_POST(self):
+        if self.path == "/api/mac/switch" and _MAC_PROFILE:
+            if not studio_mac.allowed_switch(self):
+                self._send_json(403, {"error": "仅可从本机星映工作台切换。"})
+                return
+            try:
+                url = studio_mac.run("original" if _MAC_PROFILE == "local" else "local")
+            except Exception as exc:
+                self._send_json(503, {"error": str(exc)})
+                return
+            self._send_json(200, {"url": url})
+            return
         length = int(self.headers.get("Content-Length", "0"))
         if self.path.startswith("/api/packs/import"):
             try:
@@ -9630,16 +9875,7 @@ class Handler(BaseHTTPRequestHandler):
                     body.get("patch_sha256", ""),
                 )
             elif self.path == "/api/state":
-                cur = {}
-                if os.path.isfile(STUDIO_STATE_PATH):
-                    try:
-                        with open(STUDIO_STATE_PATH, "r", encoding="utf-8") as f:
-                            cur = json.load(f)
-                    except Exception:
-                        cur = {}
-                if isinstance(body, dict):
-                    cur.update(body)
-                _atomic_write_json(STUDIO_STATE_PATH, cur)
+                _patch_studio_state(body)
                 out = {"ok": True}
             elif self.path == "/api/state/ref_image":
                 b64 = body.get("image_b64", "")
@@ -9693,6 +9929,8 @@ class Handler(BaseHTTPRequestHandler):
                     body.get("extra_neg", ""),
                     body.get("gender", ""),
                     body.get("preview_b64", ""),
+                    anima_lora_name=body.get("anima_lora_name", ""),
+                    trigger_token=body.get("trigger_token", ""),
                 )
             elif self.path == "/api/char_presets/update":
                 out = update_char_preset(
@@ -9700,6 +9938,8 @@ class Handler(BaseHTTPRequestHandler):
                     name=body.get("name"),
                     tags=body.get("tags"),
                     lora_name=body.get("lora_name"),
+                    anima_lora_name=body.get("anima_lora_name"),
+                    trigger_token=body.get("trigger_token"),
                     extra_neg=body.get("extra_neg"),
                     gender=body.get("gender"),
                     cat_id=body.get("cat_id"),
@@ -9968,8 +10208,13 @@ class Handler(BaseHTTPRequestHandler):
                     "intent": body.get("intent", "compact"),
                     "elapsed": round(time.time() - t0, 2),
                 }
+            elif self.path == "/api/gallery/upscale":
+                out = _submit_gallery_upscale(body)
             elif self.path == "/api/comfy/generate":
-                out = _submit_comfy_generate_dict(body)
+                try:
+                    out = _submit_comfy_generate_dict(body)
+                except _CharacterBindingError as exc:
+                    out = {"error": str(exc), "repair": exc.repair}
             elif self.path == "/api/comfy/interrupt":
                 out = comfy_interrupt(clear_queue=bool(body.get("clear_queue", False)))
             elif self.path == "/api/system/free_models":
@@ -10684,6 +10929,70 @@ def _resolve_gallery_managed_png(item: dict, out_dir: str):
     return target, fname, sub, ""
 
 
+def _gallery_upscale_model(snapshot):
+    """Use the configured local upscaler only when its native factor is known."""
+    if not Image or not _is_localhost_url(COMFY_URL) or not ANIMA_UPSCALE_NAME:
+        return None
+    if os.path.realpath(_get_effective_output_dir()) != os.path.realpath(COMFY_OUTPUT_DIR):
+        return None
+    choices = snapshot["models"].get("UpscaleModelLoader")
+    if not choices:
+        return None
+    name = _resolve_model_name(ANIMA_UPSCALE_NAME, choices)
+    leaf = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if not leaf.endswith((".pth", ".pt", ".safetensors", ".ckpt")):
+        return None
+    scales = {a or b for a, b in re.findall(r"(?<!\d)(\d+)x|x(\d+)(?!\d)", leaf)}
+    if scales not in ({"2"}, {"4"}):
+        return None
+    required = {"LoadImage", "UpscaleModelLoader", "ImageUpscaleWithModel", "SaveImage"}
+    if scales == {"4"}:
+        required.add("ImageScaleBy")
+    if not all(snapshot["nodes"].get(cls) for cls in required):
+        return None
+    return name, int(next(iter(scales)))
+
+
+def _submit_gallery_upscale(body):
+    out_dir = _get_effective_output_dir()
+    path, filename, sub, error = _resolve_gallery_managed_png(body, out_dir)
+    if error:
+        raise ValueError(error)
+    if (filename != body.get("filename") or "\\" in filename or sub != (body.get("subfolder") or "") or
+            os.path.commonpath([os.path.realpath(path), os.path.realpath(out_dir)]) != os.path.realpath(out_dir)):
+        raise ValueError("请选择画廊内的原始 PNG 文件")
+    _require_imaging(need_numpy=False)
+    with Image.open(path) as im:
+        if im.format != "PNG" or im.is_animated:
+            raise ValueError("仅支持单帧 PNG 图片")
+        size = [im.width * 2, im.height * 2]
+        im.verify()
+    snapshot = _refresh_comfy_caps()
+    selected = _gallery_upscale_model(snapshot)
+    if not selected:
+        raise ValueError("请确认本机 ComfyUI 已连接，配置可用的 2x 或 4x 放大模型，刷新后重试")
+    model, factor = selected
+    source = f"{sub}/{filename}" if sub else filename
+    # ComfyUI's annotated output path avoids copying or resizing the original.
+    graph = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": source + " [output]"}},
+        "20": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": model}},
+        "21": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["20", 0], "image": ["1", 0]}},
+    }
+    result = ["21", 0]
+    if factor == 4:
+        graph["22"] = {"class_type": "ImageScaleBy", "inputs": {
+            "image": result, "upscale_method": "lanczos", "scale_by": 0.5}}
+        result = ["22", 0]
+    prefix = "Studio_2x_" + uuid.uuid4().hex[:12]
+    graph["26"] = {"class_type": "SaveImage", "inputs": {"images": result, "filename_prefix": prefix}}
+    _preflight_prompt(graph, snapshot)
+    response = comfy_submit_prompt(graph, extra_pnginfo={"studio_upscale_source": source})
+    if not response.get("prompt_id"):
+        raise RuntimeError("ComfyUI 未返回任务编号，请检查队列后重试")
+    return {"prompt_id": response["prompt_id"], "source": source, "size": size, "model": model}
+
+
 def _gallery_delete_items(items) -> dict:
     if not isinstance(items, list) or not items:
         return {"ok": False, "error": "请先选择至少 1 张图片"}
@@ -11025,7 +11334,7 @@ def call_ollama_text(
 
 
 def _submit_comfy_generate_dict(body: dict) -> dict:
-    quality_mode = body.get("quality_mode", "draft")
+    quality_mode = body.get("quality_mode", body.get("quality", "draft"))
     client_id = body.get("client_id", "")
     init_img = str(body.get("init_image_path") or "").strip()
     if not init_img and body.get("init_image_ref"):
@@ -11040,6 +11349,8 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         elif os.path.isfile(ref):
             init_img = ref
     denoise_val = float(body.get("denoise", 1.0)) if body.get("denoise") is not None else 1.0
+    snapshot = _refresh_comfy_caps()
+    warnings = []
     prompt_dict, used_seed, loras = build_05b_api_prompt(
         body.get("positive", ""),
         body.get("negative", ""),
@@ -11048,7 +11359,7 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         body.get("height", 1216),
         body.get("seed", 0),
         quality_mode,
-        body.get("char_mode", DEFAULT_CHAR_MODE),
+        body.get("char_mode", body.get("mode", DEFAULT_CHAR_MODE)),
         bool(body.get("use_pose_cn", False)),
         body.get("pose_skeleton_file", ""),
         body.get("pose_ref_b64", ""),
@@ -11064,10 +11375,12 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         second_char_extra=body.get("second_char_extra", ""),
         second_char_side=body.get("second_char_side", ""),
         regional_split=bool(body.get("regional_split", True)),
+        regional_axis=body.get("regional_axis", "lr"), regional_pct=body.get("regional_pct", 50),
         duo_gender=body.get("duo_gender", "auto"),
         init_image_path=init_img,
-        denoise=denoise_val,
+        denoise=denoise_val, snapshot=snapshot, warnings=warnings,
     )
+    _preflight_prompt(prompt_dict, snapshot)
     resp = comfy_submit_prompt(prompt_dict, client_id=client_id)
     pid = resp.get("prompt_id")
     is_anima = loras.get("arch") == "anima"
@@ -11085,9 +11398,9 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         )
         if cn_mode else ""
     )
-    arch_badge = " · Anima 2.9B" if is_anima else ""
+    arch_badge = " · Anima" if is_anima else ""
     lora_badge = f" · LoRA:{loras.get('char_lora')}" if loras.get("char_lora") else ""
-    reg_badge = f" · 左右防串衣({loras.get('regional_split')})" if loras.get("regional_split") else ""
+    reg_badge = f" · 分区防串衣({loras.get('regional_split')})" if loras.get("regional_split") else ""
     ab_list = loras.get("anti_bleed") or []
     ab_badge = f" · 副角避让({'/'.join(ab_list)})" if ab_list else ""
     i2i_badge = f" · 差分重绘({denoise_val:.2f})" if (init_img and denoise_val < 0.99) else ""
@@ -11096,6 +11409,8 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         else (" · HiresFix" if (quality_mode == "2k" and not loras.get("face_detailer")) else "")
     )
     meta_badge = f"Seed {used_seed}{arch_badge}{lora_badge}{reg_badge}{ab_badge}{cn_badge}{i2i_badge}{fd_note}"
+    if warnings:
+        meta_badge += " · " + " · ".join(warnings)
     _record_comfy_job(
         pid,
         client_id=client_id,
@@ -11105,7 +11420,7 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         meta_badge=meta_badge,
         is_anima=is_anima,
     )
-    return {"prompt_id": pid, "seed": used_seed, "loras": loras, "meta_badge": meta_badge}
+    return {"prompt_id": pid, "seed": used_seed, "loras": loras, "meta_badge": meta_badge, "warnings": warnings}
 
 
 def _handle_openai_images_generation(body: dict, req_host: str = "") -> dict:

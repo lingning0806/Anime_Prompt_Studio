@@ -1,4 +1,9 @@
 # Runtime state & user configs
+config/studio_state.json
+config/studio_last_ref.jpg
+config/studio_config.json
+config/models.json
+config/characters.json
 studio_state.json
 studio_last_ref.jpg
 studio_config.json
@@ -12,7 +17,8 @@ packs/*
 !packs/README.md
 !packs/_example_pack/
 
-# Backups, releases & caches
+# Local manga projects, backups, releases & caches
+manga_projects/
 _backup/
 _backup_*/
 _pre_pack_backup/
@@ -29,3 +35,44 @@ models/**/*.safetensors
 models/**/*.ckpt
 models/**/*.pt
 models/**/*.pth
+
+# Local runtime registration, private libraries and generated output.
+.release-base/
+.venv/
+venv/
+.env
+.env.*
+*.path
+*.local.json
+*.safetensors
+*.ckpt
+*.onnx
+*.gguf
+*.pt
+*.pth
+*.bin
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.bak
+*.before
+*.diff
+*.db
+logs/
+run/
+output/
+outputs/
+cache/
+ComfyUI*/
+验证记录/
+config/*
+!config/*.example.json
+# Built-in assets and catalogs already tracked by the public repository remain tracked.
+# Do not stage mutable data from an installation into that checkout.
+/assets/
+/data/*
+!/data/announcements.json
+!/data/community_registry.json
+!/data/selected_tags.csv
+/docs/*实测*.md

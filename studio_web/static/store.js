@@ -3678,6 +3678,7 @@ function defaultState() {
     secondWardrobe: {},       // { id: { catId, name, tags } } independent outfit/mods for 2nd character
     secondCharNote: "",       // optional extra appearance/expression/action tags for 2nd character
     secondCharSide: "",       // "" | "right" (主左/副右) | "left" (副左/主右) | "front" (主前/副后) | "back" (副前/主后)
+    regionalAxis: "lr", regionalPct: 50,
     dualRegionalSplit: true,  // ComfyUI soft-feathered L/R regional conditioning for duo_ff / duo_fm / duo_mm
     selectedWardrobe: {},   // { id: { catId, name, tags } }
     customModifierCombos: [], // [{ id, name, desc, items: [{ id, catId, name, tags }] }]
@@ -3764,6 +3765,7 @@ const StudioStore = {
           const bt = document.querySelector(".brand-title");
           if (bt) bt.textContent = STUDIO_TITLE;
         }
+        this.macProfile = cfg.mac_profile || "";
         if (cfg.comfy_url) STUDIO_COMFY_URL = String(cfg.comfy_url).replace(/\/+$/, "");
         if (cfg.default_char_mode) DEFAULT_CHAR_MODE = cfg.default_char_mode;
         if (Array.isArray(cfg.preset_characters)) {
@@ -3836,6 +3838,16 @@ const StudioStore = {
     const st = this.get();
     if ((st.personMode || "solo") === "solo") return "";
     return (st.secondCharNote && String(st.secondCharNote).trim()) ? String(st.secondCharNote).trim() : "";
+  },
+  orientDuoAnchors(text, st = this.get()) {
+    if (st.personMode !== 'duo' || !text) return text;
+    // Only rotate complete spatial tags. Keep prose, clothing and custom tags intact.
+    const vertical = st.dualRegionalSplit !== false && st.regionalAxis === 'tb';
+    const positions = vertical
+      ? {'on left':'at top', 'on right':'at bottom'}
+      : {'at top':'on left', 'at bottom':'on right'};
+    return text.replace(/(^|,)(\s*(?:girl|boy) )(on left|on right|at top|at bottom)(?=\s*(?:,|$))/g,
+      (tag, comma, role, pos) => comma + role + (positions[pos] || pos));
   },
   getSecondCharSide() {
     const st = this.get();
@@ -3943,6 +3955,7 @@ const StudioStore = {
         }),
       });
       const d = await res.json();
+      if (d?.result) d.result = this.orientDuoAnchors(d.result);
       if (d && d.result && d.result !== cur) {
         const stack = Array.isArray(st.versionStack) ? [...st.versionStack] : [cur];
         if (!stack.length || stack[stack.length - 1] !== d.result) stack.push(d.result);

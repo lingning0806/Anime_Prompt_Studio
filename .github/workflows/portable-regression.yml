@@ -1,0 +1,39 @@
+name: Portable Studio regression
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Packaged startup on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install image test dependencies
+        run: python -m pip install --only-binary=:all: pillow numpy
+      - run: python -B scripts/test_generation_preflight.py
+      - run: python -B scripts/test_mac_runtime.py
+      - run: python -B scripts/test_release_packages.py
+      - run: node scripts/test_p1_ui.cjs
+      - run: python -B scripts/validate_community_registry.py
+      - name: Build and start the native package in temporary storage
+        run: python -B scripts/smoke_packaged.py --launcher

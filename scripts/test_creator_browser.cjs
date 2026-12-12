@@ -9,10 +9,29 @@ async function run(){
   try{
     const ctx=await browser.newContext({viewport:{width:1450,height:950},serviceWorkers:'block'});
     await ctx.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
-    await ctx.addInitScript(()=>localStorage.setItem('studio_lang','zh'));
+
     const p=await ctx.newPage(),errors=[];
+    await p.addInitScript(()=>localStorage.setItem('studio_lang','zh'));
     p.on('pageerror',e=>errors.push(e.message));
     p.setDefaultTimeout(12000);
+    const info=await (await p.request.get(base+'/api/config')).json();
+    const notices=await (await p.request.get(base+'/api/announcements')).json();
+    assert.equal(notices.current_version,info.app_version);
+    for (const [lang,field] of [['zh','title'],['en','title_en'],['ja','title_ja']]){
+      const popup=await ctx.newPage();
+      popup.on('pageerror',e=>errors.push(e.message));
+      await popup.addInitScript(l=>localStorage.setItem('studio_lang',l),lang);
+      await popup.goto(base+'/workbench.html');
+      await popup.click('#btnOpenUpdateModal');
+      const dialog=popup.locator('#studioUpdateModal');
+      await dialog.waitFor();
+      const latest=notices.announcements[0];
+      assert.equal(latest.id,'v'+info.app_version+'-release');
+      assert((await dialog.innerText()).includes(latest[field]),lang+' release text');
+      assert.equal(await dialog.locator('a[href$="/tag/v'+info.app_version+'"]').count(),1);
+      await popup.close();
+    }
+    console.log('PASS announcements: '+info.app_version+' in Chinese, English and Japanese');
     await p.goto(base+'/creator.html#recipe');
     await p.waitForSelector('#cards .empty');
     await p.setInputFiles('#file',file({format:'xingying.recipe/1',settings:{

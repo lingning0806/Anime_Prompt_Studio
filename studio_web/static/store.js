@@ -6281,7 +6281,7 @@ function setGlobalContentFilter(mode) {
   showToast("内容筛选：" + labels[valid]);
 }
 
-const _RELEASE_VERSION = "2.4.0";
+const _RELEASE_VERSION = "3.0.0";
 const _UPDATE_CACHE_KEY = "studio_update_cache_" + _RELEASE_VERSION;
 let _studioUpdateInfo = null;
 let _studioAnnouncements = [];

@@ -1,7 +1,7 @@
 # Konstellation Atelier (Anime Prompt Studio · 8199)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v2.4.0-5b8def?style=flat-square" alt="v2.4.0" />
+  <img src="https://img.shields.io/badge/version-v3.0.0-5b8def?style=flat-square" alt="v3.0.0" />
   <img src="https://img.shields.io/badge/ComfyUI-SDXL%20%7C%20NoobAI%20%7C%20Illustrious%20%7C%20Anima-e5c687?style=flat-square" alt="ComfyUI Models" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20MPS%20%7C%20Linux-2ea44f?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/UI-ZH%20%7C%20EN%20%7C%20JA-8957e5?style=flat-square" alt="Trilingual UI" />
@@ -31,6 +31,8 @@ A **100% local, zero-VRAM-resident anime darkroom workbench for ComfyUI** (suppo
 </details>
 
 ---
+
+**v3.0.0 · Library**　Save a recipe from the gallery, recreate an image or retouch one character. Open Library to inspect ComfyUI workflows, render storyboards and export a comic page. [Guide in Chinese](docs/creator_guide.md)
 
 ## Why Konstellation Atelier · Feature Overview
 

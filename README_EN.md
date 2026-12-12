@@ -186,5 +186,5 @@ Add to Claude Desktop / Cursor / Antigravity / Codex / Cherry Studio (pure Pytho
 ## Credits & License
 
 - **Creator & Architecture**: [lingning0806](https://github.com/lingning0806)
-- **AI Co-Development**: **Google Antigravity (Gemini)**
+- **AI Co-Development**: **Google Antigravity (Gemini)** and **[OpenAI (GPT/Codex)](https://github.com/apps/chatgpt-codex-connector)**
 - **License**: Released under the [MIT License](LICENSE).

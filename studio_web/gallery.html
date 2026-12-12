@@ -120,6 +120,11 @@
         <button class="btn btn-sm" onclick="closeModal()" style="flex-shrink:0;">✕ 关闭</button>
       </div>
       <div class="status-line" id="modalMeta">正在读取 PNG 原生元数据...</div>
+      <div id="upscalePanel" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-purple" id="upscaleBtn" onclick="upscaleCurrent()">放大 2×</button>
+        <span class="status-line" id="upscaleStatus" role="status"></span>
+        <a class="btn btn-sm" id="upscaleResult" target="_blank" rel="noopener" style="display:none">查看新图 ↗</a>
+      </div>
       <label class="field-label"><span>正向提示词（PNG 原生元数据）</span></label>
       <textarea id="modalPos" rows="7" readonly></textarea>
       <label class="field-label"><span>负向提示词</span></label>
@@ -489,6 +494,71 @@ function renderGallery() {
   });
 }
 
+const upscaleJobs = new Map();
+let upscaleGalleryDirty = false;
+function syncUpscale(it) {
+  const current = visibleItems[modalIndex];
+  if (!current || itemKey(current) !== itemKey(it)) return;
+  const job = upscaleJobs.get(itemKey(it));
+  const button = document.getElementById('upscaleBtn');
+  const link = document.getElementById('upscaleResult');
+  document.getElementById('upscalePanel').style.display = it.upscaleSize || job ? 'flex' : 'none';
+  button.disabled = !!job?.busy;
+  button.textContent = job?.busy ? '放大中…' : job?.error ? '重试放大' : '放大 2×';
+  button.style.display = it.upscaleSize || job?.busy ? '' : 'none';
+  document.getElementById('upscaleStatus').textContent = job?.message ||
+    (it.upscaleSize ? it.upscaleSize.join(' × ') + ' · 另存为新图' : '');
+  link.style.display = job?.url ? '' : 'none';
+  if (job?.url) link.href = job.url;
+}
+
+async function upscaleCurrent() {
+  const it = visibleItems[modalIndex];
+  if (!it?.upscaleSize || upscaleJobs.get(itemKey(it))?.busy) return;
+  const job = {busy:true, message:'正在提交…'};
+  upscaleJobs.set(itemKey(it), job);
+  syncUpscale(it);
+  try {
+    const res = await fetch('/api/gallery/upscale', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({filename:it.filename, subfolder:it.subfolder || ''})
+    });
+    const task = await res.json();
+    if (!task.prompt_id || task.error) throw new Error(task.error || '未收到任务编号');
+    job.message = '已排队 · 原图保留';
+    syncUpscale(it);
+    for (let i = 0; i < 600; i++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const r = await fetch('/api/comfy/status?prompt_id=' + encodeURIComponent(task.prompt_id), {cache:'no-store'});
+      const status = await r.json();
+      if (status.error || status.interrupted) throw new Error(status.error || '任务已中断');
+      if (!status.done) {
+        job.message = status.state === 'running' ? '正在放大至 ' + task.size.join(' × ') : '队列等待中…';
+        syncUpscale(it);
+        continue;
+      }
+      const image = status.images?.find(x => x.type === 'output' && x.filename);
+      if (!image) throw new Error('任务未返回新图');
+      job.url = '/api/comfy/image?' + new URLSearchParams({filename:image.filename, subfolder:image.subfolder || '', type:'output'});
+      job.message = '已另存 · ' + image.filename;
+      upscaleGalleryDirty = true;
+      if (modalIndex < 0) {
+        upscaleGalleryDirty = false;
+        loadGallery().catch(() => showToast('请手动刷新画廊查看新图'));
+      }
+      showToast('放大完成 · ' + it.filename);
+      return;
+    }
+    throw new Error('等待超时，请先检查 ComfyUI 队列');
+  } catch (e) {
+    job.error = true;
+    job.message = '放大失败 · ' + e.message;
+  } finally {
+    job.busy = false;
+    syncUpscale(it);
+  }
+}
+
 async function openModalAt(idx) {
   if (!visibleItems.length) {
     closeModal();
@@ -497,6 +567,8 @@ async function openModalAt(idx) {
   modalIndex = Math.max(0, Math.min(idx, visibleItems.length - 1));
   const it = visibleItems[modalIndex];
   document.getElementById('imgModal').classList.add('open');
+  it.upscaleSize = null;
+  syncUpscale(it);
   document.getElementById('modalImg').src = it.url;
   document.getElementById('modalTitle').textContent = it.filename;
   document.getElementById('modalFolderTag').textContent = '📁 目录：' + (it.subfolder || '根目录') + (it.mtime_str ? ' · ' + it.mtime_str : '');
@@ -518,7 +590,11 @@ async function openModalAt(idx) {
     if (!document.getElementById('imgModal').classList.contains('open')) return;
     const cur = visibleItems[modalIndex];
     if (!cur || itemKey(cur) !== reqKey || modalIndex !== reqIdx) return;
-    if (m.found) {
+    it.upscaleSize = m.can_upscale ? m.upscale_size : null;
+    syncUpscale(it);
+    if (m.upscale_source) {
+      document.getElementById('modalMeta').textContent = '2× 放大 · 来源 ' + m.upscale_source;
+    } else if (m.found) {
       document.getElementById('modalPos').value = m.positive || '';
       document.getElementById('modalNeg').value = m.negative || '';
       modalSeed = m.seed ? String(m.seed) : '';
@@ -542,6 +618,10 @@ function stepModal(delta) {
 function closeModal() {
   document.getElementById('imgModal').classList.remove('open');
   modalIndex = -1;
+  if (upscaleGalleryDirty) {
+    upscaleGalleryDirty = false;
+    loadGallery().catch(() => showToast('请手动刷新画廊查看新图'));
+  }
 }
 
 function sendBackToWorkbench() {

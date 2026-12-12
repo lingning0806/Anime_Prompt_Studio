@@ -168,7 +168,9 @@
               <option value="male">♂ 男角</option>
             </select>
             <select id="newCharCat" style="width:190px;"></select>
-            <input type="text" id="newCharLora" list="localLoraList" placeholder="可选：选择或输入本机 LoRA（原生留空）" style="flex:1;min-width:210px;" />
+            <input type="text" id="newCharLora" list="localLoraList" aria-label="SDXL LoRA" placeholder="SDXL LoRA 相对路径（可留空）" style="flex:1;min-width:210px;" />
+            <input type="text" id="newCharAnimaLora" list="localLoraList" aria-label="Anima LoRA" placeholder="Anima LoRA 相对路径（可留空）" style="flex:1;min-width:210px;" />
+            <input type="text" id="newCharTrigger" aria-label="Anima 触发词" placeholder="Anima 触发词（可留空）" title="仅在此角色绑定 Anima LoRA 时补入，已包含的词不会重复添加" style="flex:1;min-width:190px;" />
             <datalist id="localLoraList"></datalist>
           </div>
           <textarea id="newCharTags" rows="2" placeholder="Danbooru 角色头词（不含原皮衣服以便换装；拖入左侧角色图可自动提取），如：1girl, solo, keqing (genshin impact), purple hair, twintails, purple eyes" style="width:100%;margin-bottom:8px;"></textarea>
@@ -197,6 +199,7 @@ let coreChars = [];
 let presetLib = { categories: [] };
 let activeCat = 'ALL';
 let editingCharId = '';
+let repairId = '';
 let charPreviewB64 = '';
 
 function toggleAddPanel() {
@@ -206,6 +209,7 @@ function toggleAddPanel() {
 }
 
 function resetCharForm(closePanel) {
+  repairId = '';
   editingCharId = '';
   charPreviewB64 = '';
   document.getElementById('charFormTitle').textContent = '＋ 添加自定义角色预设（支持免 LoRA 原生角色或挂专属 LoRA 的 OC）';
@@ -213,6 +217,8 @@ function resetCharForm(closePanel) {
   document.getElementById('newCharName').value = '';
   document.getElementById('newCharTags').value = '';
   document.getElementById('newCharLora').value = '';
+  document.getElementById('newCharAnimaLora').value = '';
+  document.getElementById('newCharTrigger').value = '';
   document.getElementById('newCharNeg').value = '';
   document.getElementById('charExtractStatus').textContent = '';
   const th = document.getElementById('charRefThumb');
@@ -351,7 +357,7 @@ function renderAll() {
       html += `<h2 style="font-size:15px;margin:6px 0 10px;color:#e2e8f0;">⭐ 核心模式与专属 OC</h2>`;
       html += `<div class="char-grid">` + filtered.map(c => {
         const isSel = curMode === c.id;
-        const badge = c.lora_name
+        const badge = c.lora_name || c.anima_lora_name
           ? `<span class="char-badge lora">✨ 专属 LoRA</span>`
           : `<span class="char-badge native">🌐 免 LoRA</span>`;
         const tagsPreview = c.header || (c.id === 'scenery' ? '纯场景/光影模式，不注入角色词' : '通用自由输入模式，不挂角色 LoRA');
@@ -366,7 +372,7 @@ function renderAll() {
             <div class="char-tags" title="${tagsPreview.replace(/"/g, '&quot;')}">${tagsPreview}</div>
             <div class="char-foot">
               <span>${isSel ? '✅ 当前已装配' : '点击设为当前角色'}</span>
-              <span>${c.lora_name ? 'LoRA 已绑定' : '原生底模'}</span>
+              <span>${(c.lora_name || c.anima_lora_name) ? 'LoRA 已绑定' : '原生底模'}</span>
             </div>
           </div>`;
       }).join('') + `</div>`;
@@ -390,8 +396,8 @@ function renderAll() {
       const genderBadge = g === 'male'
         ? `<span class="char-badge" style="border-color:rgba(56,189,248,0.45);color:#7dd3fc;background:rgba(14,165,233,0.14);">♂ 男角</span>`
         : '';
-      const badge = it.lora_name
-        ? `<span class="char-badge lora">✨ ${it.lora_name.slice(0, 18)}</span>`
+      const badge = it.lora_name || it.anima_lora_name
+        ? `<span class="char-badge lora">✨ ${escapeHtml((it.lora_name || it.anima_lora_name).slice(0, 18))}</span>`
         : `<span class="char-badge native">🎨 原生免 LoRA</span>`;
       const thumbHtml = it.preview ? `<img class="char-thumb" loading="lazy" src="${it.preview}?v=2" alt="${escapeHtml(it.name || it.id)}" onerror="this.style.display='none'" />` : '';
       const isCustom = !it._pack_id && !cat._pack_id && (it.source === 'custom' || cat.id === '07_自定义收藏角色');
@@ -447,6 +453,8 @@ function editCustomChar(itemId, catId) {
   document.getElementById('newCharName').value = found.name || '';
   document.getElementById('newCharGender').value = found.gender === 'male' ? 'male' : 'female';
   document.getElementById('newCharCat').value = catId || '07_自定义收藏角色';
+  document.getElementById('newCharAnimaLora').value = found.anima_lora_name || '';
+  document.getElementById('newCharTrigger').value = found.trigger_token || '';
   document.getElementById('newCharLora').value = found.lora_name || '';
   document.getElementById('newCharTags').value = found.tags || '';
   document.getElementById('newCharNeg').value = found.extra_neg || '';
@@ -482,6 +490,8 @@ async function submitNewChar() {
   const gender = document.getElementById('newCharGender')?.value || '';
   const cat_id = document.getElementById('newCharCat').value;
   const tags = document.getElementById('newCharTags').value.trim();
+  const trigger_token = document.getElementById('newCharTrigger').value.trim();
+  const anima_lora_name = document.getElementById('newCharAnimaLora').value.trim();
   const lora_name = document.getElementById('newCharLora').value.trim();
   const extra_neg = document.getElementById('newCharNeg').value.trim();
   if (!name || !tags) {
@@ -491,8 +501,8 @@ async function submitNewChar() {
   const isEdit = !!editingCharId;
   const url = isEdit ? '/api/char_presets/update' : '/api/char_presets/add';
   const payload = isEdit
-    ? { id: editingCharId, cat_id, name, tags, lora_name, extra_neg, gender, preview_b64: charPreviewB64 }
-    : { cat_id, name, tags, lora_name, extra_neg, gender, preview_b64: charPreviewB64 };
+    ? { id: editingCharId, cat_id, name, tags, lora_name, anima_lora_name, trigger_token, extra_neg, gender, preview_b64: charPreviewB64 }
+    : { cat_id, name, tags, lora_name, anima_lora_name, trigger_token, extra_neg, gender, preview_b64: charPreviewB64 };
   const r = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -503,16 +513,36 @@ async function submitNewChar() {
     showToast('❌ 保存失败：' + d.error);
     return;
   }
+  if (repairId && editingCharId === repairId) {
+    // Repairing a secondary character must not select it as the primary.
+    location.replace('/workbench.html');
+    return;
+  }
   resetCharForm(true);
   await StudioStore.syncFromServer();
   await loadData();
-window.onContentFilterChanged = () => { populateCatSelect(); renderCatBar(); renderAll(); };
   if (d.item && d.item.id) {
     selectCharacter(d.item.id, d.item.name);
   }
 }
 
-loadData();
+loadData().then(() => {
+  const params = new URLSearchParams(location.search);
+  const id = params.get('repair');
+  if (!id) return;
+  for (const cat of presetLib.categories || []) {
+    const item = (cat.items || []).find(it => it.id === id);
+    if (!item || cat._pack_id || item._pack_id || !StudioStore.matchesContentFilter(!!(item.nsfw ?? cat.nsfw))) continue;
+    if (item.source !== 'custom' && cat.id !== '07_自定义收藏角色') continue;
+    repairId = id;
+    editCustomChar(id, cat.id);
+    document.getElementById('saveCharBtn').textContent = '保存并返回工作台';
+    const field = params.get('field') === 'anima_lora_name' ? 'newCharAnimaLora' : 'newCharLora';
+    document.getElementById(field).select();
+    return;
+  }
+  showToast('未找到可编辑的预设，请核对角色和内容过滤设置');
+});
 window.onContentFilterChanged = () => { populateCatSelect(); renderCatBar(); renderAll(); };
 </script>
 </body>

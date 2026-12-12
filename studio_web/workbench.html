@@ -6,6 +6,18 @@
   <link rel="icon" type="image/svg+xml" href="/static/brand/xingying_logo_v2_favicon.svg" />
   <link rel="stylesheet" href="/static/studio.css" />
   <link rel="stylesheet" href="/static/workbench_v2.css" />
+  <style>
+    #renderStatus, #renderMeta {
+      white-space: normal;
+      overflow-wrap: anywhere;
+      max-height: 22vh;
+      overflow: auto;
+      line-height: 1.5;
+    }
+    #renderMeta { max-width: 100%; height: auto; min-height: 28px; padding: 5px 9px; border-radius: 10px; }
+    #renderStatus.has-error { color: #fecaca; user-select: text; }
+    #repairBinding { display: block; width: fit-content; color: #bfdbfe; font-weight: 600; margin-top: 4px; }
+  </style>
 </head>
 <body class="wb2-body">
 <script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
@@ -79,6 +91,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2" fill="currentColor"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2" fill="currentColor"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="11" cy="17" r="2" fill="currentColor"/></svg>
         <span>参数栏</span>
       </button>
+      <button class="wb2-icon-btn" id="switchMacProfile" style="display:none;flex-shrink:0;padding:0 9px" onclick="switchMacProfile()"></button>
       <!-- Unified 5-in-1 Loadout Trigger Pills (all open the same P1 cascading mega-menu) -->
       <div class="wb2-loadout-bar" id="wbLoadoutStrip" onclick="event.stopPropagation()" onwheel="if(this.scrollWidth>this.clientWidth){this.scrollLeft+=event.deltaY;event.preventDefault();}"></div>
       <select id="modeSelect" style="display:none;" onchange="setChar(this.value)"></select>
@@ -213,16 +226,24 @@
               <button class="btn btn-sm" style="padding:2px 6px;font-size:11px;flex-shrink:0;" onclick="clearSlotCategory('second')" title="清空副角全部配置">✕</button>
             </div>
             <div class="wb2-mini-row" id="dualRegionalRow" style="display:none;margin-top:0;margin-bottom:6px;justify-content:space-between;background:rgba(99,102,241,0.08);border:1px solid rgba(129,140,248,0.22);border-radius:7px;padding:4px 7px;flex-wrap:nowrap;gap:6px;">
-              <label class="wb2-chk-sm" style="color:#c7d2fe;font-weight:600;gap:5px;cursor:pointer;white-space:nowrap;flex-shrink:0;" title="开启后 ComfyUI 自动用三层分区遮罩＋双向互斥负向词隔离主/副角色发色、瞳色与服设（支持左右并排与前后景深，零额外显存/内存开销）">
-                <input type="checkbox" id="dualRegionalSplit" checked onchange="StudioStore.set({dualRegionalSplit:this.checked})" />
+              <label class="wb2-chk-sm" style="color:#c7d2fe;font-weight:600;gap:5px;cursor:pointer;white-space:nowrap;flex-shrink:0;" title="用柔边遮罩设置主副角色提示词的作用区域。分界线不强制人物站位，重叠姿势可能跳过分区。">
+                <input type="checkbox" id="dualRegionalSplit" checked onchange="changeSplitLayout({dualRegionalSplit:this.checked})" />
                 🛡️ 分区防串衣
               </label>
-              <select class="wb2-select-sm" id="dualSideSelect" style="height:23px;font-size:11px;padding:0 5px;min-width:96px;border-color:rgba(165,180,252,0.35);color:#e0e7ff;background:#0f1628;" onchange="setSecondCharSide(this.value)" title="切换主/副角色的空间站位（左右并排或前后景深），同步控制提示词顺序与 ComfyUI Hook 分区遮罩">
+              <select class="wb2-select-sm" id="dualSideSelect" style="height:23px;font-size:11px;padding:0 5px;min-width:96px;border-color:rgba(165,180,252,0.35);color:#e0e7ff;background:#0f1628;" onchange="setSecondCharSide(this.value)" title="切换主副角色的区域归属和提示词顺序，可保留前后景深关系">
                 <option value="right">主左 / 副右</option>
                 <option value="left">副左 / 主右</option>
                 <option value="front">主前 / 副后</option>
                 <option value="back">副前 / 主后</option>
               </select>
+            </div>
+            <div id="splitControls" style="display:none;gap:7px;align-items:center;margin-bottom:7px;color:#c7d2fe;font-size:11px">
+              <select class="wb2-select-sm" id="splitAxis" aria-label="分区方向" onchange="changeSplitLayout({regionalAxis:this.value})" style="height:24px;font-size:11px">
+                <option value="lr">左右分界</option><option value="tb">上下分界</option>
+              </select>
+              <input id="splitPct" aria-label="左侧或上侧占比" type="range" min="10" max="90" value="50" style="flex:1;min-width:40px;accent-color:#a5b4fc" oninput="showSplitPct(this.value)" onchange="StudioStore.set({regionalPct:Number(this.value)})">
+              <output id="splitLabel" for="splitPct" style="white-space:nowrap;font-variant-numeric:tabular-nums"></output>
+              <button class="btn btn-sm" style="padding:2px 5px" onclick="StudioStore.set({regionalPct:50}); _syncPersonModeUI()" title="恢复均分">均分</button>
             </div>
             <div class="wb2-sec-mini-banner" id="secondCharMiniBanner" onclick="openMegaMenu('second')" title="点击打开副角色专属配置页">
               <span class="txt" id="secondCharMiniText"></span>
@@ -252,7 +273,7 @@
             <div id="wbLocalComfyWrap">
               <div class="wb2-mini-row" style="margin-top:0;margin-bottom:7px;flex-wrap:nowrap;gap:5px;">
                 <span style="font-size:11px;color:#8292b0;white-space:nowrap;flex-shrink:0;">渲染底模</span>
-                <select class="wb2-select-sm" id="checkpointSelect" style="flex:1;min-width:0;width:0;height:26px;" onchange="onCheckpointChange(this.value)" title="选择 ComfyUI 出图底模（支持 NoobAI-XL V-Pred / EPS 与 Anima 2.9B DiT，自动匹配对应架构 OC LoRA）">
+                <select class="wb2-select-sm" id="checkpointSelect" style="flex:1;min-width:0;width:0;height:26px;" onchange="onCheckpointChange(this.value)" title="选择 ComfyUI 出图底模（支持 NoobAI-XL V-Pred / EPS 与 Anima DiT，自动匹配对应架构 OC LoRA）">
                   <option value="">自动读取默认底模...</option>
                 </select>
                 <button class="btn btn-sm" id="btnQuickFreeModels" style="padding:2px 7px;height:26px;font-size:11px;white-space:nowrap;flex-shrink:0;" onclick="quickFreeModels('all')" title="一键释放 ComfyUI 与 Ollama 占用的显存与内存模型 (Alt+U)">🧹 释放</button>
@@ -356,7 +377,7 @@
             <button class="wb2-btn-reroll" id="rerollBtn" onclick="runComfyRender(true)" title="换随机种子重抽">🎲</button>
             <button class="wb2-btn-stop" id="stopRenderBtn" onclick="stopComfyRender()" disabled title="立即停止当前 ComfyUI 生成">⏹</button>
           </div>
-          <div class="wb2-status-bar" id="renderStatus">就绪 · ComfyUI 8188</div>
+          <div class="wb2-status-bar" id="renderStatus" role="status">就绪 · ComfyUI 8188</div>
         </div>
       </aside>
 
@@ -1178,7 +1199,14 @@ function _syncPersonModeUI() {
   if (regRow) regRow.style.display = isDuo ? 'flex' : 'none';
   const regChk = document.getElementById('dualRegionalSplit');
   if (regChk) regChk.checked = (st.dualRegionalSplit !== false);
+  const vertical = st.regionalAxis === 'tb' && regChk.checked;
+  document.getElementById('splitControls').style.display = isDuo && regChk.checked ? 'flex' : 'none';
+  document.getElementById('splitAxis').value = vertical ? 'tb' : 'lr';
+  document.getElementById('splitPct').value = splitPctValue(st.regionalPct);
+  showSplitPct(splitPctValue(st.regionalPct));
   const sideSel = document.getElementById('dualSideSelect');
+  sideSel.options[0].text = vertical ? '主上 / 副下' : '主左 / 副右';
+  sideSel.options[1].text = vertical ? '副上 / 主下' : '副左 / 主右';
   if (sideSel) {
     sideSel.value = ['left', 'right', 'front', 'back'].includes(st.secondCharSide) ? st.secondCharSide : 'right';
   }
@@ -1197,7 +1225,7 @@ function _syncPersonModeUI() {
     const secWNames = Object.values(st.secondWardrobe || {}).map(x => x.name);
     const hasExtra = !!(secWNames.length || (st.secondCharNote && st.secondCharNote.trim()) || st.secondCharSide);
     if (isMulti && hasExtra) {
-      const sideMap = { left: '在左', right: '在右', front: '在后', back: '在前' };
+      const sideMap = { left: vertical ? '在上' : '在左', right: vertical ? '在下' : '在右', front: '在后', back: '在前' };
       const sideLabel = sideMap[st.secondCharSide] || '';
       const parts = [];
       if (sideLabel) parts.push(sideLabel);
@@ -1332,6 +1360,23 @@ async function setSecondChar(cid) {
   showToast('已更新副角：' + label);
 }
 
+function changeSplitLayout(patch) {
+  const current = document.getElementById('output').value;
+  const updated = StudioStore.orientDuoAnchors(current, {...StudioStore.get(), ...patch});
+  if (current !== updated) pushVersion(updated, patch);
+  else StudioStore.set(patch);
+  _syncPersonModeUI();
+}
+
+function splitPctValue(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(90, Math.max(10, Math.round(value))) : 50;
+}
+
+function showSplitPct(value) {
+  const axis = document.getElementById('splitAxis').value;
+  document.getElementById('splitLabel').textContent = (axis === 'tb' ? '上 ' : '左 ') + value + '%';
+}
+
 async function setSecondCharSide(side) {
   const next = ['left', 'right', 'front', 'back'].includes(side) ? side : '';
   StudioStore.set({ secondCharSide: next });
@@ -1345,8 +1390,9 @@ async function setSecondCharSide(side) {
     document.getElementById('verBadge').textContent = 'v' + versionStack.length;
     _syncAiPromptPreview();
   }
-  const lblMap = { left: '副左 / 主右', right: '主左 / 副右', front: '主前 / 副后（前后景深）', back: '副前 / 主后（前后景深）' };
-  showToast('站位与分区：' + (lblMap[next] || '默认（主左 / 副右）'));
+  const options = document.getElementById('dualSideSelect').options;
+  const lblMap = { left: options[1].text, right: options[0].text, front: '主前 / 副后（前后景深）', back: '副前 / 主后（前后景深）' };
+  showToast('站位与分区：' + (lblMap[next] || options[0].text));
 }
 
 async function toggleDualCharSideQuick() {
@@ -1431,10 +1477,11 @@ async function swapPrimaryAndSecondary() {
   showToast('已互换主角色与副角色（含各自服设）');
 }
 
+let animaCheckpoints = new Set();
 function onCheckpointChange(val) {
   StudioStore.set({ checkpointName: val });
-  if (/anima/i.test(val || '')) {
-    showToast('已切换底模：Anima 2.9B（自动匹配 Anima 专属 OC LoRA 与 LLLite Depth 锁姿）');
+  if (animaCheckpoints.has(val)) {
+    showToast('已切换 Anima 底模，将使用 Anima 专属角色 LoRA');
   } else if (val) {
     showToast('已切换底模：' + val.replace(/\.(safetensors|ckpt)$/i, ''));
   }
@@ -1630,7 +1677,7 @@ function _scorePresetMatch(tagStr, tokSet, rawLow) {
   return { matched, total: pool.length, ratio: matched / pool.length };
 }
 
-async function _syncTopLoadoutFromPrompt(posPrompt) {
+async function _syncTopLoadoutFromPrompt(posPrompt, loraNames = []) {
   const text = String(posPrompt || '').trim();
   if (!text) return [];
   await _ensureAllPresetLibs();
@@ -1683,9 +1730,28 @@ async function _syncTopLoadoutFromPrompt(posPrompt) {
   });
   const matchedChars = [...byTrig.values()].sort((a, b) => a.pos - b.pos);
 
-  // Also check PRESET_CHARACTERS_LIST if we still need primary or secondary char
-  (PRESET_CHARACTERS_LIST || []).forEach(c => {
-    if (!c || !c.header) return;
+  // Identical trigger words can belong to different versions. A saved model path
+  // identifies the preset even when the two prompts are byte-for-byte identical.
+  const pathKey = s => String(s || '').normalize('NFC').replace(/\\/g, '/');
+  const modelPaths = loraNames.map(pathKey);
+  const presets = PRESET_CHARACTERS_LIST || [];
+  presets.forEach(c => {
+    if (!c) return;
+    if (c.anima_lora_name && modelPaths.includes(pathKey(c.anima_lora_name))) {
+      const index = modelPaths.indexOf(pathKey(c.anima_lora_name));
+      matchedChars.push({id:c.id, label:c.short_label || c.label || c.id, pos:index - modelPaths.length, prio:4});
+      return;
+    }
+    if (!c.header) return;
+    if (c.trigger_token && c.anima_lora_name) {
+      if (!modelPaths.length && tokSet.has(c.trigger_token.toLowerCase())) {
+        const variants = presets.filter(x => x.trigger_token === c.trigger_token);
+        if (variants.length === 1 || c.id === st.charMode) {
+          matchedChars.push({id:c.id, label:c.short_label || c.label || c.id, pos:rawLow.indexOf(c.trigger_token.toLowerCase()), prio:2});
+        }
+      }
+      return;
+    }
     const sc = _scorePresetMatch(c.header, tokSet, rawLow);
     if (sc.total >= 2 && sc.matched >= 2 && sc.ratio >= 0.72) {
       const firstTok = String(c.header).split(',').map(_normPromptTok).find(t => t && !_META_SYNC_GENERIC_TOKS.has(t)) || '';
@@ -1887,7 +1953,7 @@ async function loadCurrentCanvasMeta() {
           document.getElementById('renderSeed').value = m.seed;
           StudioStore.set({ renderSeed: String(m.seed) });
         }
-        const synced = await _syncTopLoadoutFromPrompt(m.positive);
+        const synced = await _syncTopLoadoutFromPrompt(m.positive, m.lora_names);
         showToast(synced.length
           ? `已读入并同步顶栏预设：${synced.join(' · ')}`
           : '已从本地图读回提示词与种子');
@@ -1914,7 +1980,7 @@ async function loadCurrentCanvasMeta() {
         document.getElementById('renderSeed').value = m.seed;
         StudioStore.set({ renderSeed: String(m.seed) });
       }
-      const synced = await _syncTopLoadoutFromPrompt(m.positive);
+      const synced = await _syncTopLoadoutFromPrompt(m.positive, m.lora_names);
       showToast(synced.length
         ? `已读入并同步顶栏预设：${synced.join(' · ')}`
         : '已从当前成图读回提示词与种子');
@@ -1926,8 +1992,39 @@ async function loadCurrentCanvasMeta() {
   }
 }
 
+async function switchMacProfile() {
+  const btn = document.getElementById('switchMacProfile');
+  if (btn.disabled) return;
+  const prev = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '启动中…';
+  try {
+    const response = await fetch('/api/mac/switch', {method:'POST', headers:{'X-Studio-Switch':'1'}});
+    const data = await response.json();
+    if (!response.ok || !data.url) throw new Error(data.error || '目标工作台未就绪');
+    location.assign(data.url);
+  } catch (err) {
+    showToast('切换失败：' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prev;
+  }
+}
+
 async function initFromStore() {
   const st = await StudioStore.ready;
+  if (StudioStore.macProfile && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
+    const btn = document.getElementById('switchMacProfile');
+    const local = StudioStore.macProfile === 'local';
+    btn.textContent = local ? '本机 Anima ⇄' : '原配置 ⇄';
+    btn.title = local ? '切换到原配置，保留本机任务' : '启动并切换到本机 Anima 2.9B';
+    btn.setAttribute('aria-label', btn.title);
+    btn.style.display = 'inline-flex';
+    if (local) {
+      document.querySelector('#qualSeg [data-val="draft"]').textContent = '标准 1K';
+      document.querySelector('#qualSeg [data-val="2k"]').textContent = '2× 超分';
+    }
+  }
   connectComfyWs(true);
   renderCharControls();
   if (st.secondCharMode && !_isSecondCharValidForMode(st.secondCharMode, st.personMode || 'solo')) {
@@ -2914,11 +3011,12 @@ async function refreshServiceHealth(manual, forceHealth) {
     }
 
     const ckpts = Array.isArray(d.checkpoints) ? d.checkpoints : [];
+    animaCheckpoints = new Set(d.anima_checkpoints || []);
     const ckSel = document.getElementById('checkpointSelect');
     if (ckSel && ckpts.length) {
       ckSel.innerHTML = ckpts.map(c => {
         const clean = c.replace(/\.(safetensors|ckpt)$/i, '');
-        const tag = /anima/i.test(c) ? ' [Anima 2.9B]' : '';
+        const tag = animaCheckpoints.has(c) ? ' [Anima]' : '';
         return `<option value="${escapeHtml(c)}">${escapeHtml(clean + tag)}</option>`;
       }).join('');
       const wantCk = (st.checkpointName && ckpts.includes(st.checkpointName))
@@ -3630,6 +3728,8 @@ function saveFullLoadoutPreset() {
     secondWardrobe: JSON.parse(JSON.stringify(st.secondWardrobe || {})),
     secondCharNote: st.secondCharNote || '',
     secondCharSide: st.secondCharSide || '',
+    dualRegionalSplit: st.dualRegionalSplit !== false,
+    regionalAxis: st.regionalAxis === 'tb' ? 'tb' : 'lr', regionalPct: splitPctValue(st.regionalPct),
     selectedWardrobe: JSON.parse(JSON.stringify(st.selectedWardrobe || {})),
     selectedPoses: JSON.parse(JSON.stringify(st.selectedPoses || {})),
     selectedScene: st.selectedScene ? JSON.parse(JSON.stringify(st.selectedScene)) : null,
@@ -3834,6 +3934,8 @@ async function applyFullLoadoutPreset(presetId, opts) {
     secondWardrobe: liveSecW,
     secondCharNote: p.secondCharNote || '',
     secondCharSide: p.secondCharSide || '',
+    dualRegionalSplit: p.dualRegionalSplit !== false,
+    regionalAxis: p.regionalAxis === 'tb' ? 'tb' : 'lr', regionalPct: splitPctValue(p.regionalPct),
     selectedWardrobe: liveMainW,
     selectedPoses: livePoses,
     selectedScene: liveScene,
@@ -4070,7 +4172,7 @@ async function switchMegaTab(tab) {
 function _buildStyleGroups() {
   const rawAll = (_cacheStyles && _cacheStyles.styles) || [];
   const all = rawAll.filter(s => StudioStore.matchesContentFilter(!!s.nsfw));
-  const isAnima = /anima/i.test(StudioStore.get().checkpointName || document.getElementById('checkpointSelect')?.value || '');
+  const isAnima = animaCheckpoints.has(StudioStore.get().checkpointName || document.getElementById('checkpointSelect')?.value);
   const byGrp = { general: [], lighting: [], anima: [], special: [] };
   all.forEach(s => {
     const g = (s.group && byGrp[s.group]) ? s.group : 'general';
@@ -5767,10 +5869,10 @@ function renderMegaItems() {
           </div>
 
           <div>
-            <div style="font-size:11.5px;color:#b8c6e0;font-weight:600;margin-bottom:5px;">站位与前后关系（同步控制提示词空间锚点与 ComfyUI Hook 分区遮罩）</div>
+            <div style="font-size:11.5px;color:#b8c6e0;font-weight:600;margin-bottom:5px;">站位与前后关系（同步控制提示词和柔边分区）</div>
             <div class="wb2-seg" style="grid-template-columns:repeat(4,1fr);">
-              <button class="wb2-seg-btn ${(!st.secondCharSide || st.secondCharSide === 'right') ? 'active' : ''}" onclick="setSecondCharSide('right')">主左 / 副右</button>
-              <button class="wb2-seg-btn ${st.secondCharSide === 'left' ? 'active' : ''}" onclick="setSecondCharSide('left')">副左 / 主右</button>
+              <button class="wb2-seg-btn ${(!st.secondCharSide || st.secondCharSide === 'right') ? 'active' : ''}" onclick="setSecondCharSide('right')">${st.regionalAxis === 'tb' && st.dualRegionalSplit !== false ? '主上 / 副下' : '主左 / 副右'}</button>
+              <button class="wb2-seg-btn ${st.secondCharSide === 'left' ? 'active' : ''}" onclick="setSecondCharSide('left')">${st.regionalAxis === 'tb' && st.dualRegionalSplit !== false ? '副上 / 主下' : '副左 / 主右'}</button>
               <button class="wb2-seg-btn ${st.secondCharSide === 'front' ? 'active' : ''}" onclick="setSecondCharSide('front')">主前 / 副后</button>
               <button class="wb2-seg-btn ${st.secondCharSide === 'back' ? 'active' : ''}" onclick="setSecondCharSide('back')">副前 / 主后</button>
             </div>
@@ -6774,11 +6876,11 @@ async function applyAtlasPose(pid, zhName, enDesc, angle, thumbFile, defaultPers
 }
 
 /* ── Core Prompt / Rewrite / Refine / Render / Diagnose Functions ── */
-function pushVersion(txt) {
+function pushVersion(txt, patch = {}) {
   versionStack.push(txt);
   if (versionStack.length > 15) versionStack = versionStack.slice(-15);
   document.getElementById('output').value = txt;
-  StudioStore.set({ currentPrompt: txt, versionStack });
+  StudioStore.set({ ...patch, currentPrompt: txt, versionStack });
   document.getElementById('verBadge').textContent = 'v' + versionStack.length;
   document.getElementById('undoBtn').disabled = versionStack.length <= 1;
   _syncAiPromptPreview();
@@ -6894,6 +6996,7 @@ function instantAssemble() {
   const pm = resolveEffectivePersonMode(rawPm, dg, st.charMode, validSecId);
   const countSet = new Set(['1girl', 'solo', '2girls', '3girls', '4girls', '1boy', '2boys', 'multiple girls', 'multiple boys', 'multiple people']);
   const spatialSet = new Set([
+    'girl at top', 'girl at bottom', 'boy at top', 'boy at bottom',
     'girl on left', 'girl on right', 'boy on left', 'boy on right',
     'girl in foreground', 'girl in background', 'boy in foreground', 'boy in background',
     'closer to viewer', 'standing behind', 'behind her', 'foreground and background depth',
@@ -6974,6 +7077,7 @@ function instantAssemble() {
       primRole = primIsMale ? 'boy' : 'girl';
       secRole = primIsMale ? 'girl' : 'boy';
     }
+    const verticalSplit = st.regionalAxis === 'tb' && st.dualRegionalSplit !== false;
     let firstAnchors = [], secondAnchors = [], firstUnit = primUnit, secondUnit = secUnit;
     if (secSide === 'front') {
       firstAnchors = useAnchors ? [`${primRole} in foreground`, 'closer to viewer'] : [];
@@ -6984,12 +7088,12 @@ function instantAssemble() {
       secondAnchors = useAnchors ? [`${primRole} in background`, 'standing behind'] : [];
       firstUnit = secUnit; secondUnit = primUnit;
     } else if (secOnLeft) {
-      firstAnchors = useAnchors ? [`${secRole} on left`] : [];
-      secondAnchors = useAnchors ? [`${primRole} on right`] : [];
+      firstAnchors = useAnchors ? [`${secRole} ${verticalSplit ? 'at top' : 'on left'}`] : [];
+      secondAnchors = useAnchors ? [`${primRole} ${verticalSplit ? 'at bottom' : 'on right'}`] : [];
       firstUnit = secUnit; secondUnit = primUnit;
     } else {
-      firstAnchors = useAnchors ? [`${primRole} on left`] : [];
-      secondAnchors = useAnchors ? [`${secRole} on right`] : [];
+      firstAnchors = useAnchors ? [`${primRole} ${verticalSplit ? 'at top' : 'on left'}`] : [];
+      secondAnchors = useAnchors ? [`${secRole} ${verticalSplit ? 'at bottom' : 'on right'}`] : [];
       firstUnit = primUnit; secondUnit = secUnit;
     }
 
@@ -7102,7 +7206,7 @@ async function runRewrite() {
     });
     const d = await res.json();
     if (d.error) throw new Error(d.error);
-    pushVersion(d.result);
+    pushVersion(StudioStore.orientDuoAnchors(d.result));
     document.getElementById('multiWarnBox').style.display = d.is_multi ? 'block' : 'none';
     statusEl.textContent = `${d.model_used} (${d.elapsed}s)`;
   } catch (e) {
@@ -7148,7 +7252,7 @@ async function runRefine() {
     const d = await res.json();
     if (d.error) throw new Error(d.error);
     feedbackHistory.push(fb);
-    pushVersion(d.result);
+    pushVersion(StudioStore.orientDuoAnchors(d.result));
     document.getElementById('multiWarnBox').style.display = d.is_multi ? 'block' : 'none';
     const diff = document.getElementById('diffBox');
     let html = '';
@@ -7417,7 +7521,7 @@ function _attachRenderPolling(pid, t0, quality, hasFd, metaBadge) {
       }
       if (sd.error) {
         _markPromptDisplayed(pid);
-        if (stEl) stEl.textContent = sd.error;
+        showRenderError(sd.error);
         return;
       }
       if (sd.images && sd.images.length) {
@@ -7553,6 +7657,20 @@ async function stopComfyRender() {
   }
 }
 
+function showRenderError(message, repair) {
+  const status = document.getElementById('renderStatus');
+  status.classList.add('has-error');
+  status.textContent = message;
+  if (repair?.id) {
+    const link = document.createElement('a');
+    link.id = 'repairBinding';
+    link.href = '/assets/characters.html?' + new URLSearchParams({repair:repair.id, field:repair.field});
+    link.textContent = '修改此角色的 LoRA 绑定 →';
+    status.appendChild(link);
+  }
+  status.scrollTop = 0;
+}
+
 async function runComfyRender(forceRandom) {
   let pos = document.getElementById('output').value.trim();
   if (!pos) {
@@ -7561,6 +7679,7 @@ async function runComfyRender(forceRandom) {
   }
   const stEl = document.getElementById('renderStatus');
   if (!pos) { showToast('请先生成或填写正向提示词'); return; }
+  stEl.classList.remove('has-error');
   const [w, h] = document.getElementById('renderSize').value.split('x').map(Number);
   const quality = document.getElementById('renderQuality').value;
   const seedVal = forceRandom ? 0 : (parseInt(document.getElementById('renderSeed').value.trim(), 10) || 0);
@@ -7637,6 +7756,7 @@ async function runComfyRender(forceRandom) {
         second_char_extra: StudioStore.getSecondCharExtraTags(),
         second_char_side: StudioStore.getSecondCharSide(),
         regional_split: store.dualRegionalSplit !== false,
+        regional_axis: store.regionalAxis || "lr", regional_pct: splitPctValue(store.regionalPct),
         use_pose_cn: document.getElementById('usePoseCn').checked,
         pose_cn_type: document.getElementById('poseCnType').value,
         pose_skeleton_file: skelFile,
@@ -7648,7 +7768,7 @@ async function runComfyRender(forceRandom) {
       })
     });
     const d = await res.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw Object.assign(new Error(d.error), {repair:d.repair});
     const hasFd = !!(d.loras && d.loras.face_detailer);
     document.getElementById('renderSeed').value = d.seed;
     StudioStore.set({ renderSeed: String(d.seed) });
@@ -7664,7 +7784,7 @@ async function runComfyRender(forceRandom) {
   } catch (e) {
     _activePromptId = null;
     _setRenderBusyUI(false);
-    stEl.textContent = '推送失败：' + e.message;
+    showRenderError('推送失败：' + e.message, e.repair);
   }
 }
 
@@ -7839,7 +7959,7 @@ async function openOutputFolder() {
         pushVersion(m.positive);
         if (m.negative) { document.getElementById('negPrompt').value = m.negative; StudioStore.set({ negPrompt: m.negative }); }
         if (m.seed) { document.getElementById('renderSeed').value = m.seed; StudioStore.set({ renderSeed: String(m.seed) }); }
-        const synced = await _syncTopLoadoutFromPrompt(m.positive);
+        const synced = await _syncTopLoadoutFromPrompt(m.positive, m.lora_names);
         showToast(synced.length
           ? `已读回 PNG 并同步顶栏预设：${synced.join(' · ')}`
           : '已读回 PNG 提示词与种子');

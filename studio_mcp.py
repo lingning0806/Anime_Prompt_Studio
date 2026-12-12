@@ -16,14 +16,33 @@ Optional environment variable:
 import base64
 import json
 import os
+from pathlib import Path
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
-STUDIO_API_URL = os.environ.get("STUDIO_API_URL", "http://127.0.0.1:8199").rstrip("/")
+def _studio_api_url():
+    override = os.environ.get("STUDIO_API_URL")
+    if override:
+        return override.rstrip("/")
+    port = 8199
+    site = os.path.dirname(os.path.abspath(__file__))
+    if sys.platform == "darwin" and os.path.isfile(os.path.join(site, "studio_mac.py")):
+        if site not in sys.path:
+            sys.path.insert(0, site)
+        import studio_mac
+        profile = studio_mac.profile(site)
+        if profile and hasattr(studio_mac, "settings"):
+            port = int(studio_mac.settings(Path(site)).get("port", port))
+        elif profile == "local":
+            port = studio_mac.LOCAL_PORT  # compatibility with pre-registration installs
+    return f"http://127.0.0.1:{port}"
+
+
+STUDIO_API_URL = _studio_api_url()
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.1.1"}
+SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.4.0"}
 
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -119,7 +138,9 @@ TOOLS = [
                 "tags": {"type": "string", "description": "Danbooru appearance header tags (without outfit tags)"},
                 "gender": {"type": "string", "enum": ["female", "male"], "description": "Character gender"},
                 "cat_id": {"type": "string", "description": "Category ID (default: 07_自定义收藏角色)"},
-                "lora_name": {"type": "string", "description": "Optional LoRA filename from studio_list_loras"},
+                "lora_name": {"type": "string", "description": "Optional SDXL LoRA path from studio_list_loras"},
+                "trigger_token": {"type": "string", "description": "Optional Anima character trigger. Empty clears it."},
+                "anima_lora_name": {"type": "string", "description": "Optional Anima LoRA path from studio_list_loras"},
                 "extra_neg": {"type": "string", "description": "Optional extra negative prompt tokens"},
                 "image_path": {"type": "string", "description": "Optional local preview image path"},
             },
@@ -200,7 +221,9 @@ TOOLS = [
                 "name": {"type": "string"},
                 "tags": {"type": "string"},
                 "cat_id": {"type": "string"},
-                "lora_name": {"type": "string"},
+                "lora_name": {"type": "string", "description": "SDXL character LoRA path. Empty clears this binding."},
+                "trigger_token": {"type": "string", "description": "Optional Anima character trigger. Empty clears it."},
+                "anima_lora_name": {"type": "string", "description": "Anima character LoRA path. Empty clears this binding."},
                 "extra_neg": {"type": "string"},
                 "gender": {"type": "string"},
                 "use_case": {"type": "string"},
@@ -252,12 +275,20 @@ TOOLS = [
     },
     {
         "name": "studio_generate_image",
-        "description": "Render an image through the local ComfyUI workbench backend and return the saved output filename/URL.",
+        "description": "Queue a local ComfyUI render. Returns a prompt_id, seed, model warnings and metadata, or an error before submission.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "positive": {"type": "string", "description": "Positive Danbooru prompt"},
                 "negative": {"type": "string", "description": "Optional negative prompt (blank uses default)"},
+                "checkpoint_name": {"type": "string"},
+                "style_id": {"type": "string"},
+                "person_mode": {"type": "string", "enum": ["solo", "duo", "duo_ff", "duo_fm", "duo_mm", "multi"]},
+                "regional_axis": {"type": "string", "enum": ["lr", "tb"]},
+                "regional_pct": {"type": "integer", "minimum": 10, "maximum": 90, "description": "Left or top share (%)"},
+                "regional_split": {"type": "boolean"},
+                "second_char_side": {"type": "string", "enum": ["left", "right", "front", "back"]},
+                "second_char_mode": {"type": "string", "description": "Secondary character ID for multi-person mode"},
                 "mode": {"type": "string", "description": "Character mode ID for LoRA binding (default 'general')"},
                 "width": {"type": "integer", "description": "Image width (default 832)"},
                 "height": {"type": "integer", "description": "Image height (default 1216)"},
@@ -330,10 +361,10 @@ def _handle_tool_call(name, args):
             data = _api_request("GET", "/api/char_presets")
             out = []
             for c in (data.get("core_characters") or []):
-                out.append({"cat": "CORE", "id": c.get("id"), "name": c.get("label") or c.get("id"), "tags": c.get("header", ""), "lora_name": c.get("lora_name", "")})
+                out.append({"cat": "CORE", "id": c.get("id"), "name": c.get("label") or c.get("id"), "tags": c.get("header", ""), "lora_name": c.get("lora_name", ""), "anima_lora_name": c.get("anima_lora_name", ""), "trigger_token": c.get("trigger_token", "")})
             for cat in ((data.get("lib") or {}).get("categories") or []):
                 for it in (cat.get("items") or []):
-                    out.append({"cat": cat.get("id"), "id": it.get("id"), "name": it.get("name"), "tags": it.get("tags", ""), "lora_name": it.get("lora_name", ""), "source": it.get("source", "")})
+                    out.append({"cat": cat.get("id"), "id": it.get("id"), "name": it.get("name"), "tags": it.get("tags", ""), "lora_name": it.get("lora_name", ""), "anima_lora_name": it.get("anima_lora_name", ""), "trigger_token": it.get("trigger_token", ""), "source": it.get("source", "")})
             if q:
                 out = [x for x in out if q in (f"{x['id']} {x['name']} {x['tags']}").lower()]
             return {"kind": kind, "total": len(out), "items": out[:limit]}
@@ -356,6 +387,8 @@ def _handle_tool_call(name, args):
             "tags": args["tags"],
             "gender": args.get("gender") or "",
             "lora_name": args.get("lora_name") or "",
+            "anima_lora_name": args.get("anima_lora_name") or "",
+            "trigger_token": args.get("trigger_token") or "",
             "extra_neg": args.get("extra_neg") or "",
             "preview_b64": _read_image_b64(args.get("image_path")),
         })
@@ -435,10 +468,18 @@ def _handle_tool_call(name, args):
         return _api_request("POST", "/api/comfy/generate", {
             "positive": args["positive"],
             "negative": args.get("negative") or "",
-            "mode": args.get("mode") or "general",
+            "char_mode": args.get("mode") or "general",
+            "checkpoint_name": args.get("checkpoint_name") or "",
+            "style_id": args.get("style_id") or "twitter_cel_crisp",
+            "regional_axis": args.get("regional_axis", "lr"),
+            "regional_pct": args.get("regional_pct", 50),
+            "second_char_side": args.get("second_char_side", ""),
+            "regional_split": args.get("regional_split", True),
+            "person_mode": args.get("person_mode") or "solo",
+            "second_char_mode": args.get("second_char_mode") or "",
             "width": int(args.get("width") or 832),
             "height": int(args.get("height") or 1216),
-            "quality": args.get("quality") or "draft",
+            "quality_mode": args.get("quality") or "draft",
             "seed": args.get("seed") or "",
         }, timeout=300)
     if name == "studio_bind_preview":
@@ -537,7 +578,7 @@ def main():
                     data = _handle_tool_call(tname, targs)
                     result = {
                         "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False, indent=2)}],
-                        "isError": False,
+                        "isError": bool(tname == "studio_generate_image" and data.get("error")),
                     }
                 except Exception as te:
                     result = {

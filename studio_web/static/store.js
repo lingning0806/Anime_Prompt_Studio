@@ -3678,6 +3678,7 @@ function defaultState() {
     secondWardrobe: {},       // { id: { catId, name, tags } } independent outfit/mods for 2nd character
     secondCharNote: "",       // optional extra appearance/expression/action tags for 2nd character
     secondCharSide: "",       // "" | "right" (主左/副右) | "left" (副左/主右) | "front" (主前/副后) | "back" (副前/主后)
+    regionalAxis: "lr", regionalPct: 50,
     dualRegionalSplit: true,  // ComfyUI soft-feathered L/R regional conditioning for duo_ff / duo_fm / duo_mm
     selectedWardrobe: {},   // { id: { catId, name, tags } }
     customModifierCombos: [], // [{ id, name, desc, items: [{ id, catId, name, tags }] }]
@@ -3764,6 +3765,7 @@ const StudioStore = {
           const bt = document.querySelector(".brand-title");
           if (bt) bt.textContent = STUDIO_TITLE;
         }
+        this.macProfile = cfg.mac_profile || "";
         if (cfg.comfy_url) STUDIO_COMFY_URL = String(cfg.comfy_url).replace(/\/+$/, "");
         if (cfg.default_char_mode) DEFAULT_CHAR_MODE = cfg.default_char_mode;
         if (Array.isArray(cfg.preset_characters)) {
@@ -3836,6 +3838,16 @@ const StudioStore = {
     const st = this.get();
     if ((st.personMode || "solo") === "solo") return "";
     return (st.secondCharNote && String(st.secondCharNote).trim()) ? String(st.secondCharNote).trim() : "";
+  },
+  orientDuoAnchors(text, st = this.get()) {
+    if (st.personMode !== 'duo' || !text) return text;
+    // Only rotate complete spatial tags. Keep prose, clothing and custom tags intact.
+    const vertical = st.dualRegionalSplit !== false && st.regionalAxis === 'tb';
+    const positions = vertical
+      ? {'on left':'at top', 'on right':'at bottom'}
+      : {'at top':'on left', 'at bottom':'on right'};
+    return text.replace(/(^|,)(\s*(?:girl|boy) )(on left|on right|at top|at bottom)(?=\s*(?:,|$))/g,
+      (tag, comma, role, pos) => comma + role + (positions[pos] || pos));
   },
   getSecondCharSide() {
     const st = this.get();
@@ -3943,6 +3955,7 @@ const StudioStore = {
         }),
       });
       const d = await res.json();
+      if (d?.result) d.result = this.orientDuoAnchors(d.result);
       if (d && d.result && d.result !== cur) {
         const stack = Array.isArray(st.versionStack) ? [...st.versionStack] : [cur];
         if (!stack.length || stack[stack.length - 1] !== d.result) stack.push(d.result);
@@ -6268,6 +6281,8 @@ function setGlobalContentFilter(mode) {
   showToast("内容筛选：" + labels[valid]);
 }
 
+const _RELEASE_VERSION = "2.4.0";
+const _UPDATE_CACHE_KEY = "studio_update_cache_" + _RELEASE_VERSION;
 let _studioUpdateInfo = null;
 let _studioAnnouncements = [];
 const _DISMISSED_NOTICE_KEY = "studio_dismissed_notices_v1";
@@ -6321,15 +6336,18 @@ function _renderSafeMarkdown(rawText, lang) {
   let text = String(rawText || "").replace(/\r\n/g, "\n").trim();
   if (!text) return "";
 
-  // Bilingual Release Notes slicing: match "## 简体中文" or "## English"
-  const zhIdx = text.search(/^##\s*简体中文\b/m);
-  const enIdx = text.search(/^##\s*English\b/m);
-  if (zhIdx >= 0 && enIdx > zhIdx) {
-    if (lang === "zh") {
-      text = text.slice(zhIdx, enIdx).replace(/^##\s*简体中文\s*\n?/, "").trim();
-    } else {
-      text = text.slice(enIdx).replace(/^##\s*English\s*\n?/, "").trim();
-    }
+  // CJK headings cannot be matched with an ASCII word boundary.
+  const headings = [...text.matchAll(/^##[ \t]+(简体中文|English|日本語)[ \t]*$/gm)];
+  if (headings.length >= 2) {
+    const label = {zh: "简体中文", en: "English", ja: "日本語"}[lang];
+    const current = headings.find(h => h[1] === label) || headings.find(h => h[1] === "English") || headings[0];
+    const next = headings[headings.indexOf(current) + 1];
+    const table = text.search(/^### Release Packages & SHA-256 Checksums[ \t]*$/m);
+    const stop = next ? next.index : text.length;
+    const start = current.index + current[0].length;
+    text = table > start
+      ? text.slice(start, Math.min(stop, table)).trim() + "\n\n" + text.slice(table)
+      : text.slice(start, stop).trim();
   }
 
   const inlineFmt = (escaped) => {
@@ -6437,7 +6455,7 @@ function _renderUpdatePill(info, announcements) {
   if (!slot) return;
 
   const lang = _getStudioUiLang();
-  const ver = curInfo.current_version || "2.1.1";
+  const ver = curInfo.current_version || _RELEASE_VERSION;
   const featured = _pickFeaturedAnnouncement(_studioAnnouncements);
 
   let noticeHtml = "";
@@ -6506,9 +6524,9 @@ function _openUpdateModal(info, announcements, opts) {
   modal.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(10,12,18,.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;";
 
   const hasUpd = Boolean(curInfo.enabled && curInfo.has_update);
-  const curVer = curInfo.current_version || "2.1.1";
+  const curVer = curInfo.current_version || _RELEASE_VERSION;
   const latVer = curInfo.latest_version || curVer;
-  const isUpToDate = !hasUpd && !curInfo.error;
+  const isUpToDate = curInfo.enabled && !hasUpd && !curInfo.error;
   const latestBadge = isUpToDate
     ? `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.4);color:#6ee7b7;vertical-align:middle;">✅ 已是最新</span>`
     : "";
@@ -6517,6 +6535,7 @@ function _openUpdateModal(info, announcements, opts) {
     : `📋 版本说明与公告 · v${_escapeSafeHtml(curVer)} ${latestBadge}`;
   const subText = hasUpd
     ? `当前版本：v${_escapeSafeHtml(curVer)} → 最新版本：v${_escapeSafeHtml(latVer)}（增量更新自动保留 studio_config.json 与自建角色）`
+    : !curInfo.enabled ? `当前运行版本 v${_escapeSafeHtml(curVer)} · 未启用在线更新，显示本地公告`
     : (curInfo.error
       ? `当前运行版本：v${_escapeSafeHtml(curVer)}（离线或暂未连上 GitHub：${_escapeSafeHtml(curInfo.error)}）`
       : `当前已是最新版本 v${_escapeSafeHtml(curVer)} · 仓库：${_escapeSafeHtml(curInfo.repo || "lingning0806/Anime_Prompt_Studio")}`);
@@ -6586,6 +6605,9 @@ function _openUpdateModal(info, announcements, opts) {
       statusEl.style.color = "#7dd3fc";
       statusEl.textContent = `🔔 发现新版本 v${latVer}，可点击下方按钮进行更新（检查于 ${nowStr}）`;
       if (typeof showToast === "function") showToast(`发现新版本 v${latVer}`);
+    } else if (!curInfo.enabled) {
+      statusEl.style.display = "block";
+      statusEl.textContent = "已刷新本地公告。在线检查需要在设置文件中配置 update_repo。";
     } else if (curInfo.error) {
       statusEl.style.display = "block";
       statusEl.style.color = "#fbbf24";
@@ -6617,14 +6639,14 @@ function _openUpdateModal(info, announcements, opts) {
       refBtn.disabled = true;
       refBtn.textContent = "⏳ 检查中...";
       try {
-        sessionStorage.removeItem("studio_update_cache_v2");
+        sessionStorage.removeItem(_UPDATE_CACHE_KEY);
         const [uRes, aRes] = await Promise.all([
           fetch("/api/update/check?refresh=1", { cache: "no-store" }).then(r => r.json()).catch(() => curInfo),
           fetch("/api/announcements?refresh=1", { cache: "no-store" }).then(r => r.json()).catch(() => ({ announcements: notices })),
         ]);
         const nextNotices = Array.isArray(aRes && aRes.announcements) ? aRes.announcements : notices;
         try {
-          sessionStorage.setItem("studio_update_cache_v2", JSON.stringify({ info: uRes, announcements: nextNotices }));
+          sessionStorage.setItem(_UPDATE_CACHE_KEY, JSON.stringify({ info: uRes, announcements: nextNotices }));
         } catch (e) {}
         _renderUpdatePill(uRes, nextNotices);
         _openUpdateModal(uRes, nextNotices, { manualChecked: true });
@@ -6652,9 +6674,9 @@ function _openUpdateModal(info, announcements, opts) {
         const d = await res.json();
         if (!res.ok || d.error) throw new Error(d.error || "更新失败");
         msg.style.color = "#4ade80";
-        msg.textContent = `✅ 更新成功！更新 ${d.updated_files.length} 个文件，合并 ${d.merged_presets.length} 个预设库。请重启 8199 生效（已备份至 _backup）。`;
+        msg.textContent = `✅ 更新成功！更新 ${d.updated_files.length} 个文件，合并 ${d.merged_presets.length} 个预设库。请重启当前工作台生效（已备份至 _backup）。`;
         applyBtn.textContent = "✅ 已完成（请重启）";
-        sessionStorage.removeItem("studio_update_cache_v2");
+        sessionStorage.removeItem(_UPDATE_CACHE_KEY);
       } catch (err) {
         msg.style.color = "#f87171";
         msg.textContent = "❌ " + err.message + "（可点击左侧 GitHub 页面手动下载）";
@@ -6668,7 +6690,7 @@ function _openUpdateModal(info, announcements, opts) {
 function _checkStudioUpdate(forceRefresh) {
   if (!forceRefresh) {
     try {
-      const cached = sessionStorage.getItem("studio_update_cache_v2");
+      const cached = sessionStorage.getItem(_UPDATE_CACHE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
         _renderUpdatePill(parsed.info || parsed, parsed.announcements || []);
@@ -6681,10 +6703,10 @@ function _checkStudioUpdate(forceRefresh) {
     fetch("/api/update/check" + qs, { cache: "no-store" }).then(r => r.json()).catch(() => null),
     fetch("/api/announcements" + qs, { cache: "no-store" }).then(r => r.json()).catch(() => null),
   ]).then(([upd, ann]) => {
-    const info = upd || { enabled: false, current_version: "2.1.1", has_update: false };
+    const info = upd || { enabled: false, current_version: _RELEASE_VERSION, has_update: false };
     const notices = (ann && Array.isArray(ann.announcements)) ? ann.announcements : [];
     try {
-      sessionStorage.setItem("studio_update_cache_v2", JSON.stringify({ info, announcements: notices }));
+      sessionStorage.setItem(_UPDATE_CACHE_KEY, JSON.stringify({ info, announcements: notices }));
     } catch (e) {}
     _renderUpdatePill(info, notices);
   }).catch(() => {});
@@ -7146,7 +7168,7 @@ function _ensureMobileRemoteModal() {
       </div>
       <div class="agy-qr-wip-box" id="agyMobileWipNotice">
         <div class="wip-h">🚧 当前状态：测试中，暂时不可用</div>
-        <div>手机端局域网扫码连接功能仍在跨设备适配与排查中（部分路由器隔离、iOS Safari 与代理 TUN 环境可能无法连通）。v2.3.0 暂不开放正式使用，请等待后续版本恢复。</div>
+        <div>手机端局域网扫码连接功能仍在跨设备适配与排查中（部分路由器隔离、iOS Safari 与代理 TUN 环境可能无法连通）。当前暂不开放正式使用，请等待后续版本恢复。</div>
       </div>
       <div class="agy-qr-actions">
         <button type="button" class="btn btn-primary btn-sm" onclick="closeMobileRemoteModal()">知道了</button>

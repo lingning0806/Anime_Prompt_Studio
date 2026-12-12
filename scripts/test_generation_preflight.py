@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 def isolated_run():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", root / "studio_regions.py", Path(__file__)):
+        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", root / "studio_regions.py", root / "studio_workflow.py", Path(__file__)):
             if getattr(path.stat(), "st_flags", 0) & 0x40000000:
                 raise RuntimeError(f"Offline file: {path}")
             (Path(tmp) / path.name).write_bytes(path.read_bytes())
@@ -167,6 +167,41 @@ class Generation(unittest.TestCase):
         self.options("VAELoader", [])
         self.blocked(self.web(checkpoint_name="anima"), "KSampler", "VAELoader", app.ANIMA_VAE_NAME)
         self.blocked(self.web(checkpoint_name="wrong"), "CheckpointLoaderSimple", "wrong")
+
+    def test_readonly_workflow_inspection(self):
+        call = lambda graph: app._creator_action("inspect", {"graph":graph})
+        self.info["DualCLIPLoader"]={"input":{"required":{"clip_name1":[["a"]],"clip_name2":["COMBO",{"options":["b"]}]}}}
+        doc = {"prompt":{
+            "1":{"class_type":"DualCLIPLoader","inputs":{"clip_name1":"a","clip_name2":"b"}},
+            "2":{"class_type":"LoraLoader","inputs":{"lora_name":"副.pt"}},
+            "3":{"class_type":"LoraLoader","inputs":{"lora_name":"旧/杉.pt"}},
+            "4":{"class_type":"UnknownXYZ","inputs":{}},
+            "5":{"class_type":"CheckpointLoaderSimple","inputs":{"ckpt_name":"missing"}}
+        }}
+        d=call(doc)
+        self.assertTrue(d["online"])
+        self.assertIn("UnknownXYZ",[r["type"] for r in d["nodes"] if r["status"]=="missing"])
+        self.assertEqual([r["status"] for r in d["dependencies"]], ["ok","ok","ambiguous","rename","missing"])
+        self.assertEqual(len(self.gets),1)
+        app._COMFY_CAPS_CACHE.clear()
+        self.info=None
+        d=call(doc)
+        self.assertFalse(d["online"])
+        self.assertEqual({r["status"] for r in d["dependencies"]}, {"unknown"})
+        self.assertFalse(self.posts)
+        app.unload_ollama_vram.assert_not_called()
+
+    def test_readonly_canvas_subgraphs(self):
+        graph={"nodes":[{"id":1,"type":"outer"},{"id":2,"type":"Note"}],
+               "links":[[1,1,0,2,0,"MODEL"],{"id":2,"origin_id":1,"origin_slot":1,"target_id":2,"target_slot":1},
+                        [3,1,0.4,2,0]],"definitions":{"subgraphs":[{"id":"outer","nodes":[
+                   {"id":1,"type":"outer"},{"id":2,"type":"UNETLoader","widgets_values":["anima","default"]},
+                   {"id":3,"type":"VAELoader","inputs":[{"name":"vae_name","link":3}],"widgets_values":["ignore"]}]}]}}
+        result=app._creator_action("inspect",dict(graph=graph))
+        self.assertEqual([d["status"] for d in result["dependencies"]],["ok","unknown"])
+        self.assertTrue(any("循环" in n for n in result["notes"]))
+        self.assertEqual(sum("整数" in n for n in result["notes"]),1)
+        self.assertFalse(self.posts)
 
     def test_role_boxes_and_isolation(self):
         for name in ("SetLatentNoiseMask","ImageCompositeMasked"):

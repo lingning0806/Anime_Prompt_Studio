@@ -116,6 +116,7 @@ if BASE_DIR not in sys.path:
 
 import studio_creator as creator
 import studio_regions as regions
+import studio_workflow
 
 # Optional Mac companion. Other installations keep their usual startup and routes.
 _MAC_PROFILE = ""
@@ -2388,6 +2389,7 @@ def _refresh_comfy_caps(force=False):
             if isinstance(info, dict) and info and all(isinstance(v, dict) and "input" in v for v in info.values()):
                 models = {cls: _model_choices(info, cls) for cls in _MODEL_INPUTS}
                 fresh.update(nodes=dict.fromkeys(info, True), models=models,
+                             workflow_choices=studio_workflow.catalogue(info),
                              loras=models["LoraLoader"], checkpoints=models["CheckpointLoaderSimple"],
                              unets=models["UNETLoader"])
         except urllib.error.HTTPError as exc:
@@ -10996,6 +10998,8 @@ def _creator_image(item):
 
 def _creator_action(action, data):
     root = _creator_root()
+    if action == "inspect":
+        return studio_workflow.inspect(data.get("graph"), _refresh_comfy_caps(force=data.get("refresh") is True))
     if action == "list":
         return {"items": creator.items(root)}
     if action == "add":

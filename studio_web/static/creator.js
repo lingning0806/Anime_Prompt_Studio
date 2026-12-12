@@ -202,3 +202,57 @@ async function init(){
   if(active)options('model',[['','选择底模'],...(health.checkpoints||[]).map(m=>[m,m])],$('model').value);
 }
 action(init)();
+
+let inspected=null;
+const labels={ok:'可用',missing:'缺失',unknown:'待核对',ambiguous:'同名冲突',rename:'路径不符'};
+async function inspectFile(file) {
+  if(!file)return;
+  inspected=null; $('rescan').disabled=true; $('report').replaceChildren();
+  $('checkSummary').textContent='';
+  if(file.size>1.9*1024*1024)throw Error('文件超过 1.9 MiB');
+  try { inspected=JSON.parse((await file.text()).replace(/^\uFEFF/,'')); }
+  catch {throw Error('无法读取 JSON，请检查文件格式');}
+  await inspectGraph(false);
+}
+async function inspectGraph(refresh) {
+  const handle=inspected;
+  $('rescan').disabled=true;
+  $('checkSummary').textContent='核对中…';
+  const report=$('report');
+  report.replaceChildren();
+  try {
+    const d=await call('inspect',{graph:handle,refresh});
+    if(handle!==inspected)return;
+    const missing=[...d.nodes,...d.dependencies].filter(x=>x.status==='missing').length;
+    $('checkSummary').textContent=d.format+' · '+d.nodes.length+' 种节点 · '+d.dependencies.length+' 项模型依赖 · '+
+      (d.online?'已确认缺失 '+missing+' 项':'未取得在线清单，未知项不计为缺失');
+    for(const [name,rows] of [['模型与加载器',d.dependencies],['节点类型',d.nodes],['需要人工核对',d.notes]]){
+      if(!rows.length)continue;
+      const panel=node('section','','panel');
+      panel.append(node('h2',name));
+      for(const r of rows) {
+        if(typeof r==='string'){panel.append(node('p',r,'warn'));continue;}
+        const line=node('div','','dep '+r.status);
+        line.append(node('span',labels[r.status]));
+        line.append(node('b',r.type?r.type+' × '+r.count:r.value||'动态输入或缺少参数'));
+        let advice='';
+        if(r.type && r.status==='missing')advice='检查节点包及 ComfyUI 版本，重启后刷新';
+        if(!r.type)advice=[r.at,r.node+'.'+r.field,r.folder,
+          r.alternatives.length?'请手动选择 '+r.alternatives.join(' 或 '):'',
+          r.status==='missing'?'请检查模型目录并刷新清单':''].filter(Boolean).join(' · ');
+        line.append(node('small',advice)); panel.append(line);
+      }
+      report.append(panel);
+    }
+  } catch(e) { $('checkSummary').textContent=e.message; }
+  finally { $('rescan').disabled=false; }
+}
+$('workflow').onchange=action(async e=>{
+  const file=e.target.files[0]; e.target.value=''; await inspectFile(file);
+});
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('hot')};
+$('drop').ondragleave=()=>$('drop').classList.remove('hot');
+$('drop').ondrop=action(e=>{
+  e.preventDefault();$('drop').classList.remove('hot');return inspectFile(e.dataTransfer.files[0]);
+});
+$('rescan').onclick=action(()=>inspectGraph(true));

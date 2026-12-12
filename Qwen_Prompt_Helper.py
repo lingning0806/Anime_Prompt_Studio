@@ -11462,6 +11462,9 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
             entry = creator.capture(dict({"char_mode": body.get("mode") or DEFAULT_CHAR_MODE}, **body), prompt_dict, used_seed)
             creator.remember(_creator_root(), key, entry)
             extra["studio_recipe_id"] = key
+            for node in prompt_dict.values():
+                if node["class_type"] == "SaveImage":
+                    node["inputs"]["filename_prefix"] += "_" + key[:10]
         except (OSError, ValueError, creator.sqlite3.Error):
             warnings.append("本地配方记录未写入，仍可生成")
     resp = comfy_submit_prompt(prompt_dict, client_id=client_id, extra_pnginfo=extra)

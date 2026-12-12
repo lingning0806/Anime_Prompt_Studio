@@ -29,6 +29,9 @@ def dependencies(graph):
 
 def fingerprint(graph):
     # Reject silent changes in any input (including edited triggers, negative text and sampler).
+    # Output naming is unique per request, but never part of a sampling parameter.
+    graph = {k: dict(node, inputs={n:v for n,v in node["inputs"].items() if n != "filename_prefix"})
+             if node.get("class_type") == "SaveImage" else node for k,node in graph.items()}
     raw = json.dumps(graph, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(raw.encode()).hexdigest()
 
@@ -165,7 +168,7 @@ def public_template(data):
             raise ValueError("无效的参数 " + field)
         out[field] = val
     for key, options in {"regional_axis": ("lr", "tb"), "second_char_side": ("right", "left", "front", "back"),
-                         "person_mode": ("solo", "duo", "duo_ff", "duo_mm", "duo_fm", "multi"), "quality_mode": ("draft", "2k")}.items():
+                         "person_mode": ("solo", "duo", "duo_ff", "duo_mm", "duo_fm", "multi"), "quality_mode": ("draft", "2k", "turbo", "fast")}.items():
         out[key] = data[key] if data.get(key) in options else options[0]
     out["regional_split"] = data.get("regional_split", True) is True
     return {"format": "xingying.recipe/1", "settings": out}

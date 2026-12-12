@@ -190,7 +190,8 @@ class Generation(unittest.TestCase):
             self.assertTrue(row["cover"] and row["fingerprint"] and row["models"])
             payload = dict(row["request"], expected_graph=row["fingerprint"])
             self.assertEqual(self.web(**payload)["seed"], 2026)
-            self.assertEqual(self.posts[0], self.posts[1])
+            self.assertNotEqual(self.posts[0]["26"], self.posts[1]["26"])
+            self.assertEqual(lib.fingerprint(self.posts[0]), lib.fingerprint(self.posts[1]))
             payload["positive"] = "changed"
             self.assertIn("暂停复现", self.web(**payload)["error"])
             self.assertEqual(len(self.posts), 2)

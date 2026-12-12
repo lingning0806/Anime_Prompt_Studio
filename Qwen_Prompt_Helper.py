@@ -114,6 +114,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import studio_creator as creator
+
 # Optional Mac companion. Other installations keep their usual startup and routes.
 _MAC_PROFILE = ""
 if sys.platform == "darwin" and os.path.isfile(os.path.join(BASE_DIR, "studio_mac.py")):
@@ -9812,6 +9814,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"url": url})
             return
         length = int(self.headers.get("Content-Length", "0"))
+        if self.path.startswith("/api/creator/"):
+            try:
+                if not 0 < length <= 2 * 1024 * 1024:
+                    raise ValueError("请求为空或超过 2 MiB")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ValueError("需要 JSON 对象")
+                result = _creator_action(self.path[len("/api/creator/"):], data)
+                self._send_json(200, result)
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError) as exc:
+                self._send_json(400, {"error": str(exc)[:300]})
+            except (OSError, creator.sqlite3.Error) as exc:
+                self._send_json(500, {"error": "无法读取图片或本机创作库，请检查目录与权限"})
+            return
         if self.path.startswith("/api/packs/import"):
             try:
                 if not studio_packs:
@@ -10952,6 +10968,38 @@ def _resolve_gallery_managed_png(item: dict, out_dir: str):
     return target, fname, sub, ""
 
 
+def _creator_root():
+    return os.path.join(os.path.dirname(STUDIO_STATE_PATH), "creator")
+
+
+def _creator_image(item):
+    root = _get_effective_output_dir()
+    path, _, _, error = _resolve_gallery_managed_png(item, root)
+    if error:
+        raise ValueError(error)
+    real = os.path.realpath(path)
+    base = os.path.realpath(root)
+    if os.path.commonpath([base, real]) != base or getattr(os.stat(real), "st_flags", 0) & 0x40000000:
+        raise ValueError("图片需位于当前本机输出目录")
+    return real
+
+
+def _creator_action(action, data):
+    root = _creator_root()
+    if action == "list":
+        return {"items": creator.items(root)}
+    if action == "add":
+        entry = creator.from_image(root, _creator_image(data), extract_comfy_png_meta)
+        return creator.change(root, "add", data, entry)
+    if action in ("order", "edit", "delete"):
+        return creator.change(root, action, data)
+    if action == "export":
+        return creator.public_template(creator.get(root, data.get("id"))["request"])
+    if action == "import":
+        return creator.change(root, "add", {"title": "导入的构图模板", "group": "待绑定"}, creator.import_template(data))
+    raise ValueError("不支持的创作操作")
+
+
 def _gallery_upscale_model(snapshot):
     """Use the configured local upscaler only when its native factor is known."""
     if not Image or not _is_localhost_url(COMFY_URL) or not ANIMA_UPSCALE_NAME:
@@ -11404,7 +11452,19 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         denoise=denoise_val, snapshot=snapshot, warnings=warnings,
     )
     _preflight_prompt(prompt_dict, snapshot)
-    resp = comfy_submit_prompt(prompt_dict, client_id=client_id)
+    expected = body.get("expected_graph")
+    if expected and creator.fingerprint(prompt_dict) != expected:
+        raise ValueError("角色、模型或参数已有变化，已暂停复现。请核对配方并使用「另生成」。")
+    extra = {}
+    if body.get("capture_recipe"):
+        try:
+            key = uuid.uuid4().hex
+            entry = creator.capture(dict({"char_mode": body.get("mode") or DEFAULT_CHAR_MODE}, **body), prompt_dict, used_seed)
+            creator.remember(_creator_root(), key, entry)
+            extra["studio_recipe_id"] = key
+        except (OSError, ValueError, creator.sqlite3.Error):
+            warnings.append("本地配方记录未写入，仍可生成")
+    resp = comfy_submit_prompt(prompt_dict, client_id=client_id, extra_pnginfo=extra)
     pid = resp.get("prompt_id")
     is_anima = loras.get("arch") == "anima"
     cn_mode = loras.get("pose_cn")

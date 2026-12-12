@@ -26,7 +26,7 @@ TOP_PREFIX = "Anime_Prompt_Studio"
 # Only runtime files are eligible. Unknown launchers, user files and build outputs
 # are excluded by construction, including when --out points back inside the tree.
 COMMON = {
-    "LICENSE", "Qwen_Prompt_Helper.py", "studio_packs.py", "studio_mcp.py",
+    "LICENSE", "Qwen_Prompt_Helper.py", "studio_packs.py", "studio_mcp.py", "studio_creator.py",
     "requirements.txt", "docs/AI_DIY_GUIDE.md", "docs/AI_SETUP_GUIDE.md",
     "docs/NoobAI_Danbooru_提示词手册.md", "docs/generation_preflight.md",
     "packs/README.md", "packs/_example_pack/manifest.json",
@@ -43,6 +43,7 @@ MACOS = {
     "docs/Mac_本机Anima与原配置切换.md",
 }
 WEB = {
+    "creator.html", "static/creator.css", "static/creator.js", "static/recipe_capture.js",
     "index.html", "workbench.html", "composer.html", "gallery.html", "mobile.html",
     "manifest.webmanifest", "assets/characters.html", "assets/poses.html",
     "assets/styles.html", "assets/wardrobe.html", "static/store.js", "static/i18n.js",

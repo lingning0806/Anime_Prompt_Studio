@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>创作库 · 星映</title>
+<link rel="icon" href="/static/brand/xingying_logo_v2_favicon.svg">
+<link rel="stylesheet" href="/static/creator.css">
+<script defer src="/static/creator.js"></script>
+</head>
+<body>
+<header>
+ <a href="/workbench.html" class="logo"><img alt="" src="/static/brand/xingying_logo_v2_badge.svg">星映 <small>创作库</small></a>
+ <nav><a href="#recipe">成图配方</a></nav>
+ <a href="/gallery.html">画廊</a><a href="/workbench.html">回工作台 ↗</a>
+</header>
+<main>
+<section id="recipe">
+ <div class="bar"><h1>成图配方</h1><button id="bring">导入模板</button><input hidden id="file" type="file" accept=".json"></div>
+ <p class="hint">在工作台或画廊点击「存配方」。本机保留封面、提示词与实际模型参数，拖动卡片即可排序。</p>
+ <div class="tools"><input type="search" id="query" placeholder="搜索名称、角色或模型" aria-label="搜索配方">
+ <select id="filter" aria-label="分组"></select><button id="favorites" aria-pressed="false">☆ 收藏</button></div>
+ <div class="layout">
+ <div id="cards" class="cards"></div>
+ <aside id="editor" hidden>
+ <div class="row"><input id="title" placeholder="名称" aria-label="名称" maxlength="80"><button id="star" aria-label="收藏"></button></div>
+ <div class="row"><input id="group" aria-label="分组" list="groups" placeholder="添加或新建分组" maxlength="80"><datalist id="groups"></datalist><button id="save">保存</button></div>
+ <p id="params"></p><p class="warn" id="warning"></p>
+ <div class="row"><button id="replay" class="primary">按原配方复现</button><button id="fork">另生成</button></div>
+ <details id="override"><summary>调整参数或绑定模板</summary>
+ <label>底模<select id="model"></select></label>
+ <div class="row"><label>主角<select id="primary"></select></label><label>副角<select id="secondary"></select></label></div>
+ <label>正向提示词<textarea id="positive" rows="5"></textarea></label>
+ <label>负向提示词<textarea id="negative" rows="2"></textarea></label>
+ <label>种子 · 0 随机<input type="number" min="0" id="seed"></label>
+ <small>调整只影响「另生成」，保留原配方。可把新图存成另一份配方。</small>
+ </details>
+ <details><summary>实际模型与权重</summary><div id="deps"></div></details>
+ <div class="row"><button id="export">导出脱敏模板</button><button id="remove">删除</button></div>
+ <small>导出仅含画幅、种子、质量与分区参数。封面、人物、模型、路径和提示词留在本机。</small>
+ </aside>
+ </div>
+</section>
+<section id="job" hidden><strong id="status" role="status"></strong><a id="view" hidden target="_blank" rel="noopener">查看成图 ↗</a><button id="collect" hidden>存新配方</button></section>
+</main>
+<div role="alert" id="message" hidden></div>
+</body></html>

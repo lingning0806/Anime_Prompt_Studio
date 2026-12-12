@@ -36,6 +36,10 @@
       <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg></span>
       <span class="wb2-rail-lbl">工作室总览</span>
     </a>
+    <a class="wb2-rail-item" href="/creator.html" aria-label="创作库">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z"/></svg></span>
+      <span class="wb2-rail-lbl">创作库</span>
+    </a>
     <a class="wb2-rail-item active" href="/workbench.html" onclick="event.preventDefault();" aria-label="出图工作台">
       <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M3 15h6"/></svg></span>
       <span class="wb2-rail-lbl">出图工作台</span>
@@ -395,6 +399,7 @@
               <input type="file" id="localCanvasInput" accept="image/*" style="display:none;" />
               <button class="wb2-hud-pill" id="btnLoadCurrentMeta" onclick="loadCurrentCanvasMeta()" style="display:none;" title="将当前画布图片的提示词与种子读回工作台">读入提示词</button>
               <button class="wb2-hud-pill" id="btnBindPreview" onclick="openBindPreviewModal()" style="display:none;" title="将当前画布成图一键设为已选服装/配饰/角色/画风的悬浮预览图">设为预览图</button>
+              <button class="wb2-hud-pill" id="saveRecipe" onclick="saveStudioRecipe(lastLocalCanvasB64 ? null : lastRenderInfo, this)">存配方</button>
               <a class="wb2-hud-pill" id="downloadPngLink" style="display:none;" target="_blank">原图 PNG</a>
               <button class="wb2-hud-pill" onclick="openOutputFolder()" title="打开输出文件夹">目录</button>
             </div>
@@ -727,6 +732,7 @@
       </div>
       <button class="wb2-icon-btn" onclick="closeFullPresetsModal()" title="关闭 (Esc)">✕</button>
     </div>
+    <a class="btn btn-sm" style="margin:0 16px" href="/creator.html">打开创作库 · 成图配方与分镜 →</a>
     <div class="wb2-modal-body" id="fullPresetsBody"></div>
   </div>
 </div>
@@ -7742,7 +7748,7 @@ async function runComfyRender(forceRandom) {
     const res = await fetch('/api/comfy/generate', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
-        client_id: COMFY_CLIENT_ID,
+        client_id: COMFY_CLIENT_ID, capture_recipe: true,
         positive: pos,
         negative: document.getElementById('negPrompt').value.trim(),
         style_id: store.selectedStyleId,
@@ -8080,5 +8086,6 @@ async function openOutputFolder() {
 
 initFromStore();
 </script>
+<script src="/static/recipe_capture.js"></script>
 </body>
 </html>

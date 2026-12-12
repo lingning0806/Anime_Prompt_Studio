@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 def isolated_run():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", Path(__file__)):
+        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", Path(__file__)):
             if getattr(path.stat(), "st_flags", 0) & 0x40000000:
                 raise RuntimeError(f"Offline file: {path}")
             (Path(tmp) / path.name).write_bytes(path.read_bytes())
@@ -167,6 +167,48 @@ class Generation(unittest.TestCase):
         self.options("VAELoader", [])
         self.blocked(self.web(checkpoint_name="anima"), "KSampler", "VAELoader", app.ANIMA_VAE_NAME)
         self.blocked(self.web(checkpoint_name="wrong"), "CheckpointLoaderSimple", "wrong")
+
+    def test_replay_and_private_template(self):
+        import studio_creator as lib
+        res = self.web(capture_recipe=True, seed=2026, width=512, height=320, person_mode="duo_ff",
+                       second_char_mode="b", second_char_side="left", regional_pct=65)
+        self.assertEqual(res["seed"], 2026)
+        token = self.payloads[-1]["extra_data"]["extra_pnginfo"]["studio_recipe_id"]
+        self.assertNotIn("positive", str(self.payloads[-1]["extra_data"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"test.png"
+            if not app.Image:
+                self.skipTest("needs Pillow")
+            from PIL.PngImagePlugin import PngInfo
+            info = PngInfo()
+            info.add_text("prompt", json.dumps(self.posts[-1]))
+            info.add_text("studio_recipe_id", json.dumps(token))
+            app.Image.new("RGB",(64,64)).save(path, pnginfo=info)
+            with patch.object(app, "_get_effective_output_dir", return_value=tmp):
+                key = app._creator_action("add", dict(filename=path.name, title="private", group="test"))
+            row = lib.get(app._creator_root(), key["id"])
+            self.assertTrue(row["cover"] and row["fingerprint"] and row["models"])
+            payload = dict(row["request"], expected_graph=row["fingerprint"])
+            self.assertEqual(self.web(**payload)["seed"], 2026)
+            self.assertEqual(self.posts[0], self.posts[1])
+            payload["positive"] = "changed"
+            self.assertIn("暂停复现", self.web(**payload)["error"])
+            self.assertEqual(len(self.posts), 2)
+            doc = app._creator_action("export", key)
+            self.assertEqual(doc["settings"]["person_mode"], "duo_ff")
+            self.assertEqual(doc["settings"]["regional_pct"], 65)
+            for k in ("private", "positive", "cover", "char_mode", "checkpoint_name", "lora", ".pt"):
+                self.assertNotIn(k, json.dumps(doc))
+            other = app._creator_action("import", dict(template=doc))
+            app._creator_action("order", dict(key, before=other["id"]))
+            self.assertEqual(app._creator_action("list", {})["items"][0]["id"], key["id"])
+            app._creator_action("edit", dict(key, favorite=True, group="new"))
+            with self.assertRaises(ValueError):
+                app._creator_action("delete", key)
+            app._creator_action("delete", other)
+            doc["settings"]["init_image_path"] = "/tmp/private"
+            with self.assertRaises(ValueError):
+                app._creator_action("import", dict(template=doc))
 
     def test_offline_nested_models(self):
         with tempfile.TemporaryDirectory() as tmp:

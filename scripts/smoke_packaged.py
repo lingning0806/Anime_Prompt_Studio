@@ -155,6 +155,18 @@ def smoke(site, launcher, browser=False):
                            stdin=subprocess.DEVNULL, timeout=45, check=True)
             with HTTP.open(base + "/api/state", timeout=5) as response:
                 assert json.load(response)["currentPrompt"] == payload["currentPrompt"]
+            # Count only this job's isolated backend, including any detached duplicate.
+            check_processes = (
+                "$ErrorActionPreference='Stop'; "
+                "$matchesHere = @(Get-CimInstance Win32_Process | Where-Object { "
+                "$_.Name -like 'python*.exe' -and $_.CommandLine -and "
+                "$_.CommandLine.Contains($env:STUDIO_TEST_APP) }); "
+                "Write-Output ('Matching Studio backend count: ' + $matchesHere.Count); "
+                "if ($matchesHere.Count -ne 1) {exit 1}"
+            )
+            subprocess.run(["powershell.exe", "-NoProfile", "-Command", check_processes],
+                           env=dict(env, STUDIO_TEST_APP=str(site / "Qwen_Prompt_Helper.py")),
+                           check=True, timeout=30)
             print("PASS Windows desktop launcher re-entry on running backend")
         if browser:
             subprocess.run(["node", "scripts/test_creator_browser.cjs"], cwd=ROOT, check=True,

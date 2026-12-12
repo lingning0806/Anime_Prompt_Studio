@@ -14,6 +14,8 @@ if "%PY_EXE%"=="" set "PY_EXE=python"
 
 echo [Anime Prompt Studio] Python: %PY_EXE%
 echo [Anime Prompt Studio] Opening http://127.0.0.1:%PORT%/workbench.html ...
+pushd "%SystemRoot%"
 start "" "http://127.0.0.1:%PORT%/workbench.html"
+popd
 "%PY_EXE%" "%~dp0Qwen_Prompt_Helper.py"
 pause

@@ -1,7 +1,7 @@
 # 星映 · Konstellation Atelier (Anime Prompt Studio)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v2.4.0-5b8def?style=flat-square" alt="v2.4.0" />
+  <img src="https://img.shields.io/badge/version-v3.0.0-5b8def?style=flat-square" alt="v3.0.0" />
   <img src="https://img.shields.io/badge/ComfyUI-SDXL%20%7C%20NoobAI%20%7C%20Illustrious%20%7C%20Anima-e5c687?style=flat-square" alt="ComfyUI Models" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20MPS%20%7C%20Linux-2ea44f?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/UI-中文%20%7C%20EN%20%7C%20日本語-8957e5?style=flat-square" alt="Trilingual UI" />
@@ -31,6 +31,8 @@
 </details>
 
 ---
+
+**v3.0.0 · 创作库**　从工作台或画廊保存成图配方，按封面检索并复现。双人自由框和局部精修可分别调整两位角色。打开左侧「创作库」可以体检工作流、连续生成分镜、导出漫画 PNG。[查看使用说明](docs/creator_guide.md)
 
 ## 为什么用星映 · 核心能力全景
 

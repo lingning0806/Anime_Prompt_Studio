@@ -114,6 +114,11 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import studio_creator as creator
+import studio_regions as regions
+import studio_workflow
+import studio_comics
+
 # Optional Mac companion. Other installations keep their usual startup and routes.
 _MAC_PROFILE = ""
 if sys.platform == "darwin" and os.path.isfile(os.path.join(BASE_DIR, "studio_mac.py")):
@@ -659,7 +664,7 @@ ANIMA_UPSCALE_NAME = _resolve_model_slot(
 )
 SMOOTH_LORA_NAME = str(STUDIO_CONFIG.get("smooth_lora_name") or _OPT_LORAS.get("smooth_lora_name") or "").strip()
 SCENERY_LORA_NAME = str(STUDIO_CONFIG.get("scenery_lora_name") or _OPT_LORAS.get("scenery_lora_name") or "").strip()
-APP_VERSION = "2.4.0"
+APP_VERSION = "3.0.0"
 AUTO_START_COMFY = bool(STUDIO_CONFIG.get("auto_start_comfy", True))
 COMFY_LAUNCH_ARGS = str(STUDIO_CONFIG.get("comfy_launch_args", "") or "").strip()
 _COMFY_LAUNCH_LOCK = threading.Lock()
@@ -1648,16 +1653,7 @@ def list_local_loras():
     model_only = caps["models"].get("LoraLoaderModelOnly")
     if online is not None or model_only is not None:
         return sorted(set(online or ()) | set(model_only or ()), key=str.casefold)
-    found = set()
-    lora_dirs = _get_comfy_model_dirs("loras") or [os.path.join(COMFY_DATA_ROOT, "models", "loras")]
-    for lora_root in lora_dirs:
-        if os.path.isdir(lora_root):
-            for r, _, fnames in os.walk(lora_root):
-                for fn in fnames:
-                    if fn.lower().endswith((".safetensors", ".pt", ".ckpt")):
-                        rel = os.path.relpath(os.path.join(r, fn), lora_root).replace("\\", "/")
-                        found.add(rel)
-    return sorted(found, key=lambda s: s.lower())
+    return list(_model_files(_get_comfy_model_dirs("loras"), (".safetensors", ".pt", ".ckpt")))
 
 
 _CHAR_APPEARANCE_KEEP_RE = re.compile(
@@ -2394,6 +2390,7 @@ def _refresh_comfy_caps(force=False):
             if isinstance(info, dict) and info and all(isinstance(v, dict) and "input" in v for v in info.values()):
                 models = {cls: _model_choices(info, cls) for cls in _MODEL_INPUTS}
                 fresh.update(nodes=dict.fromkeys(info, True), models=models,
+                             workflow_choices=studio_workflow.catalogue(info),
                              loras=models["LoraLoader"], checkpoints=models["CheckpointLoaderSimple"],
                              unets=models["UNETLoader"])
         except urllib.error.HTTPError as exc:
@@ -2417,32 +2414,68 @@ def _anima_aux_ready():
     return _installed_model(ANIMA_QWEN3_TE_NAME, "text_encoders", "clip") and _installed_model(ANIMA_VAE_NAME, "vae")
 
 
+_MODEL_FILES_LOCK = threading.Lock()
+_MODEL_FILES_CACHE = {}
+
+
+def _model_files(directories, suffixes):
+    """Metadata-only, per-root cache for offline pickers and setup. Never submit from this cache."""
+    found = set()
+    with _MODEL_FILES_LOCK:
+        for root in directories:
+            root = os.path.abspath(root)
+            now = time.monotonic()
+            cached = _MODEL_FILES_CACHE.get(root)
+            if not cached or now - cached[0] >= 120:
+                names = set()
+                stack = [root]
+                while stack:
+                    path = stack.pop()
+                    try:
+                        if getattr(os.stat(path), "st_flags", 0) & 0x40000000:
+                            continue
+                        with os.scandir(path) as entries:
+                            for f in entries:
+                                if f.name.startswith("."):
+                                    continue
+                                try:
+                                    if f.is_dir(follow_symlinks=False):
+                                        if not getattr(os.path, "isjunction", lambda p: False)(f.path):
+                                            stack.append(f.path)
+                                    elif f.name.lower().endswith((".safetensors", ".ckpt", ".pt", ".pth", ".onnx")):
+                                        if f.is_file() and not getattr(f.stat(), "st_flags", 0) & 0x40000000:
+                                            names.add(os.path.relpath(f.path, root).replace(os.sep, "/"))
+                                except OSError:
+                                    continue
+                    except OSError:
+                        continue
+                if len(_MODEL_FILES_CACHE) >= 64:
+                    _MODEL_FILES_CACHE.clear()
+                cached = _MODEL_FILES_CACHE[root] = (now, names)
+            found.update(f for f in cached[1] if f.lower().endswith(suffixes))
+    return sorted(found, key=lambda f: (f.casefold(), f))
+
+
+def _reset_model_files():
+    with _MODEL_FILES_LOCK:
+        _MODEL_FILES_CACHE.clear()
+
+
 def _get_available_checkpoints(comfy_online=None):
     caps = {} if comfy_online is False else _refresh_comfy_caps()
     out = []
     ckpts = caps.get("checkpoints")
-    if ckpts:
-        out.extend(list(ckpts))
+    if ckpts is not None:
+        out.extend(ckpts)
     else:
-        ckpt_dirs = [d for d in _get_comfy_model_dirs("checkpoints") if not d.lower().endswith("diffusion_models")]
-        if not ckpt_dirs:
-            ckpt_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints")]
-        for ckpt_dir in ckpt_dirs:
-            if os.path.isdir(ckpt_dir):
-                for f in sorted(os.listdir(ckpt_dir)):
-                    if f.lower().endswith((".safetensors", ".ckpt")) and f not in out:
-                        out.append(f)
+        unet_dirs = set(_get_comfy_model_dirs("diffusion_models"))
+        dirs = [d for d in _get_comfy_model_dirs("checkpoints") if d not in unet_dirs]
+        out.extend(_model_files(dirs, (".safetensors", ".ckpt")))
     # Also surface locally installed Anima 2.9B DiT models from diffusion_models/ when TE+VAE are ready
     if _anima_aux_ready():
         unets = caps.get("unets")
         if unets is None:
-            dm_dirs = _get_comfy_model_dirs("diffusion_models") or [os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
-            unets = []
-            for dm_dir in dm_dirs:
-                if os.path.isdir(dm_dir):
-                    for f in sorted(os.listdir(dm_dir)):
-                        if f.lower().endswith(".safetensors") and f not in unets:
-                            unets.append(f)
+            unets = _model_files(_get_comfy_model_dirs("diffusion_models"), (".safetensors",))
         for u in unets:
             if _is_anima_checkpoint(u) and u not in out:
                 out.append(u)
@@ -6110,7 +6143,7 @@ def build_05b_api_prompt(
     person_mode="solo", wardrobe_tags="", second_wardrobe_tags="",
     second_char_extra="", second_char_side="", regional_split=True,
     duo_gender="auto", init_image_path="", denoise=1.0, snapshot=None, warnings=None,
-    regional_axis="lr", regional_pct=50,
+    regional_axis="lr", regional_pct=50, duo_layout=None,
 ):
     char_mode = char_mode or DEFAULT_CHAR_MODE
     sec_mode = (second_char_mode or "").strip()
@@ -6177,6 +6210,9 @@ def build_05b_api_prompt(
     )
     snapshot = snapshot or _refresh_comfy_caps()
     anima = _is_anima_checkpoint(active_ckpt, snapshot)
+    layout = regions.layout(duo_layout)
+    if layout.get("boxes"):
+        regional_axis, second_char_side = regions.placement(layout["boxes"])
     regional_pair = _build_dual_regional_prompts(
         pos_prompt, neg, char_mode, second_char_mode=sec_mode, person_mode=eff_pm,
         wardrobe_tags=wardrobe_tags, second_wardrobe_tags=second_wardrobe_tags,
@@ -6203,13 +6239,14 @@ def build_05b_api_prompt(
     loader = "LoraLoaderModelOnly" if model_only else "LoraLoader"
     choices = snapshot["models"].get(loader)
     char_lora = sec_char_lora = ""
-    if anima or ep08_w > 0:
+    weights = layout.get("weights", [None, None])
+    if weights[0] != 0 and (anima or ep08_w > 0 or weights[0]):
         if field in char_cfg:
             char_lora = _resolve_character_lora(char_cfg, field, "主角", char_mode, choices, warnings)
         elif not anima and char_cfg and char_mode not in ("general", "scenery"):
             char_lora = _resolve_model_name(DEFAULT_CHAR_LORA_NAME, choices)
-        if sec_mode:
-            sec_char_lora = _resolve_character_lora(sec_char_cfg, field, "副角", sec_mode, choices, warnings)
+    if sec_mode and weights[1] != 0 and (anima or ep08_w > 0 or weights[1]):
+        sec_char_lora = _resolve_character_lora(sec_char_cfg, field, "副角", sec_mode, choices, warnings)
     if anima:
         roles = (("主角", char_cfg, char_lora), ("副角", sec_char_cfg, sec_char_lora))
         _check_anima_binding(active_ckpt, roles, snapshot, choices, warnings)
@@ -6226,7 +6263,7 @@ def build_05b_api_prompt(
             pos_prompt = ", ".join(missing + [pos_prompt]).strip(", ")
         if model_only and (char_lora or sec_char_lora) and warnings is not None:
             warnings.append("ComfyUI 缺少 LoraLoader，当前只能加载扩散模型部分，无法加载文本编码器部分。")
-        return _build_anima_api_prompt(
+        result = _build_anima_api_prompt(
             pos_prompt, neg, active_ckpt, width, height, seed,
             quality_mode=quality_mode, anima_lora=char_lora, sec_anima_lora=sec_char_lora, caps=snapshot["nodes"],
             lora_loader=loader,
@@ -6237,6 +6274,8 @@ def build_05b_api_prompt(
             regional_pair=regional_pair, anti_bleed=anti_bleed_labels,
             init_image_path=init_image_path, denoise=denoise,
         )
+
+        return regions.finish(result, layout, regional_pair, (char_lora, sec_char_lora), width, height)
 
     use_vpred = _is_vpred_checkpoint(active_ckpt)
     prompt = {
@@ -6536,7 +6575,7 @@ def build_05b_api_prompt(
         else:
             prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["23", 0], "filename_prefix": "Web8199_2K"}}
 
-    return prompt, seed, {
+    result = prompt, seed, {
         "ep08": applied_char_w,
         "char_lora": applied_char_w,
         "smooth": applied_smooth_w,
@@ -6549,6 +6588,7 @@ def build_05b_api_prompt(
         "regional_split": regional_label,
         "anti_bleed": anti_bleed_labels,
     }
+    return regions.finish(result, layout, regional_pair, (char_lora, sec_char_lora), width, height)
 
 
 _STUDIO_WS_CLIENT_ID = f"studio8199_{os.getpid()}_{random.randint(1000, 9999)}"
@@ -7682,6 +7722,7 @@ def update_comfy_autostart_config(body):
 
 
 def _refresh_runtime_model_globals():
+    _reset_model_files()
     global CHECKPOINT_NAME, CONTROLNET_UNION_NAME, ANIMA_UPSCALE_NAME
     ckpt_dirs = _get_comfy_model_dirs("checkpoints")
     if not ckpt_dirs:
@@ -7811,14 +7852,7 @@ def build_setup_diagnostics():
     ck_dirs = _get_comfy_model_dirs("checkpoints")
     if not ck_dirs:
         ck_dirs = [os.path.join(COMFY_DATA_ROOT, "models", "checkpoints"), os.path.join(COMFY_DATA_ROOT, "models", "diffusion_models")]
-    ck_list = []
-    ck_seen = set()
-    for d in ck_dirs:
-        if os.path.isdir(d):
-            for fn in sorted(os.listdir(d)):
-                if fn.lower().endswith((".safetensors", ".ckpt")) and fn not in ck_seen:
-                    ck_seen.add(fn)
-                    ck_list.append(fn)
+    ck_list = _model_files(ck_dirs, (".safetensors", ".ckpt"))
     has_any_ckpt = len(ck_list) > 0
 
     models_out = []
@@ -7836,11 +7870,11 @@ def build_setup_diagnostics():
                 alt_installed = True
         elif not all_exist and item["id"] == "upscaler_anime_4x":
             up_dir = _setup_dest_dir("upscalers")
-            if os.path.isdir(up_dir) and any(f.lower().endswith((".pth", ".safetensors", ".onnx")) for f in os.listdir(up_dir)):
+            if _model_files([up_dir], (".pth", ".safetensors", ".onnx")):
                 alt_installed = True
         elif not all_exist and item["id"] == "controlnet_union_promax":
             cn_dir = _setup_dest_dir("controlnet")
-            if os.path.isdir(cn_dir) and any("union" in f.lower() and f.lower().endswith(".safetensors") for f in os.listdir(cn_dir)):
+            if any("union" in f.lower() for f in _model_files([cn_dir], (".safetensors",))):
                 alt_installed = True
         part_bytes = sum(os.path.getsize(p + ".part") for p in f_paths if os.path.isfile(p + ".part"))
         installed = bool(all_exist or alt_installed)
@@ -9579,7 +9613,9 @@ class Handler(BaseHTTPRequestHandler):
                 s_cnt = len(load_styles().get("styles", []))
                 c_cnt = sum(len(c.get("items", [])) for c in load_char_lib().get("categories", [])) + len(CHARACTERS_LIST)
                 pa_cnt = len(load_pose_atlas_index().get("poses", []))
-                snapshot = _refresh_comfy_caps() if comfy_ok else {}
+                if force_h:
+                    _reset_model_files()
+                snapshot = _refresh_comfy_caps(force=force_h) if comfy_ok else {}
                 caps = snapshot.get("nodes") or {}
                 ckpts = _get_available_checkpoints(comfy_online=comfy_ok)
                 launch_cap = _inspect_comfy_launch_capability()
@@ -9789,6 +9825,25 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"url": url})
             return
         length = int(self.headers.get("Content-Length", "0"))
+        if self.path.startswith("/api/creator/"):
+            origin = self.headers.get("Origin")
+            host = self.headers.get("Host", "")
+            if origin and origin not in ("http://" + host, "https://" + host):
+                self._send_json(403, {"error":"请从当前星映工作台打开创作库"})
+                return
+            try:
+                if not 0 < length <= 2 * 1024 * 1024:
+                    raise ValueError("请求为空或超过 2 MiB")
+                data = json.loads(self.rfile.read(length))
+                if not isinstance(data, dict):
+                    raise ValueError("需要 JSON 对象")
+                result = _creator_action(self.path[len("/api/creator/"):], data)
+                self._send_json(200, result)
+            except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, OverflowError) as exc:
+                self._send_json(400, {"error": str(exc)[:300]})
+            except (OSError, creator.sqlite3.Error) as exc:
+                self._send_json(500, {"error": "无法读取图片或本机创作库，请检查目录与权限"})
+            return
         if self.path.startswith("/api/packs/import"):
             try:
                 if not studio_packs:
@@ -10929,6 +10984,48 @@ def _resolve_gallery_managed_png(item: dict, out_dir: str):
     return target, fname, sub, ""
 
 
+def _creator_root():
+    return os.path.join(os.path.dirname(STUDIO_STATE_PATH), "creator")
+
+
+def _creator_image(item):
+    root = _get_effective_output_dir()
+    path, _, _, error = _resolve_gallery_managed_png(item, root)
+    if error:
+        raise ValueError(error)
+    real = os.path.realpath(path)
+    base = os.path.realpath(root)
+    if os.path.commonpath([base, real]) != base or getattr(os.stat(real), "st_flags", 0) & 0x40000000:
+        raise ValueError("图片需位于当前本机输出目录")
+    return real
+
+
+def _creator_action(action, data):
+    root = _creator_root()
+    if action.startswith("comic/"):
+        def cards():
+            return {**_get_char_preset_map(), **CHARACTERS_MAP}
+        return studio_comics.dispatch(root, action[6:], data, cards, _submit_comfy_generate_dict, comfy_check_status,
+                                     _is_nsfw_prompt_text if data.get("sfw") else None)
+    if action == "inspect":
+        return studio_workflow.inspect(data.get("graph"), _refresh_comfy_caps(force=data.get("refresh") is True))
+    if action == "list":
+        rows = creator.items(root)
+        if data.get("sfw"):
+            rows = [r for r in rows if not _is_nsfw_prompt_text(r["request"].get("positive"))]
+        return {"items": rows}
+    if action == "add":
+        entry = creator.from_image(root, _creator_image(data), extract_comfy_png_meta)
+        return creator.change(root, "add", data, entry)
+    if action in ("order", "edit", "delete"):
+        return creator.change(root, action, data)
+    if action == "export":
+        return creator.public_template(creator.get(root, data.get("id"))["request"])
+    if action == "import":
+        return creator.change(root, "add", {"title": "导入的构图模板", "group": "待绑定"}, creator.import_template(data))
+    raise ValueError("不支持的创作操作")
+
+
 def _gallery_upscale_model(snapshot):
     """Use the configured local upscaler only when its native factor is known."""
     if not Image or not _is_localhost_url(COMFY_URL) or not ANIMA_UPSCALE_NAME:
@@ -11333,6 +11430,33 @@ def call_ollama_text(
     return full_text, chosen
 
 
+def _prepare_duo_layout(body, snapshot):
+    if not body.get("duo_layout"):
+        return None
+    cfg = regions.layout(body["duo_layout"])
+    if not (cfg.get("repair") or cfg.get("references")):
+        return cfg
+    if not _is_localhost_url(COMFY_URL) or os.path.realpath(_get_effective_output_dir()) != os.path.realpath(COMFY_OUTPUT_DIR):
+        raise ValueError("参考与修复需要共用本机输出目录")
+    def source(item, exact=False):
+        path = _creator_image(item)
+        with Image.open(path) as im:
+            if im.format != "PNG" or im.is_animated or im.width * im.height > 40000000:
+                raise ValueError("请选择不超过 4000 万像素的单帧 PNG")
+            if exact:
+                dims = int(body.get("width",832)), int(body.get("height",1216))
+                if _is_anima_checkpoint(body.get("checkpoint_name") or CHECKPOINT_NAME, snapshot):
+                    dims = tuple(max(256, v//16*16) for v in dims)
+                if im.size != dims:
+                    raise ValueError(f"请将画幅改为原图尺寸 {im.width} × {im.height}")
+        return os.path.relpath(path, COMFY_OUTPUT_DIR).replace(os.sep,"/") + " [output]"
+    if cfg.get("repair"):
+        cfg["repair"] = source(cfg["repair"], True)
+    if cfg.get("references"):
+        cfg["references"] = [source(x) if x else None for x in cfg["references"]]
+    return cfg
+
+
 def _submit_comfy_generate_dict(body: dict) -> dict:
     quality_mode = body.get("quality_mode", body.get("quality", "draft"))
     client_id = body.get("client_id", "")
@@ -11379,9 +11503,31 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         duo_gender=body.get("duo_gender", "auto"),
         init_image_path=init_img,
         denoise=denoise_val, snapshot=snapshot, warnings=warnings,
+        duo_layout=_prepare_duo_layout(body, snapshot),
     )
     _preflight_prompt(prompt_dict, snapshot)
-    resp = comfy_submit_prompt(prompt_dict, client_id=client_id)
+    if "expected_base_models" in body:
+        main_graph={k:v for k,v in prompt_dict.items() if not k.startswith("fix")}
+        if body["expected_base_models"] != creator.dependencies(main_graph):
+            raise ValueError("当前模型或权重与项目不符，已暂停局部修复。")
+    if "expected_models" in body and body["expected_models"] != creator.dependencies(prompt_dict):
+        raise ValueError("底模、LoRA、权重或辅助模型已变化，暂停分镜生成。请检查原配方。")
+    expected = body.get("expected_graph")
+    if expected and creator.fingerprint(prompt_dict) != expected:
+        raise ValueError("角色、模型或参数已有变化，已暂停复现。请核对配方并使用「另生成」。")
+    extra = {}
+    if body.get("capture_recipe"):
+        try:
+            key = uuid.uuid4().hex
+            entry = creator.capture(dict({"char_mode": body.get("mode") or DEFAULT_CHAR_MODE}, **body), prompt_dict, used_seed)
+            creator.remember(_creator_root(), key, entry)
+            extra["studio_recipe_id"] = key
+            for node in prompt_dict.values():
+                if node["class_type"] == "SaveImage":
+                    node["inputs"]["filename_prefix"] += "_" + key[:10]
+        except (OSError, ValueError, creator.sqlite3.Error):
+            warnings.append("本地配方记录未写入，仍可生成")
+    resp = comfy_submit_prompt(prompt_dict, client_id=client_id, extra_pnginfo=extra)
     pid = resp.get("prompt_id")
     is_anima = loras.get("arch") == "anima"
     cn_mode = loras.get("pose_cn")

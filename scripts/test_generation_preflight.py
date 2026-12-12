@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 def isolated_run():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", Path(__file__)):
+        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", root / "studio_regions.py", root / "studio_workflow.py", root / "studio_comics.py", Path(__file__)):
             if getattr(path.stat(), "st_flags", 0) & 0x40000000:
                 raise RuntimeError(f"Offline file: {path}")
             (Path(tmp) / path.name).write_bytes(path.read_bytes())
@@ -167,6 +167,221 @@ class Generation(unittest.TestCase):
         self.options("VAELoader", [])
         self.blocked(self.web(checkpoint_name="anima"), "KSampler", "VAELoader", app.ANIMA_VAE_NAME)
         self.blocked(self.web(checkpoint_name="wrong"), "CheckpointLoaderSimple", "wrong")
+
+    def test_comic_recovery_retry_and_guards(self):
+        import studio_creator as lib
+        base=dict(person_mode="duo_ff",char_mode="a",second_char_mode="b",positive="other",seed=12,
+                  width=512,height=320,checkpoint_name="xl")
+        self.web(**base)
+        entry=lib.capture(base,self.posts[-1],12)
+        root=app._creator_root()
+        r=lib.change(root,"add",{"title":"first"},entry)
+        def call(verb,p=None,**kw):
+            args={"id":p["id"],"rev":p["rev"]} if p else {}
+            return app._creator_action("comic/"+verb,dict(args,**kw))
+        proj=call("new",recipe=r["id"])
+        lib.change(root,"delete",r)
+        a=call("edit",proj,title="manga",strategy="step",columns=1,
+               panels=[dict(action="reading",caption="one"),dict(action="walking")])
+        self.assertEqual([p["next_seed"] for p in a["panels"]],[12,13])
+        b=call("start",a,index=0)
+        with self.assertRaises(ValueError):
+            call("start",a,index=0)
+        with self.assertRaises(ValueError):
+            call("start",b,index=1)
+        self.assertEqual(len(self.posts),2)
+        self.assertEqual(call("get",a)["panels"][0]["task"],"job")
+        with patch.object(app,"comfy_check_status",return_value=dict(done=True,images=[dict(type="output",filename="comic.png")])):
+            c=call("poll",b)
+        self.assertEqual(c["panels"][0]["image"]["filename"],"comic.png")
+        d=call("start",c,index=1)
+        with patch.object(app,"comfy_check_status",return_value=dict(done=True,error="failed")):
+            e=call("poll",d)
+        self.assertEqual(e["panels"][1]["error"],"failed")
+        self.assertTrue(e["panels"][0]["image"])
+        f=call("start",e,index=1)
+        self.assertEqual(f["panels"][1]["attempt"],2)
+        g=call("detach",f)
+        self.cards["a"]["trigger_token"]="changed"
+        with self.assertRaisesRegex(ValueError,"角色卡"):
+            call("start",g,index=1)
+        self.assertEqual(len(self.posts),4)
+
+    def test_comic_retouch_undo_and_base_lock(self):
+        import studio_comics as comic
+        import studio_creator as lib
+        with tempfile.TemporaryDirectory() as tmp:
+            recipe=lib.change(tmp,"add",{},dict(models=[{"kind":"CheckpointLoaderSimple"}],fingerprint="abc",
+                request=dict(checkpoint_name="xl",char_mode="a",positive="pair",seed=12),warning=""))
+            status=Mock()
+            send=Mock(return_value={"prompt_id":"test","seed":12})
+            def call(action, doc=None, **kw):
+                if doc:
+                    kw.update(id=doc["id"],rev=doc["rev"])
+                return comic.dispatch(tmp,action,kw,lambda:self.cards,send,status)
+            doc=call("new",recipe=recipe["id"])
+            for n in range(2):
+                opts=dict(index=0,regenerate=True)
+                if n:
+                    opts["repair"]=dict(refine="primary",weights=[1.2,1.2],repair={"filename":"wrong.png"})
+                job=call("start",doc,**opts)
+                status.return_value=dict(done=True,images=[dict(type="output",filename=str(n)+".png")])
+                doc=call("poll",job)
+            req=send.call_args[0][0]
+            self.assertEqual(req["duo_layout"]["repair"]["filename"],"0.png")
+            self.assertEqual(req["duo_layout"]["weights"],[None,None])
+            self.assertTrue(req["expected_base_models"])
+            for name in ["0.png","1.png"]:
+                doc=call("undo",doc,index=0)
+                self.assertEqual(doc["panels"][0]["image"]["filename"],name)
+        self.assertIn("模型",self.web(expected_models=[])["error"])
+        self.assertIn("模型",self.web(expected_base_models=[])["error"])
+        self.assertFalse(self.posts)
+
+    def test_anonymous_region_template(self):
+        import studio_creator as lib
+        data=dict(positive="private",char_mode="private",duo_layout=dict(
+            boxes=[[0,0,50,98],[52,0,48,90]],refine="primary",weights=[0,.5],denoise=.52,
+            references=[dict(filename="private.png"),None],repair=dict(filename="private2.png")))
+        doc=lib.public_template(data)
+        self.assertNotIn("private",json.dumps(doc))
+        self.assertEqual(lib.import_template({"template":doc})["request"]["duo_layout"]["weights"],[0,.5])
+        doc["settings"]["duo_layout"]["boxes"][0][0]=True
+        with self.assertRaises(ValueError):
+            lib.import_template({"template":doc})
+
+    def test_readonly_workflow_inspection(self):
+        call = lambda graph: app._creator_action("inspect", {"graph":graph})
+        self.info["DualCLIPLoader"]={"input":{"required":{"clip_name1":[["a"]],"clip_name2":["COMBO",{"options":["b"]}]}}}
+        doc = {"prompt":{
+            "1":{"class_type":"DualCLIPLoader","inputs":{"clip_name1":"a","clip_name2":"b"}},
+            "2":{"class_type":"LoraLoader","inputs":{"lora_name":"副.pt"}},
+            "3":{"class_type":"LoraLoader","inputs":{"lora_name":"旧/杉.pt"}},
+            "4":{"class_type":"UnknownXYZ","inputs":{}},
+            "5":{"class_type":"CheckpointLoaderSimple","inputs":{"ckpt_name":"missing"}}
+        }}
+        d=call(doc)
+        self.assertTrue(d["online"])
+        self.assertEqual(d,call({"request":{}, "graph":doc["prompt"]}))
+        self.assertIn("UnknownXYZ",[r["type"] for r in d["nodes"] if r["status"]=="missing"])
+        self.assertEqual([r["status"] for r in d["dependencies"]], ["ok","ok","ambiguous","rename","missing"])
+        self.assertEqual(len(self.gets),1)
+        app._COMFY_CAPS_CACHE.clear()
+        self.info=None
+        d=call(doc)
+        self.assertFalse(d["online"])
+        self.assertEqual({r["status"] for r in d["dependencies"]}, {"unknown"})
+        self.assertFalse(self.posts)
+        app.unload_ollama_vram.assert_not_called()
+
+    def test_readonly_canvas_subgraphs(self):
+        graph={"nodes":[{"id":1,"type":"outer"},{"id":2,"type":"Note"}],
+               "links":[[1,1,0,2,0,"MODEL"],{"id":2,"origin_id":1,"origin_slot":1,"target_id":2,"target_slot":1},
+                        [3,1,0.4,2,0]],"definitions":{"subgraphs":[{"id":"outer","nodes":[
+                   {"id":1,"type":"outer"},{"id":2,"type":"UNETLoader","widgets_values":["anima","default"]},
+                   {"id":3,"type":"VAELoader","inputs":[{"name":"vae_name","link":3}],"widgets_values":["ignore"]}]}]}}
+        result=app._creator_action("inspect",dict(graph=graph))
+        self.assertEqual([d["status"] for d in result["dependencies"]],["ok","unknown"])
+        self.assertTrue(any("循环" in n for n in result["notes"]))
+        self.assertEqual(sum("整数" in n for n in result["notes"]),1)
+        self.assertFalse(self.posts)
+
+    def test_role_boxes_and_isolation(self):
+        for name in ("SetLatentNoiseMask","ImageCompositeMasked"):
+            self.info[name]={"input":{}}
+        for model in ("xl", "anima"):
+            with self.subTest(model=model):
+                data = dict(boxes=[[43,5,55,88],[4,10,55,80]],weights=[.81,.49],refine="both")
+                result=self.web(person_mode="duo_ff",second_char_mode="b",duo_layout=data,
+                                width=512,height=320,checkpoint_name=model)
+                self.assertNotIn("error",result)
+                g=self.posts[-1]
+                self.assertEqual(g["44"]["inputs"]["x"],220)
+                self.assertEqual(g["43"]["inputs"]["operation"],"subtract")
+                for j,mask in enumerate(("44","43")):
+                    tag="fix"+str(j)
+                    branch=g[tag+"lora"]["inputs"]
+                    self.assertEqual(branch["strength_model"],data["weights"][j])
+                    self.assertEqual(branch["lora_name"],g[("4","4b")[j]]["inputs"]["lora_name"])
+                    self.assertEqual(branch["model"],["1",0])
+                    self.assertEqual(g[tag+"pos"]["inputs"]["clip"],[tag+"lora",1])
+                    self.assertEqual(g[tag+"out"]["inputs"]["mask"],[mask,0])
+                self.assertEqual(g["26"]["inputs"]["images"],["fix1out",0])
+                self.assertEqual(g["fix1mask"]["inputs"]["samples"],["fix0sample",0])
+
+    def test_box_guards_and_zero(self):
+        opts=dict(person_mode="duo_ff",second_char_mode="b")
+        for cfg in [{"boxes":[[0,0,100,100],[0,0,50,50]]}, {"boxes":[[1,0,0,8],[30,0,10,20]]},
+                    {"weights":[2,0]}, {"weights":[1,float("nan")]}, {"refine":"primary"}]:
+            self.assertIn("error",self.web(**opts,duo_layout=cfg))
+        self.assertFalse(self.posts)
+        self.cards["a"]["lora_name"]="missing.pt"
+        self.assertNotIn("error",self.web(**opts,duo_layout={"weights":[0,.6]}))
+        self.assertEqual(self.loaded(),["A/副.pt"])
+        self.assertEqual(self.posts[-1]["4"]["inputs"]["strength_model"],.6)
+
+    def test_replay_and_private_template(self):
+        import studio_creator as lib
+        res = self.web(capture_recipe=True, seed=2026, width=512, height=320, person_mode="duo_ff",
+                       second_char_mode="b", second_char_side="left", regional_pct=65)
+        self.assertEqual(res["seed"], 2026)
+        token = self.payloads[-1]["extra_data"]["extra_pnginfo"]["studio_recipe_id"]
+        self.assertNotIn("positive", str(self.payloads[-1]["extra_data"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"test.png"
+            if not app.Image:
+                self.skipTest("needs Pillow")
+            from PIL.PngImagePlugin import PngInfo
+            info = PngInfo()
+            info.add_text("prompt", json.dumps(self.posts[-1]))
+            info.add_text("studio_recipe_id", json.dumps(token))
+            app.Image.new("RGB",(64,64)).save(path, pnginfo=info)
+            with patch.object(app, "_get_effective_output_dir", return_value=tmp):
+                key = app._creator_action("add", dict(filename=path.name, title="private", group="test"))
+            row = lib.get(app._creator_root(), key["id"])
+            self.assertTrue(row["cover"] and row["fingerprint"] and row["models"])
+            payload = dict(row["request"], expected_graph=row["fingerprint"])
+            self.assertEqual(self.web(**payload)["seed"], 2026)
+            self.assertNotEqual(self.posts[0]["26"], self.posts[1]["26"])
+            self.assertEqual(lib.fingerprint(self.posts[0]), lib.fingerprint(self.posts[1]))
+            payload["positive"] = "changed"
+            self.assertIn("暂停复现", self.web(**payload)["error"])
+            self.assertEqual(len(self.posts), 2)
+            doc = app._creator_action("export", key)
+            self.assertEqual(doc["settings"]["person_mode"], "duo_ff")
+            self.assertEqual(doc["settings"]["regional_pct"], 65)
+            for k in ("private", "positive", "cover", "char_mode", "checkpoint_name", "lora", ".pt"):
+                self.assertNotIn(k, json.dumps(doc))
+            other = app._creator_action("import", dict(template=doc))
+            app._creator_action("order", dict(key, before=other["id"]))
+            self.assertEqual(app._creator_action("list", {})["items"][0]["id"], key["id"])
+            app._creator_action("edit", dict(key, favorite=True, group="new"))
+            with self.assertRaises(ValueError):
+                app._creator_action("delete", key)
+            app._creator_action("delete", other)
+            doc["settings"]["init_image_path"] = "/tmp/private"
+            with self.assertRaises(ValueError):
+                app._creator_action("import", dict(template=doc))
+
+    def test_offline_nested_models(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ck, dm = Path(tmp)/"ck", Path(tmp)/"other"
+            for path in [ck/"a"/"same.ckpt", ck/"b"/"same.ckpt", ck/".old"/"bad.pt", dm/"nested"/"Anima.SAFETENSORS"]:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            try:
+                (ck/"cycle").symlink_to(ck, target_is_directory=True)
+            except OSError:
+                pass
+            dirs = {"checkpoints": [str(ck),str(dm)], "diffusion_models": [str(dm)]}
+            with patch.object(app, "_get_comfy_model_dirs", side_effect=dirs.get), patch.object(app, "_anima_aux_ready", return_value=True), patch.object(app, "_refresh_comfy_caps", side_effect=AssertionError):
+                names = app._get_available_checkpoints(False)
+                self.assertEqual(names, ["a/same.ckpt", "b/same.ckpt", "nested/Anima.SAFETENSORS"])
+                (ck/"a"/"new.ckpt").touch()
+                with patch.object(os, "scandir", side_effect=AssertionError):
+                    self.assertEqual(names, app._get_available_checkpoints(False))
+                app._reset_model_files()
+                self.assertIn("a/new.ckpt", app._get_available_checkpoints(False))
 
     def test_offline_transport_feedback(self):
         with patch.object(app, "_urlopen_local", side_effect=app.urllib.error.URLError("refused")):
@@ -377,6 +592,15 @@ class Generation(unittest.TestCase):
         self.assertIn("prompt_id", result, result)
         self.assertIn("副上/主下", result["meta_badge"])
         self.assertIn("上 30%", result["meta_badge"])
+
+    def test_mcp_box_weights(self):
+        with patch.object(mcp, "_api_request", self.route):
+            result=mcp._handle_tool_call("studio_generate_image",dict(positive="2girls", mode="a",
+                person_mode="duo",second_char_mode="b",checkpoint_name="anima",width=512,height=320,
+                duo_layout=dict(boxes=[[2,6,45,85],[54,4,44,90]],weights=[.6,.7])))
+        self.assertIn("自由框",result["meta_badge"])
+        self.assertEqual(self.posts[-1]["4b"]["inputs"]["strength_clip"],.7)
+        self.assertEqual(self.posts[-1]["43"]["inputs"]["x"],10)
 
     def test_split_legacy(self):
         args = dict(positive="2girls", person_mode="duo_ff", second_char_mode="b", second_char_side="front")

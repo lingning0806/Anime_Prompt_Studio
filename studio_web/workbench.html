@@ -18,6 +18,8 @@
     #renderStatus.has-error { color: #fecaca; user-select: text; }
     #repairBinding { display: block; width: fit-content; color: #bfdbfe; font-weight: 600; margin-top: 4px; }
   </style>
+<link rel="stylesheet" href="/static/duo_editor.css">
+<script defer src="/static/duo_editor.js"></script>
 </head>
 <body class="wb2-body">
 <script>try{var _s=localStorage.getItem('studio_sidebar_open');if(_s==='1'||(_s===null&&window.innerWidth>=1280))document.body.classList.add('sidebar-open');}catch(e){}</script>
@@ -35,6 +37,10 @@
     <a class="wb2-rail-item" href="/index.html" aria-label="工作室总览">
       <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg></span>
       <span class="wb2-rail-lbl">工作室总览</span>
+    </a>
+    <a class="wb2-rail-item" href="/creator.html" aria-label="创作库">
+      <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 4h7v7H3zM14 4h7v7h-7zM3 15h7v6H3zM14 15h7v6h-7z"/></svg></span>
+      <span class="wb2-rail-lbl">创作库</span>
     </a>
     <a class="wb2-rail-item active" href="/workbench.html" onclick="event.preventDefault();" aria-label="出图工作台">
       <span class="wb2-rail-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18M3 15h6"/></svg></span>
@@ -237,6 +243,7 @@
                 <option value="back">副前 / 主后</option>
               </select>
             </div>
+            <button type="button" class="btn btn-sm" style="display:none;width:100%;margin:0 0 7px" id="duoEditor">双人构图与精修</button>
             <div id="splitControls" style="display:none;gap:7px;align-items:center;margin-bottom:7px;color:#c7d2fe;font-size:11px">
               <select class="wb2-select-sm" id="splitAxis" aria-label="分区方向" onchange="changeSplitLayout({regionalAxis:this.value})" style="height:24px;font-size:11px">
                 <option value="lr">左右分界</option><option value="tb">上下分界</option>
@@ -395,6 +402,7 @@
               <input type="file" id="localCanvasInput" accept="image/*" style="display:none;" />
               <button class="wb2-hud-pill" id="btnLoadCurrentMeta" onclick="loadCurrentCanvasMeta()" style="display:none;" title="将当前画布图片的提示词与种子读回工作台">读入提示词</button>
               <button class="wb2-hud-pill" id="btnBindPreview" onclick="openBindPreviewModal()" style="display:none;" title="将当前画布成图一键设为已选服装/配饰/角色/画风的悬浮预览图">设为预览图</button>
+              <button class="wb2-hud-pill" id="saveRecipe" onclick="saveStudioRecipe(lastLocalCanvasB64 ? null : lastRenderInfo, this)">存配方</button>
               <a class="wb2-hud-pill" id="downloadPngLink" style="display:none;" target="_blank">原图 PNG</a>
               <button class="wb2-hud-pill" onclick="openOutputFolder()" title="打开输出文件夹">目录</button>
             </div>
@@ -727,6 +735,7 @@
       </div>
       <button class="wb2-icon-btn" onclick="closeFullPresetsModal()" title="关闭 (Esc)">✕</button>
     </div>
+    <a class="btn btn-sm" style="margin:0 16px" href="/creator.html">打开创作库 · 成图配方与分镜 →</a>
     <div class="wb2-modal-body" id="fullPresetsBody"></div>
   </div>
 </div>
@@ -1200,11 +1209,18 @@ function _syncPersonModeUI() {
   const regChk = document.getElementById('dualRegionalSplit');
   if (regChk) regChk.checked = (st.dualRegionalSplit !== false);
   const vertical = st.regionalAxis === 'tb' && regChk.checked;
-  document.getElementById('splitControls').style.display = isDuo && regChk.checked ? 'flex' : 'none';
+  const free = !!st.duoLayout?.boxes;
+  const edit = document.getElementById('duoEditor');
+  edit.style.display = isDuo && regChk.checked ? 'block' : 'none';
+  edit.textContent = '双人构图与精修' + (free?' · 自由框':'') +
+    (st.duoLayout?.refine && st.duoLayout.refine!=='off' ? (st.duoLayout.repair?' · 修复已有图':' · 精修中') : '');
+  document.getElementById('splitControls').style.display = isDuo && regChk.checked && !free ? 'flex' : 'none';
   document.getElementById('splitAxis').value = vertical ? 'tb' : 'lr';
   document.getElementById('splitPct').value = splitPctValue(st.regionalPct);
   showSplitPct(splitPctValue(st.regionalPct));
   const sideSel = document.getElementById('dualSideSelect');
+  sideSel.disabled = free && regChk.checked;
+  sideSel.title = sideSel.disabled ? '自由框按角色定位，编辑布局可恢复分界' : '';
   sideSel.options[0].text = vertical ? '主上 / 副下' : '主左 / 副右';
   sideSel.options[1].text = vertical ? '副上 / 主下' : '副左 / 主右';
   if (sideSel) {
@@ -2942,7 +2958,7 @@ async function saveWbCloudImgConfig() {
 
 async function refreshServiceHealth(manual, forceHealth) {
   try {
-    const url = forceHealth ? '/api/health?force=1' : '/api/health';
+    const url = manual || forceHealth ? '/api/health?force=1' : '/api/health';
     const d = await fetch(url, { cache: 'no-store' }).then(r => r.json());
     const models = Array.isArray(d.ollama_models) ? d.ollama_models : [];
     _svcHealth = {
@@ -3729,6 +3745,7 @@ function saveFullLoadoutPreset() {
     secondCharNote: st.secondCharNote || '',
     secondCharSide: st.secondCharSide || '',
     dualRegionalSplit: st.dualRegionalSplit !== false,
+    duoLayout: st.duoLayout || null,
     regionalAxis: st.regionalAxis === 'tb' ? 'tb' : 'lr', regionalPct: splitPctValue(st.regionalPct),
     selectedWardrobe: JSON.parse(JSON.stringify(st.selectedWardrobe || {})),
     selectedPoses: JSON.parse(JSON.stringify(st.selectedPoses || {})),
@@ -3935,6 +3952,7 @@ async function applyFullLoadoutPreset(presetId, opts) {
     secondCharNote: p.secondCharNote || '',
     secondCharSide: p.secondCharSide || '',
     dualRegionalSplit: p.dualRegionalSplit !== false,
+    duoLayout: p.duoLayout || null,
     regionalAxis: p.regionalAxis === 'tb' ? 'tb' : 'lr', regionalPct: splitPctValue(p.regionalPct),
     selectedWardrobe: liveMainW,
     selectedPoses: livePoses,
@@ -7742,7 +7760,7 @@ async function runComfyRender(forceRandom) {
     const res = await fetch('/api/comfy/generate', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
-        client_id: COMFY_CLIENT_ID,
+        client_id: COMFY_CLIENT_ID, capture_recipe: true,
         positive: pos,
         negative: document.getElementById('negPrompt').value.trim(),
         style_id: store.selectedStyleId,
@@ -7756,6 +7774,7 @@ async function runComfyRender(forceRandom) {
         second_char_extra: StudioStore.getSecondCharExtraTags(),
         second_char_side: StudioStore.getSecondCharSide(),
         regional_split: store.dualRegionalSplit !== false,
+        duo_layout: (store.personMode||'').startsWith('duo') && store.dualRegionalSplit !== false ? store.duoLayout || null : null,
         regional_axis: store.regionalAxis || "lr", regional_pct: splitPctValue(store.regionalPct),
         use_pose_cn: document.getElementById('usePoseCn').checked,
         pose_cn_type: document.getElementById('poseCnType').value,
@@ -8078,7 +8097,21 @@ async function openOutputFolder() {
   });
 })();
 
+document.getElementById('duoEditor').onclick=()=>{
+  const [w,h]=document.getElementById('renderSize').value.split('x').map(Number);
+  editDuoLayout(StudioStore.get().duoLayout,w,h,duoLayout=>{
+    const patch={duoLayout};
+    if(duoLayout?.boxes){
+      const [[x,y,a,b],[i,j,c,d]]=duoLayout.boxes;
+      const dx=2*(i-x)+c-a,dy=2*(j-y)+d-b;
+      patch.regionalAxis=Math.abs(dx)<Math.abs(dy)?'tb':'lr';
+      patch.secondCharSide=(patch.regionalAxis==='tb'?dy:dx)<0?'left':'right';
+    }
+    changeSplitLayout(patch);
+  });
+};
 initFromStore();
 </script>
+<script src="/static/recipe_capture.js"></script>
 </body>
 </html>

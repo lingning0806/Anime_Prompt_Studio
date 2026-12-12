@@ -9,6 +9,8 @@ for (const html of [wb, gallery]) {
   for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(m[1]);
 }
 new vm.Script(read('static/store.js'));
+for (const file of ['creator','comic','duo_editor','recipe_capture','i18n'])
+  new vm.Script(read('static/'+file+'.js'), {filename:file+'.js'});
 function section(source, start, end) {
   const i = source.indexOf(start), j = source.indexOf(end, i);
   assert(i >= 0 && j > i, start);
@@ -49,15 +51,20 @@ async function run() {
   state.dualRegionalSplit = false;
   assert.equal(orient(tb),lr);
   state.dualRegionalSplit = true;
+  state.duoLayout={boxes:[[0,0,40,90],[50,0,50,90]],weights:[.64,.55],refine:'secondary'};
   w.saveFullLoadoutPreset();
+  state.duoLayout=null;
   state.regionalAxis = 'lr';
   state.regionalPct = 30;
   await w.applyFullLoadoutPreset(state.customFullPresets[0].id);
   assert.equal(state.regionalPct,70);
+  assert.equal(state.duoLayout.weights[1],.55);
+  assert.equal(state.duoLayout.refine,'secondary');
   assert.equal(state.regionalAxis,'tb');
   state.customFullPresets.push({id:'legacy', charMode:'a'});
   await w.applyFullLoadoutPreset('legacy');
   assert.equal(state.regionalPct,50);
+  assert.equal(state.duoLayout,null);
   assert.equal(state.regionalAxis,'lr');
   const first = {filename:'a.png', upscaleSize:[40,80]};
   let posts = 0;

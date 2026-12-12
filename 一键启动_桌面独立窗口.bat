@@ -19,15 +19,18 @@ if exist "%~dp0ollama\ollama.exe" (
     if exist "%~dp0ollama_models" set "OLLAMA_MODELS=%~dp0ollama_models"
     set "OLLAMA_HOST=127.0.0.1:11434"
     start "" /min "%~dp0ollama\ollama.exe" serve
-    timeout /t 2 /nobreak >nul
+    powershell -NoProfile -Command "Start-Sleep -Seconds 2"
   )
 )
 
-powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:%PORT%/api/health' -TimeoutSec 2; exit 0 } catch { exit 1 }"
+rem The full health check probes model services and can time out on a healthy Studio.
+powershell -NoProfile -Command "try { $r=[Net.HttpWebRequest]::Create('http://127.0.0.1:%PORT%/api/config'); $r.Proxy=$null; $r.Timeout=4000; $r.ReadWriteTimeout=4000; $resp=$r.GetResponse(); try { $reader=New-Object IO.StreamReader($resp.GetResponseStream()); $cfg=$reader.ReadToEnd() | ConvertFrom-Json; if ($cfg.studio_title -and $cfg.app_version) { exit 0 } } finally { $resp.Close() } } catch {} exit 1"
 if errorlevel 1 (
   echo [Studio] Starting backend on http://127.0.0.1:%PORT% using %PY_EXE% ...
   start "" /min "%PY_EXE%" "%~dp0Qwen_Prompt_Helper.py"
-  timeout /t 3 /nobreak >nul
+  powershell -NoProfile -Command "Start-Sleep -Seconds 3"
+) else (
+  echo [Studio] Reusing running backend on port %PORT%
 )
 
 set "URL=http://127.0.0.1:%PORT%/workbench.html"
@@ -36,6 +39,8 @@ if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"
 
+rem A persistent browser must not keep the installation directory locked.
+pushd "%SystemRoot%"
 if exist "%EDGE%" (
   start "" "%EDGE%" --app=%URL% --window-size=1600,980
 ) else if exist "%CHROME%" (
@@ -43,3 +48,4 @@ if exist "%EDGE%" (
 ) else (
   start "" %URL%
 )
+popd

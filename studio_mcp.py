@@ -42,7 +42,7 @@ def _studio_api_url():
 
 STUDIO_API_URL = _studio_api_url()
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "anime-prompt-studio", "version": "2.4.0"}
+SERVER_INFO = {"name": "anime-prompt-studio", "version": "3.0.0"}
 
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -287,6 +287,11 @@ TOOLS = [
                 "regional_axis": {"type": "string", "enum": ["lr", "tb"]},
                 "regional_pct": {"type": "integer", "minimum": 10, "maximum": 90, "description": "Left or top share (%)"},
                 "regional_split": {"type": "boolean"},
+                "duo_layout": {"type": "object", "description": "Optional primary/secondary [x,y,width,height] boxes in %, two LoRA weights and isolated refinement.",
+                    "properties": {"boxes": {"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":100}}},
+                                   "weights":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":0,"maximum":1.5}},
+                                   "refine":{"enum":["off","primary","secondary","both"]},
+                                   "denoise":{"type":"number","minimum":0.15,"maximum":0.85}}, "additionalProperties":False},
                 "second_char_side": {"type": "string", "enum": ["left", "right", "front", "back"]},
                 "second_char_mode": {"type": "string", "description": "Secondary character ID for multi-person mode"},
                 "mode": {"type": "string", "description": "Character mode ID for LoRA binding (default 'general')"},
@@ -473,6 +478,7 @@ def _handle_tool_call(name, args):
             "style_id": args.get("style_id") or "twitter_cel_crisp",
             "regional_axis": args.get("regional_axis", "lr"),
             "regional_pct": args.get("regional_pct", 50),
+            "duo_layout": args.get("duo_layout"),
             "second_char_side": args.get("second_char_side", ""),
             "regional_split": args.get("regional_split", True),
             "person_mode": args.get("person_mode") or "solo",

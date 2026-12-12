@@ -11,7 +11,7 @@ jobs:
   smoke:
     name: Packaged startup on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -20,6 +20,11 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v6
+        env:
+          # Exercise the same source bytes as the Linux tag builder on both runners.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: "false"
         with:
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -35,5 +40,17 @@ jobs:
       - run: python -B scripts/test_release_packages.py
       - run: node scripts/test_p1_ui.cjs
       - run: python -B scripts/validate_community_registry.py
-      - name: Build and start the native package in temporary storage
-        run: python -B scripts/smoke_packaged.py --launcher
+      - name: Install the isolated browser test runner
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock playwright@1.65.2
+          npx --no-install playwright install chromium --only-shell
+      - name: Download the v2.4.0 release for the current platform
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ runner.os == 'Windows' && 'Windows' || 'macOS_Linux' }}
+        shell: bash
+        run: |
+          gh release download v2.4.0 --repo lingning0806/Anime_Prompt_Studio \
+            --pattern "Konstellation_Atelier_v2.4.0_${ARCHIVE}.zip" --output previous.zip
+      - name: Test the native launcher, Chromium and two consecutive patch upgrades
+        run: python -B scripts/smoke_packaged.py --launcher --browser --previous previous.zip

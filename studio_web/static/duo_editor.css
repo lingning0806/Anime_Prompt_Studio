@@ -1,0 +1,19 @@
+.xy-duo{font:14px/1.6 system-ui,sans-serif;color:#e1e9fa;background:#111827;border:1px solid #394865;width:min(790px,94vw);box-sizing:border-box;padding:20px;border-radius:18px;max-height:90vh;overflow:auto;box-shadow:0 24px 72px #02061699}
+.xy-duo::backdrop{background:#050912c9}
+.xy-duo *{box-sizing:border-box}.xy-duo [hidden]{display:none!important}
+.xy-duo strong{font-size:18px}.xy-duo .xy-layout{display:grid;grid-template-columns:1.15fr 1fr;gap:26px;margin:12px 0}
+.xy-duo .xy-layout>div{min-width:0}
+.xy-duo .xy-row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.xy-duo label{display:block;color:#c3d2ed;min-width:0;margin:5px 0;font-size:13px}
+.xy-duo input:not([type=checkbox]),.xy-duo select,.xy-duo button{font:inherit;background:#1b253a;color:#e1ecff;min-width:0;width:100%;padding:5px 8px;border:1px solid #344663;border-radius:8px}
+.xy-duo input[type=range]{accent-color:#a2b9ff}.xy-duo button{cursor:pointer;width:auto;padding:6px 13px}.xy-duo .xy-apply{background:#adbdff;color:#091320;font-weight:650}
+.xy-duo p{color:#a9b7d1;font-size:12px;line-height:1.65;margin:9px 0}.xy-duo #xyError{color:#ffbd94}
+.xy-pad{background:#080d16;border-radius:9px;padding:6px}
+#xyCanvas{margin:auto;background-color:#121c2f;background-image:linear-gradient(90deg,#243047 1px,transparent 1px),linear-gradient(#243047 1px,transparent 1px);position:relative;background-size:10% 10%}
+#xyCanvas[style*="url("]{background-size:100% 100%}
+.xy-box{position:absolute;cursor:move;touch-action:none;user-select:none;border:2px solid #99beff;border-radius:5px;background:#92b6ff30;z-index:2;color:#cae0ff}
+.xy-box+ .xy-box{border-color:#e9b887;background:#edb98229;color:#ffe0bd;z-index:1}
+.xy-box b{background:#0e1827b8;display:inline-block;padding:1px 6px;border-radius:3px;pointer-events:none}
+.xy-box i{width:17px;height:17px;position:absolute;bottom:-3px;right:-3px;background:currentColor;border:2px solid #152137;border-radius:5px;cursor:nwse-resize}
+@media(max-width:670px){.xy-duo .xy-layout{grid-template-columns:1fr}}
+.blur-all-media #xyCanvas{background-image:none!important}

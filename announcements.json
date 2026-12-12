@@ -3,9 +3,26 @@
   "updated_at": "2026-12-12",
   "announcements": [
     {
-      "id": "v2.4.0-release",
+      "id": "v3.0.0-release",
       "level": "release",
       "pinned": true,
+      "date": "2026-12-12",
+      "min_version": "2.1.0",
+      "title": "v3.0.0 · 创作库、双人精修与连续分镜",
+      "title_en": "v3.0.0 · Recipe library, duo retouching and storyboards",
+      "title_ja": "v3.0.0 · 創作ライブラリ、人物別修正と絵コンテ",
+      "body": "- **成图配方**。在工作台或画廊点「存配方」，从左侧「创作库」按封面找图、收藏、分组和复现。模型或参数有变时会先提示。旧图能恢复的内容取决于保留的元数据。\n- **双人构图与精修**。在双人模式中拖动主副角选框，分别调整 LoRA 权重。可用参考图修复局部，或只重绘一位角色。精修会增加采样耗时，发饰、瞳色等细节仍需检查。\n- **连续分镜**。从原生配方建项目，按格填写动作与对白，依次出图。重新打开页面可接回已提交的一格。修复不满意可以换回上一张，完成后可导出漫画 PNG。\n- **工作流体检与离线找模型**。拖入 ComfyUI JSON，检查节点、子图和模型路径。体检只读，离线未知项标为待核对。底模选择器支持子目录和手动重检。\n- **Windows 桌面入口**。修复工作台已运行时可能重复启动后端、退出后目录仍被占用的问题。增量补丁保留启动脚本。需要这项修复时，请从 Windows 完整包中取出两份启动脚本，关闭星映后替换。\n- **升级与分享**。v2.4.0 用户可应用通用补丁，重启星映并刷新页面。新装请选对应平台完整包。创作库保存在本机。对外分享请用「导出脱敏模板」，原始 PNG 和分镜 JSON 可能含私人提示词。",
+      "body_en": "- **Recipe library**. Save a recipe from the workbench or gallery. Browse covers, group favorites and recreate images from Library. Studio checks for changed parameters and model paths. Older images can restore only the metadata still available.\n- **Duo layout and retouching**. Move each character’s box, set LoRA weights independently and retouch one or both regions with optional reference images. Extra sampling takes time. Check details such as hair accessories and eye color.\n- **Storyboards**. Start with a native recipe, add actions and dialogue, then render panels in sequence. Reconnect to a submitted panel after reopening the page, switch back to the previous image and export the page as PNG.\n- **Workflow checks and offline discovery**. Drop a ComfyUI JSON file to inspect nodes, subgraphs and model paths without executing it. Unverified dependencies stay unknown offline. The checkpoint picker now searches subfolders and supports manual refresh.\n- **Windows launchers**. Desktop mode now reuses a running backend and the browser no longer holds the installation directory open. The patch preserves existing launchers. For this fix, close Studio and replace both launchers with the copies from the full Windows package.\n- **Upgrade and sharing**. From v2.4.0, apply the universal patch, restart Studio and refresh the page. For a new installation choose the full package for your platform. The library stays local. Share an anonymous template. Original PNGs and storyboard JSON may contain private prompts.",
+      "body_ja": "- **画像レシピ**。作業台やギャラリーで「レシピを保存」を選び、創作ライブラリから表紙で検索、グループ分け、再現ができます。モデルのパスや設定が変わった場合はお知らせします。古い画像の復元範囲は残っているメタデータに依存します。\n- **二人の構図と人物別修正**。人物ごとに枠を移動し、LoRA 強度を調整できます。参考画像を使った部分修正や片方だけの再描画にも対応します。追加の生成時間がかかるため、髪飾りや瞳の色もご確認ください。\n- **絵コンテ**。保存したレシピからプロジェクトを作成し、動作や台詞を入力してコマを順に生成できます。ページを開き直して送信済みのタスクに再接続し、前の画像に戻すことや漫画を PNG で出力することもできます。\n- **ワークフロー診断とモデル検索**。ComfyUI の JSON をドロップしてノード、サブグラフ、モデルのパスを実行せずに確認できます。オフラインで確認できない項目は未確認と表示します。サブフォルダの検索と手動更新にも対応しました。\n- **Windows の起動スクリプト**。デスクトップ版がバックエンドを重複起動する問題と、ブラウザーがフォルダーを使用し続ける問題を修正しました。差分パッチでは起動スクリプトが保持されます。この修正を反映するには星映を終了し、Windows 完全版の起動スクリプト 2 本を入れ替えてください。\n- **更新と共有**。v2.4.0 からは共通の差分パッチを適用後、星映を再起動してページを再読み込みしてください。新規インストールには OS 別の完全版をご利用ください。ライブラリは端末内に保存されます。公開には匿名テンプレートを使い、プロンプトを含む元の PNG や絵コンテ JSON の扱いにご注意ください。",
+      "link_url": "https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v3.0.0",
+      "link_label": "查看 v3.0.0 发行说明",
+      "link_label_en": "View v3.0.0 release",
+      "link_label_ja": "v3.0.0 のリリースを見る"
+    },
+    {
+      "id": "v2.4.0-release",
+      "level": "release",
+      "pinned": false,
       "date": "2026-12-12",
       "min_version": "2.1.0",
       "title": "v2.4.0 · 角色模型预检、双人分区与画廊放大",

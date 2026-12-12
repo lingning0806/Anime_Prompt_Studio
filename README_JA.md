@@ -1,7 +1,7 @@
 # 星映 · Konstellation Atelier (Anime Prompt Studio · 8199)
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-v2.4.0-5b8def?style=flat-square" alt="v2.4.0" />
+  <img src="https://img.shields.io/badge/version-v3.0.0-5b8def?style=flat-square" alt="v3.0.0" />
   <img src="https://img.shields.io/badge/ComfyUI-SDXL%20%7C%20NoobAI%20%7C%20Illustrious%20%7C%20Anima-e5c687?style=flat-square" alt="ComfyUI Models" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20MPS%20%7C%20Linux-2ea44f?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/UI-中文%20%7C%20EN%20%7C%20日本語-8957e5?style=flat-square" alt="Trilingual UI" />
@@ -32,7 +32,9 @@
 
 ---
 
-## 主な機能・特徴（v2.4.0）
+**v3.0.0 · 創作ライブラリ**　ギャラリーでレシピを保存し、画像の再現や人物別の部分修正ができます。創作ライブラリでワークフローを診断し、絵コンテを連続生成して漫画 PNG を出力できます。[中国語ガイド](docs/creator_guide.md)
+
+## 主な機能・特徴（v3.0.0）
 
 ### 1. 暗室スタイル 3 ペインワークベンチ · 0 秒編成 & 着せ替え適用
 - **上部カスケードバー ＋ 0 秒直結生成**：キャラ・衣装・ポーズ・背景・画風を選ぶだけで Danbooru タグを自動編成。`Ctrl/Cmd+Enter` で ComfyUI 生成を開始し、リアルタイム潜像プレビュー、1:1 拡大、`Space` 長押しでの参考画像比較、`←/→` 履歴フィルムストリップに対応。

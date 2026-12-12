@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>创作库 · 星映</title>
+<link rel="icon" href="/static/brand/xingying_logo_v2_favicon.svg">
+<link rel="stylesheet" href="/static/creator.css">
+<script src="/static/i18n.js"></script>
+<script defer src="/static/creator.js"></script>
+<script defer src="/static/comic.js"></script>
+<link rel="stylesheet" href="/static/duo_editor.css">
+<script defer src="/static/duo_editor.js"></script>
+</head>
+<body>
+<header>
+ <a href="/workbench.html" class="logo"><img alt="" src="/static/brand/xingying_logo_v2_badge.svg">星映 <small>创作库</small></a>
+ <nav><a href="#recipe">成图配方</a><a href="#inspect">工作流体检</a><a href="#comic">连续分镜</a></nav>
+ <button id="agyLangToggle" onclick="StudioI18n.cycleLang()" aria-label="语言">中</button><a href="/gallery.html">画廊</a><a href="/workbench.html">回工作台 ↗</a>
+</header>
+<main>
+<section id="recipe">
+ <div class="bar"><h1>成图配方</h1><button id="bring">导入模板</button><input hidden id="file" type="file" accept=".json"></div>
+ <p class="hint">在工作台或画廊点击「存配方」。本机保留封面、提示词与实际模型参数，拖动卡片即可排序。</p>
+ <div class="tools"><input type="search" id="query" placeholder="搜索名称、角色或模型" aria-label="搜索配方">
+ <select id="filter" aria-label="分组"></select><button id="favorites" aria-pressed="false">☆ 收藏</button></div>
+ <div class="layout">
+ <div id="cards" class="cards" data-i18n-ignore></div>
+ <aside id="editor" hidden>
+ <div class="row"><input id="title" placeholder="名称" aria-label="名称" maxlength="80"><button id="star" aria-label="收藏"></button></div>
+ <div class="row"><input id="group" aria-label="分组" list="groups" placeholder="添加或新建分组" maxlength="80"><datalist id="groups"></datalist><button id="save">保存</button></div>
+ <p id="params"></p><p class="warn" id="warning"></p>
+ <div class="row"><button id="replay" class="primary">按原配方复现</button><button id="fork">另生成</button></div>
+ <button id="toComic">用此配方建立连续分镜 →</button>
+ <details id="override"><summary>调整参数或绑定模板</summary>
+ <label>底模<select id="model"></select></label>
+ <div class="row"><label>主角<select id="primary"></select></label><label>副角<select id="secondary"></select></label></div>
+ <button id="adjust">双人构图与精修</button>
+ <label>正向提示词<textarea id="positive" rows="5"></textarea></label>
+ <label>负向提示词<textarea id="negative" rows="2"></textarea></label>
+ <label>种子 · 0 随机<input type="number" min="0" id="seed"></label>
+ <small>调整只影响「另生成」，保留原配方。可把新图存成另一份配方。</small>
+ </details>
+ <details><summary>实际模型与权重</summary><div data-i18n-ignore id="deps"></div></details>
+ <div class="row"><button id="export">导出脱敏模板</button><button id="remove">删除</button></div>
+ <small>导出仅含画幅、种子、质量与分区参数。封面、人物、模型、路径和提示词留在本机。</small>
+ </aside>
+ </div>
+</section>
+<section id="comic" hidden>
+ <div class="bar"><h1>连续分镜</h1><select id="projects" aria-label="项目"></select><a href="#recipe">从配方新建 ↗</a></div>
+ <p class="hint">按原配方锁定角色、服装、场景与模型。每格填写变化的动作或景别。关闭页面后可接回已提交的一格。</p>
+ <div id="noStory" class="empty" hidden>选择一张已保存的成图配方，点击「用此配方建立连续分镜」。</div>
+ <div id="story" hidden>
+   <fieldset id="storyEditor">
+    <div class="tools">
+     <input id="projectTitle" maxlength="80" aria-label="项目名称" placeholder="项目名称">
+     <select id="strategy" aria-label="种子策略"><option value="step">逐格递增种子</option><option value="fixed">使用同一种子</option></select>
+     <select id="columns" aria-label="版式"><option value="1">单列条漫</option><option value="2">双列漫画</option><option value="3">三列分镜</option></select>
+     <button id="append">＋ 分格</button><button id="persist">保存修改</button>
+    </div>
+    <details><summary id="locks"></summary><p data-i18n-ignore id="basis" class="hint"></p></details>
+    <div class="tools">
+     <button class="primary" id="batch">续画未完成格</button><button id="pagePng">导出漫画 PNG</button>
+     <button id="toDlc">导出分镜 JSON</button><button id="deleteProject">移除项目</button>
+    </div>
+    <div id="panels"></div>
+   </fieldset>
+   <div class="tools" id="storyControls"><span id="progress" role="status"></span>
+    <button id="pause" hidden>本格后暂停</button><button id="recover" hidden>接回任务</button>
+    <button id="detach" hidden>解除跟踪</button></div>
+ </div>
+</section>
+<section id="inspect" hidden>
+ <div class="bar"><h1>工作流体检</h1><button id="rescan" disabled>刷新本机清单</button></div>
+ <p class="hint">支持 ComfyUI API 图、画布 JSON 与子图定义。仅核对依赖，不执行工作流，不下载或安装任何文件。</p>
+ <label class="empty" id="drop">拖入 JSON，或点击选择文件 · 上限 1.9 MiB<input id="workflow" type="file" accept=".json" hidden></label>
+ <p id="checkSummary" role="status"></p>
+ <div id="report" data-i18n-ignore></div>
+</section>
+<section id="job" hidden><strong id="status" role="status"></strong><a id="view" hidden target="_blank" rel="noopener">查看成图 ↗</a><button id="collect" hidden>存新配方</button></section>
+</main>
+<div role="alert" id="message" hidden></div>
+</body></html>

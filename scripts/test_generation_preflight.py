@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 def isolated_run():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", Path(__file__)):
+        for path in (root / "Qwen_Prompt_Helper.py", root / "studio_mcp.py", root / "studio_creator.py", root / "studio_regions.py", Path(__file__)):
             if getattr(path.stat(), "st_flags", 0) & 0x40000000:
                 raise RuntimeError(f"Offline file: {path}")
             (Path(tmp) / path.name).write_bytes(path.read_bytes())
@@ -167,6 +167,40 @@ class Generation(unittest.TestCase):
         self.options("VAELoader", [])
         self.blocked(self.web(checkpoint_name="anima"), "KSampler", "VAELoader", app.ANIMA_VAE_NAME)
         self.blocked(self.web(checkpoint_name="wrong"), "CheckpointLoaderSimple", "wrong")
+
+    def test_role_boxes_and_isolation(self):
+        for name in ("SetLatentNoiseMask","ImageCompositeMasked"):
+            self.info[name]={"input":{}}
+        for model in ("xl", "anima"):
+            with self.subTest(model=model):
+                data = dict(boxes=[[43,5,55,88],[4,10,55,80]],weights=[.81,.49],refine="both")
+                result=self.web(person_mode="duo_ff",second_char_mode="b",duo_layout=data,
+                                width=512,height=320,checkpoint_name=model)
+                self.assertNotIn("error",result)
+                g=self.posts[-1]
+                self.assertEqual(g["44"]["inputs"]["x"],220)
+                self.assertEqual(g["43"]["inputs"]["operation"],"subtract")
+                for j,mask in enumerate(("44","43")):
+                    tag="fix"+str(j)
+                    branch=g[tag+"lora"]["inputs"]
+                    self.assertEqual(branch["strength_model"],data["weights"][j])
+                    self.assertEqual(branch["lora_name"],g[("4","4b")[j]]["inputs"]["lora_name"])
+                    self.assertEqual(branch["model"],["1",0])
+                    self.assertEqual(g[tag+"pos"]["inputs"]["clip"],[tag+"lora",1])
+                    self.assertEqual(g[tag+"out"]["inputs"]["mask"],[mask,0])
+                self.assertEqual(g["26"]["inputs"]["images"],["fix1out",0])
+                self.assertEqual(g["fix1mask"]["inputs"]["samples"],["fix0sample",0])
+
+    def test_box_guards_and_zero(self):
+        opts=dict(person_mode="duo_ff",second_char_mode="b")
+        for cfg in [{"boxes":[[0,0,100,100],[0,0,50,50]]}, {"boxes":[[1,0,0,8],[30,0,10,20]]},
+                    {"weights":[2,0]}, {"weights":[1,float("nan")]}, {"refine":"primary"}]:
+            self.assertIn("error",self.web(**opts,duo_layout=cfg))
+        self.assertFalse(self.posts)
+        self.cards["a"]["lora_name"]="missing.pt"
+        self.assertNotIn("error",self.web(**opts,duo_layout={"weights":[0,.6]}))
+        self.assertEqual(self.loaded(),["A/副.pt"])
+        self.assertEqual(self.posts[-1]["4"]["inputs"]["strength_model"],.6)
 
     def test_replay_and_private_template(self):
         import studio_creator as lib

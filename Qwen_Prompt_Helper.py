@@ -115,6 +115,7 @@ if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
 import studio_creator as creator
+import studio_regions as regions
 
 # Optional Mac companion. Other installations keep their usual startup and routes.
 _MAC_PROFILE = ""
@@ -6139,7 +6140,7 @@ def build_05b_api_prompt(
     person_mode="solo", wardrobe_tags="", second_wardrobe_tags="",
     second_char_extra="", second_char_side="", regional_split=True,
     duo_gender="auto", init_image_path="", denoise=1.0, snapshot=None, warnings=None,
-    regional_axis="lr", regional_pct=50,
+    regional_axis="lr", regional_pct=50, duo_layout=None,
 ):
     char_mode = char_mode or DEFAULT_CHAR_MODE
     sec_mode = (second_char_mode or "").strip()
@@ -6206,6 +6207,9 @@ def build_05b_api_prompt(
     )
     snapshot = snapshot or _refresh_comfy_caps()
     anima = _is_anima_checkpoint(active_ckpt, snapshot)
+    layout = regions.layout(duo_layout)
+    if layout.get("boxes"):
+        regional_axis, second_char_side = regions.placement(layout["boxes"])
     regional_pair = _build_dual_regional_prompts(
         pos_prompt, neg, char_mode, second_char_mode=sec_mode, person_mode=eff_pm,
         wardrobe_tags=wardrobe_tags, second_wardrobe_tags=second_wardrobe_tags,
@@ -6232,12 +6236,15 @@ def build_05b_api_prompt(
     loader = "LoraLoaderModelOnly" if model_only else "LoraLoader"
     choices = snapshot["models"].get(loader)
     char_lora = sec_char_lora = ""
-    if anima or ep08_w > 0:
-        if field in char_cfg:
+    weights = layout.get("weights", [None, None])
+    if anima or ep08_w > 0 or weights[0] or weights[1]:
+        if weights[0] == 0:
+            pass
+        elif field in char_cfg:
             char_lora = _resolve_character_lora(char_cfg, field, "主角", char_mode, choices, warnings)
         elif not anima and char_cfg and char_mode not in ("general", "scenery"):
             char_lora = _resolve_model_name(DEFAULT_CHAR_LORA_NAME, choices)
-        if sec_mode:
+        if sec_mode and weights[1] != 0:
             sec_char_lora = _resolve_character_lora(sec_char_cfg, field, "副角", sec_mode, choices, warnings)
     if anima:
         roles = (("主角", char_cfg, char_lora), ("副角", sec_char_cfg, sec_char_lora))
@@ -6255,7 +6262,7 @@ def build_05b_api_prompt(
             pos_prompt = ", ".join(missing + [pos_prompt]).strip(", ")
         if model_only and (char_lora or sec_char_lora) and warnings is not None:
             warnings.append("ComfyUI 缺少 LoraLoader，当前只能加载扩散模型部分，无法加载文本编码器部分。")
-        return _build_anima_api_prompt(
+        result = _build_anima_api_prompt(
             pos_prompt, neg, active_ckpt, width, height, seed,
             quality_mode=quality_mode, anima_lora=char_lora, sec_anima_lora=sec_char_lora, caps=snapshot["nodes"],
             lora_loader=loader,
@@ -6266,6 +6273,8 @@ def build_05b_api_prompt(
             regional_pair=regional_pair, anti_bleed=anti_bleed_labels,
             init_image_path=init_image_path, denoise=denoise,
         )
+
+        return regions.finish(result, layout, regional_pair, (char_lora, sec_char_lora), width, height)
 
     use_vpred = _is_vpred_checkpoint(active_ckpt)
     prompt = {
@@ -6565,7 +6574,7 @@ def build_05b_api_prompt(
         else:
             prompt["26"] = {"class_type": "SaveImage", "inputs": {"images": ["23", 0], "filename_prefix": "Web8199_2K"}}
 
-    return prompt, seed, {
+    result = prompt, seed, {
         "ep08": applied_char_w,
         "char_lora": applied_char_w,
         "smooth": applied_smooth_w,
@@ -6578,6 +6587,7 @@ def build_05b_api_prompt(
         "regional_split": regional_label,
         "anti_bleed": anti_bleed_labels,
     }
+    return regions.finish(result, layout, regional_pair, (char_lora, sec_char_lora), width, height)
 
 
 _STUDIO_WS_CLIENT_ID = f"studio8199_{os.getpid()}_{random.randint(1000, 9999)}"
@@ -11404,6 +11414,33 @@ def call_ollama_text(
     return full_text, chosen
 
 
+def _prepare_duo_layout(body, snapshot):
+    if not body.get("duo_layout"):
+        return None
+    cfg = regions.layout(body["duo_layout"])
+    if not (cfg.get("repair") or cfg.get("references")):
+        return cfg
+    if not _is_localhost_url(COMFY_URL) or os.path.realpath(_get_effective_output_dir()) != os.path.realpath(COMFY_OUTPUT_DIR):
+        raise ValueError("参考与修复需要共用本机输出目录")
+    def source(item, exact=False):
+        path = _creator_image(item)
+        with Image.open(path) as im:
+            if im.format != "PNG" or im.is_animated or im.width * im.height > 40000000:
+                raise ValueError("请选择不超过 4000 万像素的单帧 PNG")
+            if exact:
+                dims = int(body.get("width",832)), int(body.get("height",1216))
+                if _is_anima_checkpoint(body.get("checkpoint_name") or CHECKPOINT_NAME, snapshot):
+                    dims = tuple(max(256, v//16*16) for v in dims)
+                if im.size != dims:
+                    raise ValueError(f"请将画幅改为原图尺寸 {im.width} × {im.height}")
+        return os.path.relpath(path, COMFY_OUTPUT_DIR).replace(os.sep,"/") + " [output]"
+    if cfg.get("repair"):
+        cfg["repair"] = source(cfg["repair"], True)
+    if cfg.get("references"):
+        cfg["references"] = [source(x) if x else None for x in cfg["references"]]
+    return cfg
+
+
 def _submit_comfy_generate_dict(body: dict) -> dict:
     quality_mode = body.get("quality_mode", body.get("quality", "draft"))
     client_id = body.get("client_id", "")
@@ -11450,6 +11487,7 @@ def _submit_comfy_generate_dict(body: dict) -> dict:
         duo_gender=body.get("duo_gender", "auto"),
         init_image_path=init_img,
         denoise=denoise_val, snapshot=snapshot, warnings=warnings,
+        duo_layout=_prepare_duo_layout(body, snapshot),
     )
     _preflight_prompt(prompt_dict, snapshot)
     expected = body.get("expected_graph")

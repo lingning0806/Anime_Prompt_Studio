@@ -6,6 +6,8 @@
 <link rel="icon" href="/static/brand/xingying_logo_v2_favicon.svg">
 <link rel="stylesheet" href="/static/creator.css">
 <script defer src="/static/creator.js"></script>
+<link rel="stylesheet" href="/static/duo_editor.css">
+<script defer src="/static/duo_editor.js"></script>
 </head>
 <body>
 <header>
@@ -29,6 +31,7 @@
  <details id="override"><summary>调整参数或绑定模板</summary>
  <label>底模<select id="model"></select></label>
  <div class="row"><label>主角<select id="primary"></select></label><label>副角<select id="secondary"></select></label></div>
+ <button id="adjust">双人构图与精修</button>
  <label>正向提示词<textarea id="positive" rows="5"></textarea></label>
  <label>负向提示词<textarea id="negative" rows="2"></textarea></label>
  <label>种子 · 0 随机<input type="number" min="0" id="seed"></label>

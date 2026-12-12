@@ -37,7 +37,7 @@ function options(id, choices, value) {
   if (value && !choices.some(c=>c[0]===value)) el.add(new Option(value+' · 未在清单中',value));
   if (value!=null) el.value=value;
 }
-let all=[], active, favorites=false, dragged='', health={}, people=[], busy=false;
+let forkLayout, all=[], active, favorites=false, dragged='', health={}, people=[], busy=false;
 function clean() {
   $('query').value=''; $('filter').value=''; favorites=false;
   $('favorites').setAttribute('aria-pressed','false');
@@ -87,6 +87,7 @@ function draw(id=active?.id) {
   $('editor').hidden=!active;
   if (!active) return;
   const r=active, p=r.request;
+  forkLayout=p.duo_layout||null;
   $('title').value=r.title; $('group').value=r.group;
   $('star').textContent=r.favorite?'★':'☆';
   $('params').textContent=[p.checkpoint_name||'未绑定底模',p.char_mode,p.second_char_mode,
@@ -129,8 +130,14 @@ $('file').onchange=action(async e=>{
   clean(); await refresh(r.id);
 });
 $('export').onclick=action(async()=>download('layout.recipe.json',await call('export',{id:active.id})));
+$('adjust').onclick=()=>{
+  const p=active.request;
+  editDuoLayout(forkLayout,p.width||832,p.height||1216,next=>{
+    forkLayout=next; notify('布局已用于「另生成」');
+  });
+};
 function settings() {
-  const req={...active.request,checkpoint_name:$('model').value,positive:$('positive').value.trim(),
+  const req={...active.request,duo_layout:forkLayout,checkpoint_name:$('model').value,positive:$('positive').value.trim(),
     negative:$('negative').value.trim(),seed:Number($('seed').value),char_mode:$('primary').value,
     second_char_mode:$('secondary').value};
   if(!req.checkpoint_name||!req.positive||!Number.isSafeInteger(req.seed)||req.seed<0)
@@ -138,6 +145,7 @@ function settings() {
   if(req.second_char_mode && req.second_char_mode===req.char_mode)throw Error('请选择不同的主角与副角');
   if(req.second_char_mode && !req.person_mode?.startsWith('duo')) req.person_mode='duo';
   if(!req.second_char_mode && req.person_mode?.startsWith('duo'))throw Error('双人模板需要绑定副角');
+  if(forkLayout) req.regional_split=true;
   return req;
 }
 async function waitForImage(pid, report) {

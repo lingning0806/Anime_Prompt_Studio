@@ -7,12 +7,13 @@ import json
 import os
 import sqlite3
 import uuid
+import studio_regions as regions
 
 FIELDS = set("""
 positive negative style_id width height seed quality_mode char_mode person_mode duo_gender
 second_char_mode wardrobe_tags second_wardrobe_tags second_char_extra second_char_side
 regional_split regional_axis regional_pct use_pose_cn pose_cn_type pose_cn_strength pose_cn_end
-pose_skeleton_file pose_atlas_thumb checkpoint_name
+pose_skeleton_file pose_atlas_thumb checkpoint_name duo_layout
 """.split())
 
 
@@ -171,6 +172,9 @@ def public_template(data):
                          "person_mode": ("solo", "duo", "duo_ff", "duo_mm", "duo_fm", "multi"), "quality_mode": ("draft", "2k", "turbo", "fast")}.items():
         out[key] = data[key] if data.get(key) in options else options[0]
     out["regional_split"] = data.get("regional_split", True) is True
+    cfg = regions.layout(data.get("duo_layout"))
+    if cfg:
+        out["duo_layout"] = {k:cfg[k] for k in ("boxes","weights","refine","denoise")}
     return {"format": "xingying.recipe/1", "settings": out}
 
 

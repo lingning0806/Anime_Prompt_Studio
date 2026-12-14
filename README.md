@@ -13,6 +13,10 @@
   <strong>简体中文</strong> · <a href="README_EN.md">English</a> · <a href="README_JA.md">日本語</a>
 </p>
 
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1Wpywz3EfD/">🎬 B 站实机演示视频 (BV1Wpywz3EfD)</a> · <a href="https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v3.0.0">📦 下载 v3.0.0 完整开箱包</a>
+</p>
+
 一套面向 **ComfyUI（SDXL / Illustrious / NoobAI-XL V-Pred / Anima DiT）** 的全本地、**0 显存常驻**二次元创作暗房工作台（支持独立桌面窗口模式）。开箱自动识别本机 ComfyUI 底模与 LoRA，**不装大模型也能 0 秒直拼出图**，把繁琐的 Danbooru 词条拼装、角色一致性、双人防串衣与资产管理变成可视化创作流。
 
 <p align="center">

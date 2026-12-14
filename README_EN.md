@@ -13,6 +13,10 @@
   <a href="README.md">简体中文</a> · <strong>English</strong> · <a href="README_JA.md">日本語</a>
 </p>
 
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1Wpywz3EfD/">🎬 Video Walkthrough (Bilibili)</a> · <a href="https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/v3.0.0">📦 Download v3.0.0 Release</a>
+</p>
+
 A **100% local, zero-VRAM-resident anime darkroom workbench for ComfyUI** (supporting **SDXL, Illustrious, NoobAI-XL V-Pred, and Anima DiT**) with an optional standalone desktop window mode. It auto-detects your local ComfyUI checkpoints and LoRAs and requires **zero LLM / Ollama setup** to assemble prompts and render immediately—turning Danbooru tagging, OC consistency, multi-character anti-bleed, and visual asset libraries into a cohesive studio workflow.
 
 <p align="center">

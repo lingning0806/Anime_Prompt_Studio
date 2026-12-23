@@ -71,6 +71,21 @@ A **100% local, zero-VRAM-resident anime darkroom workbench for ComfyUI** (suppo
 - Instant **`中 / EN / 日`** UI switching in the top-left bar (auto-detects browser locale on first visit).
 - **Portable `.zip` Extension Packs**: One-click export/hot-plug import, in-app **🌐 Community Marketplace** (SHA-256 + anti-SSRF), **Zero-Git Sanitize & Submit**, in-app announcements, and 1-click incremental patch updates that preserve your local configs.
 
+### 8. 🎨 Official Optional DLC: `dlc_pro_retouch` v1.0.0 (SFW · 0-VRAM Color & Semantic Composer)
+Download **`DLC_Pro_Retouch_v1.0.0.zip`** from [GitHub Release (`dlc-pro-retouch-v1.0.0`)](https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/dlc-pro-retouch-v1.0.0) and hot-import it in **Extensions & DLC** to unlock **Pro Retouch** (CPU-only, 0 VRAM; gracefully falls back when `ultralytics`/weights are absent):
+- **Scene-Aware Blush-Keep LUTs & Face-Aware Isolation**: 5 presets (`warm_indoor_blush`, `warm_indoor_soft`, `neon_rosy_keep`, plus darkroom baselines) with optional CPU face/eye masking to avoid boosting same-hue peach garments.
+- **33³ Standard `.cube` 3D LUT Export**: Pure `float32` pipeline compatible with DaVinci Resolve, Premiere, and FFmpeg `lut3d` (verified round-trip `MAE = 0.0992 / 255`, `PSNR = 58.03 dB`).
+- **Commercial Inset Composer with Semantic Avoidance**: Full-bleed hero + floating white-matted insets + narrow bottom eye strip with optional YOLO `auto_crop: "eyes" | "face"` and automatic bubble face-avoidance (`65,000 px² → 0 px²`).
+
+<details>
+<summary>🖼️ Preview `dlc_pro_retouch` benchmarks (Face-Avoidance / Face-Aware Blush / .cube Round-Trip)</summary>
+
+| Semantic Anchors & Auto Face-Avoidance | `--face-aware` Same-Hue Garment Isolation | 33³ `.cube` Round-Trip (5× Diff) |
+| :---: | :---: | :---: |
+| ![Semantic Debug](docs/dlc_retouch_semantic_debug.png) | ![Face-Aware Compare](docs/dlc_retouch_face_aware.png) | ![Cube Round-Trip](docs/dlc_retouch_cube_verify.png) |
+
+</details>
+
 ---
 
 ## 3-Step Quick Start (~1 Minute)

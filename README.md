@@ -71,6 +71,21 @@
 - 顶栏左上角 **`中 / EN / 日`** 三语实时切换（首次打开自动匹配浏览器语言）。
 - **便携 `.zip` 扩展包闭环**：支持一键导出/拖入热插拔安装、应用内 **🌐 社区扩展市场**（SHA-256 校验 + 防 SSRF）、**零 Git 门槛一键脱敏投稿**，以及应用内公告与**不覆盖本地配置的在线增量补丁更新**。
 
+### 8. 🎨 官方可选 DLC：`dlc_pro_retouch` v1.0.0（纯 SFW · 0 显存后期与语义排版）
+前往 [GitHub Release (`dlc-pro-retouch-v1.0.0`)](https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/dlc-pro-retouch-v1.0.0) 下载 **`DLC_Pro_Retouch_v1.0.0.zip`**，在星映「扩展与 DLC」热插拔导入即可解锁侧栏 **「调色与精排」**（纯 CPU 运行、0 VRAM 占用；未安装 `ultralytics`/权重时平滑降级零报错）：
+- **场景化护腮红 LUT & 人脸语义防撞色**：内置 `warm_indoor_blush` / `warm_indoor_soft` / `neon_rosy_keep` 等 5 套曲线；开启 `--face-aware` 自动用人脸/眼瞳软掩码隔离同色衣物误推红。
+- **一键导出标准 33³ `.cube` 3D LUT**：纯 `float32` 管线输出 DaVinci Resolve / Premiere / FFmpeg `lut3d` 通用文件（往返实测 `MAE = 0.0992 / 255`、`PSNR = 58.03 dB`）。
+- **商业单页语义排版器**：全出血主镜 + 悬浮白边黑框副镜 + 底边窄眼条，支持可选 CPU YOLO **`auto_crop: "eyes" | "face"`** 自动裁切与 **`avoid_faces: true`** 气泡自动避脸（实测 `65,000 px² → 0 px²`）。
+
+<details>
+<summary>🖼️ 展开查看 `dlc_pro_retouch` 实测效果对比（自动避脸诊断 / 护腮红防撞色 / .cube 精度验证）</summary>
+
+| 语义锚点检测与气泡自动避脸（红框→蓝框） | `--face-aware` 同色桃粉衣块撞色隔离 | 33³ `.cube` 往返精度（5× 差异全黑） |
+| :---: | :---: | :---: |
+| ![语义避脸诊断](docs/dlc_retouch_semantic_debug.png) | ![人脸语义护腮红对比](docs/dlc_retouch_face_aware.png) | ![cube 往返精度验证](docs/dlc_retouch_cube_verify.png) |
+
+</details>
+
 ---
 
 ## 3 步极简上手（约 1 分钟跑通）

@@ -67,6 +67,21 @@
 - 左上の **`中 / EN / 日`** で UI 言語を即座に切替（初回はブラウザ言語を自動判定）。
 - **ポータブル `.zip` 拡張パック**：ワンクリック書き出し／ホットプラグ導入、アプリ内 **🌐 コミュニティ拡張市場**（SHA-256 検証＋SSRF 対策）、**Git 不要のワンクリック脱敏投稿**、設定を保持したままのオンライン差分パッチ更新に対応。
 
+### 8. 🎨 公式オプション DLC：`dlc_pro_retouch` v1.0.0（SFW · 0 VRAM 調色＆意味認識組版）
+[GitHub Release (`dlc-pro-retouch-v1.0.0`)](https://github.com/lingning0806/Anime_Prompt_Studio/releases/tag/dlc-pro-retouch-v1.0.0) から **`DLC_Pro_Retouch_v1.0.0.zip`** をダウンロードし、「拡張と DLC」へ取り込むだけで **「調色と精排」** が有効になります（CPU 動作・0 VRAM、`ultralytics` 未導入時もエラーなくフォールバック）：
+- **シーン別チーク保護 LUT ＆ 顔マスク分離**：`warm_indoor_blush` / `warm_indoor_soft` / `neon_rosy_keep` など 5 種を搭載。`--face-aware` で同色の衣服への色移りを抑制。
+- **33³ 標準 `.cube` 3D LUT 出力**：DaVinci Resolve / Premiere / FFmpeg `lut3d` 対応（往復精度 `MAE = 0.0992 / 255`、`PSNR = 58.03 dB`）。
+- **商業コマ割り組版（自動目線トリミング＆吹き出し顔回避）**：全面ヒーロー＋白フチ黒枠インセット＋下部細長アイカットに対応（`65,000 px² → 0 px²`）。
+
+<details>
+<summary>🖼️ `dlc_pro_retouch` 実測比較を見る（自動顔回避 / チーク保護分離 / .cube 精度検証）</summary>
+
+| 意味認識アンカー＆自動顔回避（赤→青） | `--face-aware` 同色衣服の誤強調抑制 | 33³ `.cube` 往復検証（5× 差分） |
+| :---: | :---: | :---: |
+| ![Semantic Debug](docs/dlc_retouch_semantic_debug.png) | ![Face-Aware Compare](docs/dlc_retouch_face_aware.png) | ![Cube Round-Trip](docs/dlc_retouch_cube_verify.png) |
+
+</details>
+
 ---
 
 ## 3 ステップ導入（約 1 分で起動）
